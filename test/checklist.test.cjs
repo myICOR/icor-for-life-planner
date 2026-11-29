@@ -191,6 +191,7 @@ test('a missing section is created with the exact sentinel and header asked for'
     '',
     '## Daily log',
     '<!-- habit-log: schema=streak -->',
+    '',
     '| Date | Y/N | Note |',
     '| --- | --- | --- |',
     '| 2026-09-04 | Y |  |',
@@ -212,7 +213,7 @@ test('a sentinel with no table under it gets the table built right there', () =>
     date: '2026-09-04', marker: '1/3', rest: ['2'],
     createWith: { heading: '## Log', schema: 'steps', header: ['Date', 'Done', 'Steps'] },
   });
-  assert.equal(out, '## Log\n<!-- routine-log: schema=steps -->\n| Date | Done | Steps |\n| --- | --- | --- |\n| 2026-09-04 | 1/3 | 2 |\n\nProse below.\n');
+  assert.equal(out, '## Log\n<!-- routine-log: schema=steps -->\n\n| Date | Done | Steps |\n| --- | --- | --- |\n| 2026-09-04 | 1/3 | 2 |\n\nProse below.\n');
 });
 
 test('CRLF bodies keep their line endings on every line, the new one included', () => {

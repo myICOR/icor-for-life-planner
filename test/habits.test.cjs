@@ -205,7 +205,7 @@ test('checking writes a Y row under the existing sentinel and creates the sectio
   // absent: the exact section the template writes
   const bare = '---\ntype: habit-log\nhabit: "[[02 My Life/Habits/Daily notes writing]]"\n---\n';
   const made = T.habitLogAfterCheck(bare, '2026-09-09', true);
-  assert.equal(made, bare + '\n## Log\n<!-- habit-log: schema=streak -->\n| Date | Y/N | Note |\n| --- | --- | --- |\n| 2026-09-09 | Y |  |\n');
+  assert.equal(made, bare + '\n## Log\n<!-- habit-log: schema=streak -->\n\n| Date | Y/N | Note |\n| --- | --- | --- |\n| 2026-09-09 | Y |  |\n');
   assert.deepEqual(T.HABIT_LOG_SECTION, { heading: '## Log', schema: 'streak', header: ['Date', 'Y/N', 'Note'] });
   assert.equal(T.HABIT_LOG_SENTINEL, 'habit-log');
   // a process-schema note: the trigger column is left for the check-in
@@ -375,7 +375,7 @@ test('SOURCE: the habit notes ride the folder\'s one boundary; the check-in is b
   assert.ok(/const watched = \(file\) => inside\(file\);/.test(boot), 'the folder is the one watched boundary');
   assert.ok(/if \(this\.paths\(\)\.isHabit\(path\)\) return this\.refreshHabits\(\);/.test(boot), 'a change under Habits/ (a log) re-reads the cache before the paint');
   assert.ok(/isHabitFrontmatter\(\(this\.app\.metadataCache\.getFileCache\(file\) \|\| \{\}\)\.frontmatter\)/.test(boot), 'and so does a change to a My Life habit, wherever it is');
-  assert.ok(/Promise\.all\(\[this\.refreshRoutines\(\), this\.refreshHabits\(\)\]\)\.then\(\(\) => this\.emitModelChanged\(\)\);/.test(boot), 'boot reads both before the first paint');
+  assert.ok(/Promise\.all\(\[this\.refreshRoutines\(\), this\.refreshHabits\(\)\]\)\.then\(\(\) => this\.emitModelChanged\(\)\)/.test(boot), 'boot reads both before the first paint');
   assert.ok(/this\.addCommand\(\{ id: 'new-habit', name: 'New habit', callback: \(\) => this\.openNewHabit\(\) \}\);/.test(boot), 'the command');
   // ensureFolders makes the folder
   const ensure = main.slice(main.indexOf('async ensureFolders()'), main.indexOf('async syncNow('));

@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.23.0] - 2026-11-29
+
+Routines and habits have pages, with a calendar of how they went.
+
+### Added
+- **The routine page.** Clicking a routine on the board opens it the way a task opens: its name and rhythm on top, the steps of the day to tick, and its properties on the right (type, time, days, active, streak, steps). Under the steps, a **month calendar**: every day it was due, done in full, partly done (with a bar for how far), missed or skipped; arrows go back month by month, a click on a day shows and ticks that day's steps, and the head says the month's score ("3 of 4 days done · 1 partly"). On a day the routine is off, the page opens on the last day it ran.
+- **The habit page.** A habit's check-ins (Open check-ins in the HABITS tab) open the same way: the habit's rhythm, the day to tick, the month calendar of done and missed days, its streak, and a link to the habit's My Life note.
+- A routine note and a habit's log note opened anywhere open as their page too (the setting *Open tasks as task pages*); **Open as note** shows the plain note.
+
+### Fixed
+- **Routine notes read as notes.** The log table rendered as raw text, because it sat right under its marker comment; there is a blank line between them now, and a routine note no longer repeats its name as a heading. Notes written before are tidied once when the planner starts; nothing else in them changes.
+- A task dialog no longer opens with a focus ring on its first button.
+
 ## [0.22.0] - 2026-11-29
 
 Every task has a page, and the week has one lunch line.

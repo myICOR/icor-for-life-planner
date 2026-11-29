@@ -219,7 +219,7 @@ test('skip writes S, reset and unskip delete the row', () => {
 test('a note without a log section gets one on the first check, in the contract shape', () => {
   const bare = BODY.split('\n## Log')[0] + '\n';
   const out = T.routineLogAfterStep(bare, '2026-09-05', 3, true, 3);
-  assert.ok(out.includes('\n## Log\n<!-- routine-log: schema=steps -->\n| Date | Done | Steps |\n| --- | --- | --- |\n| 2026-09-05 | 1/3 | 3 |\n'));
+  assert.ok(out.includes('\n## Log\n<!-- routine-log: schema=steps -->\n\n| Date | Done | Steps |\n| --- | --- | --- |\n| 2026-09-05 | 1/3 | 3 |\n'));
   assert.deepEqual(T.ROUTINE_LOG_SECTION, { heading: '## Log', schema: 'steps', header: ['Date', 'Done', 'Steps'] });
   assert.equal(T.ROUTINE_LOG_SENTINEL, 'routine-log');
 });
@@ -240,9 +240,10 @@ test('the template writes every contract field', () => {
     'active: true',
     'created_at: 2026-09-04T09:00:00Z',
   ]);
-  assert.ok(text.includes('\n# Morning launch\n'));
+  // no heading repeating the title (0.23.0): the note's name is its title
+  assert.ok(!text.includes('\n# Morning launch\n'));
   assert.ok(text.includes('\n## Steps\n- [ ] Water, 500 ml\n- [ ] One journal page\n- [ ] Plan the day on the board\n'));
-  assert.ok(text.includes('\n## Log\n<!-- routine-log: schema=steps -->\n| Date | Done | Steps |\n| --- | --- | --- |\n'));
+  assert.ok(text.includes('\n## Log\n<!-- routine-log: schema=steps -->\n\n| Date | Done | Steps |\n| --- | --- | --- |\n'));
   // and the template parses back through the reader it is written for
   const fm = {};
   for (const l of fmLines) { const m = /^([a-z_]+): (.*)$/.exec(l); fm[m[1]] = m[2]; }
@@ -324,7 +325,7 @@ test('SOURCE: the card is not draggable, the drop line counts it as a position, 
   }
   // the menu offers exactly the four actions
   const menu = main.slice(main.indexOf('function showRoutineMenu('), main.indexOf('function wireDropLane('));
-  for (const title of ['Skip today', 'Unskip today', 'Reset today', 'Open routine note']) {
+  for (const title of ['Skip today', 'Unskip today', 'Reset today', 'Open routine page', 'Open as note']) {
     assert.ok(menu.includes(`setTitle('${title}')`), `menu carries ${title}`);
   }
   // the command exists

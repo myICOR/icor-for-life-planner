@@ -89,6 +89,12 @@ full size in a tab with the same layout, and a task note opened anywhere else
 opens as its page too. **Open as note** shows the plain note; the setting
 *Open tasks as task pages* turns the pages off.
 
+**Routines and habits have pages too.** A routine opens with its steps for
+the day and a month calendar of how it went: done, partly done, missed or
+skipped, a month at a time, with the month's score and the streak. A habit's
+check-ins (Open check-ins in the HABITS tab) open the same way. The log
+table in the note stays the record; the page draws it.
+
 The **tray** sits in the right sidebar with four tabs: unscheduled tasks,
 your calendar, your routines and your habits.
 
