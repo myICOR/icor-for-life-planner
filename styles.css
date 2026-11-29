@@ -9,7 +9,7 @@
  * controls and the calendar swatches resolve the tokens they name.
  * .iplan-next-strip: the strip lives in the sidebar, outside every root
  * above, so it is listed here to read the same aliases. */
-.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add {
+.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root {
   --iplan-marker: var(--ink-marker, #ff5a2d);
   --iplan-paper: var(--ink-paper, var(--text-normal));
   --iplan-dim: var(--ink-paper-dim, var(--text-muted));
@@ -38,6 +38,9 @@
   --iplan-goal: #c2a35c;
   --iplan-goal-soft: color-mix(in srgb, #c2a35c 14%, transparent);
   --iplan-overdue: #b5654f;
+  /* the third priority on the task page's check and flag (0.22.0): a theme
+   * hue, never a calendar lens */
+  --iplan-prio-3: var(--ink-hue-cyan, var(--color-blue));
   --iplan-card-radius: 8px;
 }
 
@@ -312,7 +315,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 /* The check control. A task card's is a button; a checklist row's is a span
  * inside the row button (2026-09-04). One rule so a step and a task check
  * are the same drawn object. */
-.iplan-root button.iplan-check, .iplan-tray-root button.iplan-check,
+.iplan-root button.iplan-check, .iplan-tray-root button.iplan-check, .iplan-task-root button.iplan-check,
 .iplan-root .iplan-checklist-row .iplan-check, .iplan-tray-root .iplan-checklist-row .iplan-check {
   all: unset;
   cursor: pointer;
@@ -325,11 +328,11 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   box-sizing: border-box;
   transition: border-color 120ms, background 120ms;
 }
-.iplan-root button.iplan-check:hover, .iplan-tray-root button.iplan-check:hover,
+.iplan-root button.iplan-check:hover, .iplan-tray-root button.iplan-check:hover, .iplan-task-root button.iplan-check:hover,
 .iplan-root .iplan-checklist-row:hover .iplan-check, .iplan-tray-root .iplan-checklist-row:hover .iplan-check {
   border-color: var(--iplan-success);
 }
-.iplan-card.is-done .iplan-check {
+.iplan-card.is-done .iplan-check, .iplan-task-sub.is-done .iplan-check {
   background: var(--iplan-success);
   border-color: var(--iplan-success);
 }
@@ -1661,3 +1664,304 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   .iplan-root input.iplan-add-input { min-height: 44px; font-size: 16px; }
 }
 .iplan-quick-add .setting-item { border: none; background: none; padding: 8px 0 0; }
+
+/* === 0.22.0: one lunch line across the week ============================== *
+ * The days share the board's rows: head, countdown, all-day band, morning,
+ * the split, afternoon, habits. Each column spans the same seven rows as a
+ * subgrid, so every morning ends on one line, and the lunch line (.iplan-noon)
+ * is a single element on the split row, over every column and every gap. In
+ * the narrow layouts the days wrap, no one line can cross them, and each
+ * column's own divider comes back. */
+@container iplan (min-width: 901px) {
+  .iplan-board {
+    row-gap: 0;
+    align-items: stretch;
+    grid-template-rows: repeat(7, auto);
+  }
+  .iplan-board .iplan-day {
+    display: grid;
+    grid-row: 1 / span 7;
+    grid-column: var(--iplan-col, auto);
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    min-height: 0;
+  }
+  .iplan-day > .iplan-day-head { grid-row: 1; }
+  .iplan-day > .iplan-countdown { grid-row: 2; margin-top: 8px; }
+  .iplan-day > .iplan-allday { grid-row: 3; margin-top: 8px; }
+  .iplan-day > .iplan-lane[data-half='am'] { grid-row: 4; margin-top: 8px; }
+  .iplan-day > .iplan-split, .iplan-day > .iplan-lunch { grid-row: 5; margin: 8px 0; visibility: hidden; }
+  .iplan-day > .iplan-lane[data-half='pm'] { grid-row: 6; }
+  .iplan-day > .iplan-habits { grid-row: 7; align-self: start; margin-top: 8px; }
+  .iplan-board .iplan-noon { display: flex; }
+}
+.iplan-noon {
+  display: none;
+  grid-row: 5;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0 10px;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.iplan-noon::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--iplan-line-rest);
+}
+.iplan-noon .iplan-split-time { background: var(--background-primary); }
+.iplan-noon.is-lunch {
+  border-radius: 6px;
+  border: 1px solid var(--iplan-hairline);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 5px,
+      color-mix(in srgb, var(--iplan-dim) 16%, transparent) 5px 6px
+    );
+}
+.iplan-noon.is-lunch::after { content: none; }
+.iplan-noon.is-lunch .iplan-split-time { background: var(--iplan-surface); }
+
+/* === 0.22.0: the task page ============================================== *
+ * One layout for the dialog and the tab: a bar with where the task comes
+ * from and the tools, then the task in the middle (check, title, what it is
+ * about, subtasks) and its properties in a column on the right, each a label
+ * over a value that is the button which changes it. */
+.modal.iplan-task-modal {
+  width: min(960px, 94vw);
+  max-width: none;
+  height: min(720px, 88vh);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.modal.iplan-task-modal > .modal-close-button,
+.modal.iplan-task-modal > .modal-header-button,
+.modal.iplan-task-modal > .modal-header { display: none; }
+.modal.iplan-task-modal > .modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.iplan-task-root.iplan-task-page { padding: 0; display: flex; flex-direction: column; }
+.iplan-task { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--iplan-paper); }
+
+.iplan-task-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 22px;
+  border-bottom: 1px solid var(--iplan-hairline);
+  flex: 0 0 auto;
+}
+.iplan-task-crumb {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--iplan-dim);
+}
+.iplan-task-crumb .iplan-source-mark { width: 14px; height: 14px; }
+.iplan-task-crumb-sep { color: var(--iplan-faint); }
+.iplan-task-root button.iplan-task-crumb-link {
+  all: unset;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--iplan-dim);
+}
+.iplan-task-root button.iplan-task-crumb-link:hover { color: var(--iplan-paper); text-decoration: underline; }
+.iplan-task-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.iplan-task-root .iplan-task-tool { width: 30px; height: 30px; border-radius: 6px; color: var(--iplan-dim); }
+.iplan-task-root .iplan-task-tool:hover { color: var(--iplan-paper); background: var(--iplan-wash); }
+
+.iplan-task-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+.iplan-task-main {
+  overflow-y: auto;
+  padding: 26px 32px 40px 22px;
+}
+.iplan-task-page .iplan-task-main { padding: 40px 48px 60px; }
+.iplan-task-page .iplan-task-main > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+.iplan-task-side {
+  overflow-y: auto;
+  background: var(--iplan-surface);
+  border-left: 1px solid var(--iplan-hairline-subtle);
+  padding: 14px 18px 24px;
+}
+@container (max-width: 640px) { .iplan-task-body { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .iplan-task-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .iplan-task-main, .iplan-task-side { overflow: visible; }
+  .iplan-task-side { border-left: none; border-top: 1px solid var(--iplan-hairline-subtle); }
+}
+
+/* the check and the title */
+.iplan-task-head { display: flex; align-items: flex-start; gap: 12px; }
+.iplan-task-root button.iplan-check.iplan-task-check {
+  width: 22px;
+  height: 22px;
+  margin-top: 5px;
+  border-width: 2px;
+}
+.iplan-task-root button.iplan-task-check.iplan-task-prio-1 { border-color: var(--iplan-overdue); background: color-mix(in srgb, var(--iplan-overdue) 12%, transparent); }
+.iplan-task-root button.iplan-task-check.iplan-task-prio-2 { border-color: var(--iplan-goal); background: var(--iplan-goal-soft); }
+.iplan-task-root button.iplan-task-check.iplan-task-prio-3 { border-color: var(--iplan-prio-3); background: color-mix(in srgb, var(--iplan-prio-3) 12%, transparent); }
+.iplan-task-head.is-done button.iplan-task-check { background: var(--iplan-success); border-color: var(--iplan-success); }
+.iplan-task-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--iplan-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--iplan-paper);
+}
+.iplan-task-root textarea.iplan-task-title-input {
+  all: unset;
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--iplan-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--iplan-paper);
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: -6px;
+  cursor: text;
+}
+.iplan-task-root textarea.iplan-task-title-input:hover { background: var(--iplan-wash); }
+.iplan-task-root textarea.iplan-task-title-input:focus { background: var(--iplan-wash); box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-task-head.is-done .iplan-task-title { text-decoration: line-through; color: var(--iplan-faint); }
+
+/* what the task is about: the note's body */
+.iplan-task-desc { margin: 10px 0 0 34px; }
+.iplan-task-desc-view {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--iplan-paper);
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  cursor: text;
+}
+.iplan-task-desc-view:hover { background: var(--iplan-wash); }
+.iplan-task-desc-view.is-empty { color: var(--iplan-faint); }
+.iplan-task-desc-view > :first-child { margin-top: 0; }
+.iplan-task-desc-view > :last-child { margin-bottom: 0; }
+.iplan-task-root textarea.iplan-task-desc-input {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  font-family: var(--font-text, inherit);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--iplan-paper);
+  background: var(--iplan-wash);
+  border: 1px solid var(--iplan-line-rest);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+/* subtasks */
+.iplan-task-subs { margin: 26px 0 0 34px; border-top: 1px solid var(--iplan-hairline); padding-top: 12px; }
+.iplan-task-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--iplan-paper);
+  margin-bottom: 6px;
+}
+.iplan-task-section-count { font-size: 12px; font-weight: 400; color: var(--iplan-faint); }
+.iplan-task-sub {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--iplan-hairline-subtle);
+}
+.iplan-task-root .iplan-task-sub button.iplan-check { margin-top: 3px; }
+.iplan-task-root button.iplan-task-sub-title {
+  all: unset;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--iplan-paper);
+}
+.iplan-task-root button.iplan-task-sub-title:hover { text-decoration: underline; }
+.iplan-task-sub.is-done .iplan-task-sub-title { text-decoration: line-through; color: var(--iplan-faint); }
+
+/* the properties column */
+.iplan-task-prop {
+  position: relative;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--iplan-hairline);
+}
+.iplan-task-prop-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--iplan-dim);
+  margin-bottom: 6px;
+}
+.iplan-task-root .iplan-task-prop-value {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  font-size: 14px;
+  color: var(--iplan-paper);
+}
+.iplan-task-root button.iplan-task-prop-value { cursor: pointer; }
+.iplan-task-root button.iplan-task-prop-value:hover { background: var(--iplan-wash); }
+.iplan-task-root .iplan-task-prop-value.is-empty { color: var(--iplan-faint); }
+.iplan-task-root .iplan-task-prop-value.is-overdue { color: var(--iplan-overdue); }
+.iplan-task-root .iplan-task-prop-value.is-prio-1 .iplan-task-prop-icon { color: var(--iplan-overdue); }
+.iplan-task-root .iplan-task-prop-value.is-prio-2 .iplan-task-prop-icon { color: var(--iplan-goal); }
+.iplan-task-root .iplan-task-prop-value.is-prio-3 .iplan-task-prop-icon { color: var(--iplan-prio-3); }
+.iplan-task-prop-week .iplan-task-prop-value:not(.is-empty) .iplan-task-prop-icon { color: var(--iplan-goal); }
+.iplan-task-prop-icon { display: inline-flex; flex: 0 0 auto; color: var(--iplan-dim); }
+.iplan-task-prop-icon svg { width: 16px; height: 16px; }
+.iplan-task-prop-icon .iplan-source-mark { width: 15px; height: 15px; }
+.iplan-task-prop-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.iplan-task-prop-go { margin-left: auto; font-size: 12px; color: var(--iplan-dim); }
+.iplan-task-root .iplan-task-prop-open {
+  position: absolute;
+  top: 6px;
+  right: -6px;
+  width: 26px;
+  height: 26px;
+  color: var(--iplan-dim);
+}
+.iplan-task-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.iplan-task-chips .iplan-chip { font-size: 11px; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
+.iplan-task-made { margin-top: 14px; font-size: 12px; color: var(--iplan-faint); }
+.iplan-task-gone { padding: 40px 28px; display: flex; flex-direction: column; gap: 12px; color: var(--iplan-dim); }

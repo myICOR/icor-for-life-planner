@@ -6,6 +6,18 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.22.0] - 2026-11-29
+
+Every task has a page, and the week has one lunch line.
+
+### Added
+- **The task page.** Clicking a card opens the task as a dialog: the check and the title on top, the description under it, then its subtasks, with its properties in a column on the right: planned, due, priority, the note it is for, pinned to the week, labels, repeats and where it comes from. Each property is the button that changes it, and only what can go back to a synced task's source can be changed. Click the title or the description to edit them; the description is the note's text, so a synced task's description goes back to its source the way an edit in the note does.
+- **Full size in a tab.** The dialog's expand button opens the same page in a tab of its own. A task note opened anywhere else (a link, search, the file list) opens as its page too; **Open as note** shows the plain note, and the setting *Open tasks as task pages* turns this off.
+
+### Changed
+- **One lunch line across the week.** The days share one grid, so every morning ends at the same height and a single line (or the lunch band) runs across the whole week, with the time once at its start. In a narrow window, where the days wrap, each day keeps its own divider.
+- The card menu's "Open note" is now **Open task page** and **Open as note**.
+
 ## [0.21.0] - 2026-11-29
 
 A habit is one object: your My Life habit. The planner tracks it.
