@@ -101,10 +101,12 @@ test('touch targets are expanded on coarse pointers, not on hover', () => {
   assert.match(block, /min-height: 44px/, 'the touch-target minimum is 44px absolute');
 });
 
-test('the board and the tray describe the unconnected state with one sentence', () => {
-  // Two surfaces, one state. If either grows its own wording, this goes red.
-  const hits = main.match(/notices\.push\(TRAY_COPY\.lead\)/g) || [];
-  assert.equal(hits.length, 1, 'the board notice must reuse the tray constant');
+test('nothing connected is not a warning: one quiet line, in the tray only', () => {
+  // 0.20.0: the planner works on its own. The board says nothing about other
+  // apps; the tray's foot offers them, from the one constant.
+  assert.equal((main.match(/notices\.push\(TRAY_COPY\.lead\)/g) || []).length, 0,
+    'the board must not report an unconnected planner as a problem');
+  assert.equal((main.match(/text: TRAY_COPY\.lead\b/g) || []).length, 1, 'the tray says it once');
   assert.ok(!/Add API keys in Settings/.test(main),
     'the old board wording said "keys" for a calendar that takes a URL');
   assert.ok(!/Settings -> ICOR Planner/.test(main), 'stale arrow copy');
