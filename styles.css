@@ -1965,3 +1965,108 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-chips .iplan-chip { font-size: 11px; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
 .iplan-task-made { margin-top: 14px; font-size: 12px; color: var(--iplan-faint); }
 .iplan-task-gone { padding: 40px 28px; display: flex; flex-direction: column; gap: 12px; color: var(--iplan-dim); }
+
+/* === 0.23.0: routine and habit pages ===================================== *
+ * The task page's frame, with the day's steps and a month calendar in the
+ * middle. A day's state is its fill: done is the success ink, partly done a
+ * bar of it under the number, missed a quiet ring, skipped struck through,
+ * a day still ahead a dot, a day off plain. Colour is never the only
+ * carrier: every day says its state in its label. */
+.iplan-task-crumb-icon { display: inline-flex; color: var(--iplan-dim); }
+.iplan-task-crumb-icon svg { width: 14px; height: 14px; }
+.iplan-page-rhythm { margin: 6px 0 0; font-size: 14px; color: var(--iplan-dim); }
+.iplan-page-section { margin-top: 28px; }
+.iplan-page-dayhead .iplan-cal-today { margin-left: auto; }
+.iplan-root.iplan-page-embed { padding: 0; overflow: visible; container-type: normal; }
+.iplan-task-root .iplan-page-embed button.iplan-checklist-row { font-size: 14.5px; padding: 6px 6px 6px 2px; }
+.iplan-task-root .iplan-page-embed .iplan-checklist-row .iplan-check { width: 18px; height: 18px; margin-top: 1px; }
+.iplan-page-hint { margin-top: 10px; font-size: 12.5px; color: var(--iplan-faint); }
+.iplan-page-hint a { color: var(--iplan-dim); }
+
+.iplan-cal {
+  margin-top: 8px;
+  border: 1px solid var(--iplan-hairline);
+  border-radius: 12px;
+  padding: 12px 14px 10px;
+  background: var(--iplan-surface);
+  max-width: 340px;
+}
+.iplan-cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.iplan-cal-title { font-size: 14px; font-weight: 600; color: var(--iplan-paper); min-width: 9.5em; text-align: center; }
+.iplan-task-root .iplan-cal-nav { width: 28px; height: 28px; border-radius: 6px; color: var(--iplan-dim); }
+.iplan-task-root .iplan-cal-nav:hover { color: var(--iplan-paper); background: var(--iplan-wash); }
+.iplan-task-root button.iplan-cal-today {
+  all: unset;
+  cursor: pointer;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--iplan-dim);
+  padding: 2px 8px;
+  border: 1px solid var(--iplan-hairline);
+  border-radius: 999px;
+}
+.iplan-task-root button.iplan-cal-today:hover { color: var(--iplan-paper); border-color: var(--iplan-line-rest); }
+.iplan-cal-grid { display: flex; flex-direction: column; gap: 4px; }
+.iplan-cal-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.iplan-cal-name {
+  text-align: center;
+  font-family: var(--iplan-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--iplan-faint);
+  padding-bottom: 2px;
+}
+.iplan-task-root button.iplan-cal-day {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  cursor: pointer;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--iplan-dim);
+  transition: background 120ms var(--iplan-ease), color 120ms var(--iplan-ease);
+}
+.iplan-task-root button.iplan-cal-day:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+.iplan-task-root button.iplan-cal-day.is-out { opacity: 0.35; }
+.iplan-task-root button.iplan-cal-day.is-off { color: var(--iplan-faint); }
+.iplan-task-root button.iplan-cal-day.is-done {
+  background: color-mix(in srgb, var(--iplan-success) 78%, transparent);
+  color: var(--background-primary);
+  font-weight: 600;
+}
+.iplan-task-root button.iplan-cal-day.is-partial { color: var(--iplan-paper); background: color-mix(in srgb, var(--iplan-success) 14%, transparent); }
+.iplan-cal-part {
+  position: absolute;
+  left: 18%;
+  bottom: 14%;
+  height: 3px;
+  width: calc(64% * var(--iplan-part, 0.5));
+  border-radius: 999px;
+  background: var(--iplan-success);
+}
+.iplan-task-root button.iplan-cal-day.is-missed { color: var(--iplan-paper); box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-task-root button.iplan-cal-day.is-skipped { color: var(--iplan-faint); text-decoration: line-through; }
+.iplan-task-root button.iplan-cal-day.is-pending { color: var(--iplan-paper); box-shadow: inset 0 0 0 1px var(--iplan-hairline); }
+.iplan-task-root button.iplan-cal-day.is-future::after {
+  content: '';
+  position: absolute;
+  bottom: 16%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--iplan-faint);
+}
+.iplan-task-root button.iplan-cal-day.is-today .iplan-cal-num { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--iplan-marker); }
+.iplan-task-root button.iplan-cal-day.is-selected { box-shadow: inset 0 0 0 2px var(--iplan-paper); }
+.iplan-cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--iplan-faint); }
+.iplan-cal-key { display: inline-flex; align-items: center; gap: 5px; }
+.iplan-cal-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.iplan-cal-swatch.is-done { background: color-mix(in srgb, var(--iplan-success) 78%, transparent); }
+.iplan-cal-swatch.is-partial { background: color-mix(in srgb, var(--iplan-success) 14%, transparent); box-shadow: inset 0 -3px 0 var(--iplan-success); }
+.iplan-cal-swatch.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-cal-swatch.is-skipped { background: var(--iplan-wash); }

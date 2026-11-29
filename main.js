@@ -5767,6 +5767,7 @@ function upsertLogRow(body, sentinelName, spec) {
       '',
       cw.heading || '## Log',
       `<!-- ${sentinelName}: schema=${cw.schema || 'streak'} -->`,
+      '',
       formatLogRow(cw.header),
       formatLogRow(cw.header.map(() => '---')),
       formatLogRow(cells),
@@ -5785,6 +5786,7 @@ function upsertLogRow(body, sentinelName, spec) {
     const cells = [date, marker].concat((spec.rest || []).map(String));
     while (cells.length < width) cells.push('');
     lines.splice(parsed.start + 1, 0,
+      eol,
       formatLogRow(header) + eol,
       formatLogRow(header.map(() => '---')) + eol,
       formatLogRow(cells) + eol);
@@ -6085,13 +6087,12 @@ function routineTemplate(name, type, weekdays, defaults, opts) {
     `created_at: ${nowIso}`,
     '---',
     '',
-    `# ${clean}`,
-    '',
     '## Steps',
     ...(steps.length ? steps : ['First step']).map((s) => `- [ ] ${s}`),
     '',
     ROUTINE_LOG_SECTION.heading,
     `<!-- ${ROUTINE_LOG_SENTINEL}: schema=${ROUTINE_LOG_SECTION.schema} -->`,
+    '',
     formatLogRow(ROUTINE_LOG_SECTION.header),
     formatLogRow(ROUTINE_LOG_SECTION.header.map(() => '---')),
     '',
@@ -6469,6 +6470,7 @@ function habitLogText(habitTarget, day, logBlock) {
   else {
     lines.push(
       `<!-- ${HABIT_LOG_SENTINEL}: schema=${HABIT_LOG_SECTION.schema} -->`,
+      '',
       formatLogRow(HABIT_LOG_SECTION.header),
       formatLogRow(HABIT_LOG_SECTION.header.map(() => '---')),
     );
@@ -6959,7 +6961,8 @@ class IcorPlannerPlugin extends Plugin {
       this.loadCalendarCache();
       // The routine and habit notes are read for their body, so they are
       // parsed once here and re-read only when one changes (the hook below).
-      Promise.all([this.refreshRoutines(), this.refreshHabits()]).then(() => this.emitModelChanged());
+      Promise.all([this.refreshRoutines(), this.refreshHabits()]).then(() => this.emitModelChanged())
+        .then(() => this.tidyPlannerNotes());
       this.setupNextBadge();
       // First sync shortly after startup (never blocking plugin load), then on
       // the configured cadence.
@@ -7450,9 +7453,38 @@ class IcorPlannerPlugin extends Plugin {
   /* ---- views ------------------------------------------------------------- */
   /* ---- task pages (0.22.0) --------------------------------------------- */
 
-  // A card's click: the task as a dialog over the board.
+  // A card's click: the task (or the routine, or a habit's check-ins) as a
+  // dialog over the board.
   openTask(path) {
     new TaskDetailModal(this.app, this, path).open();
+  }
+
+  // The page a planner note opens as, by its type (0.23.0).
+  pageKindAt(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    const fm = file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter : null;
+    return pageKindOf(fm) || 'planner-item';
+  }
+  pageDetailFor(path) { return PAGE_TYPES[this.pageKindAt(path)].detail(); }
+
+  // Once per start: routine notes and habit logs written before 0.23.0 get
+  // the blank line their table needs and lose a heading that repeats the
+  // title (tidyPlannerNoteText). Only a note that changes is written.
+  async tidyPlannerNotes() {
+    const files = this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    for (const file of files) {
+      if (!this.paths().isInside(file.path)) continue;
+      const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
+      let opts = null;
+      if (fm && fm.type === ROUTINE_TYPE) opts = { sentinel: ROUTINE_LOG_SENTINEL, name: fm.name != null ? String(fm.name) : file.basename };
+      else if (isHabitLogFrontmatter(fm)) opts = { sentinel: HABIT_LOG_SENTINEL };
+      if (!opts) continue;
+      try {
+        const text = await this.app.vault.cachedRead(file);
+        if (tidyPlannerNoteText(text, opts) === text) continue;
+        await this.app.vault.process(file, (data) => tidyPlannerNoteText(data, opts));
+      } catch { /* a note that cannot be read stays as it is */ }
+    }
   }
 
   // The dialog's "full size": the same page in a tab of its own.
@@ -7485,7 +7517,7 @@ class IcorPlannerPlugin extends Plugin {
         const file = leaf.view && leaf.view.file;
         if (!(file instanceof TFile) || !this.paths().isInside(file.path)) continue;
         const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
-        if (!fm || fm.type !== 'planner-item') continue;
+        if (!pageKindOf(fm)) continue;
         const active = leaf === this.app.workspace.getMostRecentLeaf();
         leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path: file.path }, active });
       }
@@ -9463,11 +9495,9 @@ function renderRoutineCard(plugin, occ, view) {
     onProgress: (done, total) => card.classList.toggle('is-done', total > 0 && done === total),
   });
 
-  const openNote = () => {
-    const file = plugin.app.vault.getAbstractFileByPath(routine.path);
-    if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
-  };
-  card.addEventListener('click', (e) => { if (!e.defaultPrevented) openNote(); });
+  // A click opens the routine's page (0.23.0): its steps for the day and
+  // its calendar.
+  card.addEventListener('click', (e) => { if (!e.defaultPrevented) plugin.openTask(routine.path); });
   card.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     showRoutineMenu(plugin, occ, view, { x: e.clientX, y: e.clientY });
@@ -9490,10 +9520,8 @@ function showRoutineMenu(plugin, occ, view, pos) {
   }
   menu.addItem((mi) => mi.setTitle('Reset today').setIcon('eraser')
     .onClick(() => plugin.resetRoutineDay(path, occ.day)));
-  menu.addItem((mi) => mi.setTitle('Open routine note').setIcon('file-text').onClick(() => {
-    const file = plugin.app.vault.getAbstractFileByPath(path);
-    if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
-  }));
+  menu.addItem((mi) => mi.setTitle('Open routine page').setIcon('list-checks').onClick(() => plugin.openTask(path)));
+  menu.addItem((mi) => mi.setTitle('Open as note').setIcon('file-text').onClick(() => plugin.openTaskNote(path)));
   menu.showAtPosition(pos);
 }
 
@@ -11108,7 +11136,7 @@ class PlannerTrayView extends ItemView {
     }
     menu.addSeparator();
     menu.addItem((mi) => mi.setTitle('Open habit').setIcon('file-text').onClick(() => this.openHabitNote(h.path)));
-    if (h.logPath) menu.addItem((mi) => mi.setTitle('Open check-ins').setIcon('list-checks').onClick(() => this.openHabitNote(h.logPath)));
+    if (h.logPath) menu.addItem((mi) => mi.setTitle('Open check-ins').setIcon('calendar-check').onClick(() => this.plugin.openTask(h.logPath)));
     return menu;
   }
 
@@ -11807,7 +11835,11 @@ class TaskDetailModal extends Modal {
     this.modalEl.addClass('iplan-task-modal');
     this.contentEl.addClass('iplan-task-root');
     markInkPlugin(this.modalEl, this.plugin.manifest.id);
-    this.detail = new TaskDetail(this.plugin, this.contentEl, this.path, {
+    // The dialog itself takes the focus, so no button opens wearing a ring.
+    this.modalEl.setAttribute('tabindex', '-1');
+    window.setTimeout(() => { if (this.modalEl.isConnected) this.modalEl.focus({ preventScroll: true }); }, 0);
+    const Detail = this.plugin.pageDetailFor(this.path);
+    this.detail = new Detail(this.plugin, this.contentEl, this.path, {
       mode: 'modal',
       close: () => this.close(),
       expand: (path) => { this.close(); this.plugin.openTaskTab(path); },
@@ -11832,7 +11864,7 @@ class PlannerTaskView extends ItemView {
   }
   getViewType() { return TASK_VIEW_TYPE; }
   getDisplayText() { return this.title; }
-  getIcon() { return 'square-check'; }
+  getIcon() { return (PAGE_TYPES[this.kind] || PAGE_TYPES['planner-item']).icon; }
   getState() { return { path: this.path }; }
   async setState(state, result) {
     if (state && typeof state.path === 'string' && state.path !== this.path) {
@@ -11840,6 +11872,7 @@ class PlannerTaskView extends ItemView {
       const file = this.app.vault.getAbstractFileByPath(this.path);
       const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
       if (item) this.title = item.title;
+      else if (file instanceof TFile) this.title = file.basename;
       this.mount();
     }
     return super.setState(state, result);
@@ -11853,7 +11886,9 @@ class PlannerTaskView extends ItemView {
   mount() {
     if (!this.path) return;
     if (this.detail) this.detail.detach();
-    this.detail = new TaskDetail(this.plugin, this.contentEl, this.path, {
+    const Detail = this.plugin.pageDetailFor(this.path);
+    this.kind = this.plugin.pageKindAt(this.path);
+    this.detail = new Detail(this.plugin, this.contentEl, this.path, {
       mode: 'tab',
       onPath: (path) => { this.path = path; this.app.workspace.requestSaveLayout(); },
       onTitle: (title) => {
@@ -11870,6 +11905,521 @@ class PlannerTaskView extends ItemView {
     this.detail = null;
     this.contentEl.empty();
   }
+}
+
+/* ========================================================================== *
+ * Routine and habit pages (0.23.0)
+ *
+ * A routine opens the way a task does: a page with its steps for the day in
+ * the middle and its properties on the right, and under the steps a month
+ * calendar of how the routine went, day by day, with arrows back in time,
+ * the month's score and the streak. A habit's check-in note opens the same
+ * way, with the same calendar. The calendar only draws the log table; the
+ * table in the note stays the record, readable and writable by hand.
+ * ========================================================================== */
+
+function monthOf(day) { return String(day).slice(0, 7); }
+function addMonths(month, n) {
+  const [y, m] = String(month).split('-').map(Number);
+  const d = new Date(y, m - 1 + n, 1, 12);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
+function fmtMonthTitle(month) {
+  const [y, m] = String(month).split('-').map(Number);
+  return new Date(y, m - 1, 1, 12).toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+// The weeks of a month, Monday first, each day with whether it belongs to
+// the month: four to six rows, the first and last padded with the days
+// around it.
+function monthGrid(month) {
+  const first = `${month}-01`;
+  const weeks = [];
+  let d = mondayOf(first);
+  for (let w = 0; w < 6; w++) {
+    const row = [];
+    for (let i = 0; i < 7; i++) { row.push({ day: d, inMonth: monthOf(d) === month }); d = addDays(d, 1); }
+    weeks.push(row);
+    if (monthOf(d) > month) break;
+  }
+  return weeks;
+}
+
+// The first day a routine or a habit can be counted against: when it was
+// made, or its first log row if that is earlier (a history typed in by hand
+// counts), or null when neither is known.
+function firstCountedDay(createdIso, log) {
+  const made = createdIso && ISO_DAY_RE.test(String(createdIso).slice(0, 10)) ? String(createdIso).slice(0, 10) : null;
+  const dated = (log && log.rows ? log.rows : []).map((r) => r.date).filter(Boolean).sort();
+  const firstRow = dated.length ? dated[0] : null;
+  if (made && firstRow) return made < firstRow ? made : firstRow;
+  return made || firstRow;
+}
+
+function routineScheduledOn(routine, day) {
+  if (!routine || !routine.active || !Array.isArray(routine.weekdays) || !routine.weekdays.includes(dayCode(day))) return false;
+  const from = firstCountedDay(routine.createdAt, routine.log);
+  return !from || day >= from;
+}
+
+// One day of a routine: done (every step), partial (some), skipped,
+// missed (a scheduled day that passed with nothing done), pending (today,
+// nothing yet), future (scheduled, still ahead) or off (not scheduled). A
+// row on a day off still counts as what it says: the routine was done.
+function routineDayState(routine, day, today) {
+  const total = routine.steps.length;
+  const scheduled = routineScheduledOn(routine, day);
+  const row = logRowFor(routine.log, day);
+  if (row) {
+    const st = routineRowState(row, total);
+    if (st.skipped) return { state: 'skipped', done: 0, total, scheduled };
+    const n = st.done.length;
+    if (total > 0 && n === total) return { state: 'done', done: n, total, scheduled };
+    if (n > 0) return { state: 'partial', done: n, total, scheduled };
+  }
+  if (!scheduled) return { state: 'off', done: 0, total, scheduled };
+  if (day > today) return { state: 'future', done: 0, total, scheduled };
+  if (day === today) return { state: 'pending', done: 0, total, scheduled };
+  return { state: 'missed', done: 0, total, scheduled };
+}
+
+// One day of a habit, from its log row and its rhythm, the same states.
+function habitDayState(habit, day, today) {
+  const row = logRowFor(habit.log, day);
+  const m = markerState(row ? row.marker : '');
+  const from = habit.startedOn || firstCountedDay(null, habit.log);
+  const scheduled = habitLandsOn(habit, day) && (!from || day >= from);
+  if (m === 'done') return { state: 'done', scheduled };
+  if (m === 'skipped') return { state: 'skipped', scheduled };
+  if (m === 'missed') return { state: 'missed', scheduled };
+  if (!scheduled) return { state: 'off', scheduled };
+  if (day > today) return { state: 'future', scheduled };
+  if (day === today) return { state: 'pending', scheduled };
+  return { state: 'missed', scheduled };
+}
+
+// The month so far: how many days it was due, and how they went. Days
+// still ahead are not counted; a done day off the rhythm counts as done.
+function monthStatsOf(month, today, stateOf) {
+  const out = { due: 0, done: 0, partial: 0, missed: 0, skipped: 0 };
+  for (let d = `${month}-01`; monthOf(d) === month && d <= today; d = addDays(d, 1)) {
+    const s = stateOf(d);
+    if (s.scheduled && s.state !== 'skipped') out.due++;
+    if (s.state === 'done') out.done++;
+    else if (s.state === 'partial') out.partial++;
+    else if (s.state === 'missed') out.missed++;
+    else if (s.state === 'skipped') out.skipped++;
+  }
+  return out;
+}
+function monthStatsText(stats, unit) {
+  if (!stats.due && !stats.done) return 'Nothing due this month yet';
+  const parts = [`${stats.done} of ${stats.due} ${unit || 'days'} done`];
+  if (stats.partial) parts.push(`${stats.partial} partly`);
+  if (stats.skipped) parts.push(`${stats.skipped} skipped`);
+  return parts.join(' · ');
+}
+
+// Consecutive scheduled days done in full, back from today. Today not done
+// yet does not break it (the day is not over), a skipped day neither breaks
+// it nor counts, and a day off the rhythm is passed over.
+function routineStreak(routine, today) {
+  const from = firstCountedDay(routine.createdAt, routine.log);
+  let n = 0;
+  let d = today;
+  for (let g = 0; g < 3660 && (!from || d >= from); g++, d = addDays(d, -1)) {
+    if (!routineScheduledOn(routine, d)) continue;
+    const s = routineDayState(routine, d, today);
+    if (s.state === 'done') n++;
+    else if (s.state === 'skipped') continue;
+    else if (d === today) continue;
+    else break;
+  }
+  return n;
+}
+function streakText(n) { return n === 1 ? '1 day' : `${n} days`; }
+
+function routineRhythmText(routine) {
+  const days = routine.weekdays || [];
+  let when;
+  if (days.length === 7) when = 'Every day';
+  else if (days.length === 5 && WEEKDAY_CODES.slice(0, 5).every((c) => days.includes(c))) when = 'Weekdays';
+  else if (days.length === 1) when = `${WEEKDAY_NAMES[days[0]]}s`;
+  else when = days.map((c) => capitalize(c)).join(' · ');
+  const time = routine.start && routine.end ? `${routine.start} - ${routine.end}` : null;
+  return [when, time].filter(Boolean).join(', ');
+}
+function habitRhythmText(habit) {
+  if (!habit.cadence) return 'No rhythm yet';
+  if (habit.cadence === 'daily') return 'Every day';
+  if (habit.cadence === 'weekdays') return 'Weekdays';
+  if (habit.cadence === 'monthly') return `Monthly, on the ${habit.monthDay || 1}${ordinalSuffix(habit.monthDay || 1)}`;
+  const days = habit.cadenceDays || [];
+  return days.length ? days.map((c) => capitalize(c)).join(' · ') : 'Weekly';
+}
+function ordinalSuffix(n) {
+  const k = n % 100;
+  if (k >= 11 && k <= 13) return 'th';
+  return ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th';
+}
+
+const DAY_STATE_WORDS = {
+  done: 'done', partial: 'partly done', skipped: 'skipped', missed: 'missed',
+  pending: 'not done yet', future: 'still ahead', off: 'not scheduled',
+};
+
+// The month calendar: arrows, the month, the weekday letters, and one
+// button per day carrying its state as a class and in its label. A press
+// picks the day; the arrows move a month.
+function renderMonthCalendar(el, o) {
+  const cal = el.createDiv({ cls: 'iplan-cal' });
+  const head = cal.createDiv({ cls: 'iplan-cal-head' });
+  const nav = (icon, label, month) => {
+    const b = head.createEl('button', { cls: 'iplan-cal-nav clickable-icon', attr: { type: 'button', 'aria-label': label } });
+    setIcon(b, icon);
+    b.addEventListener('click', () => o.onMonth(month));
+    return b;
+  };
+  nav('chevron-left', 'Previous month', addMonths(o.month, -1));
+  head.createDiv({ cls: 'iplan-cal-title', text: fmtMonthTitle(o.month) });
+  nav('chevron-right', 'Next month', addMonths(o.month, 1));
+  if (o.month !== monthOf(o.today)) {
+    const back = head.createEl('button', { cls: 'iplan-cal-today', text: 'Today', attr: { type: 'button' } });
+    back.addEventListener('click', () => o.onMonth(monthOf(o.today), o.today));
+  }
+  const grid = cal.createDiv({ cls: 'iplan-cal-grid', attr: { role: 'grid', 'aria-label': fmtMonthTitle(o.month) } });
+  const names = grid.createDiv({ cls: 'iplan-cal-row iplan-cal-names', attr: { role: 'row' } });
+  for (const c of WEEKDAY_CODES) names.createDiv({ cls: 'iplan-cal-name', text: capitalize(c).slice(0, 2), attr: { role: 'columnheader', 'aria-label': WEEKDAY_NAMES[c] } });
+  for (const week of monthGrid(o.month)) {
+    const row = grid.createDiv({ cls: 'iplan-cal-row', attr: { role: 'row' } });
+    for (const cell of week) {
+      const s = o.stateOf(cell.day);
+      const b = row.createEl('button', {
+        cls: `iplan-cal-day is-${s.state}`,
+        attr: { type: 'button', role: 'gridcell', 'aria-label': `${taskDayText(cell.day, o.today)}, ${s.label || DAY_STATE_WORDS[s.state] || s.state}` },
+      });
+      if (!cell.inMonth) b.addClass('is-out');
+      if (cell.day === o.today) b.addClass('is-today');
+      if (cell.day === o.selected) { b.addClass('is-selected'); b.setAttribute('aria-selected', 'true'); }
+      b.createSpan({ cls: 'iplan-cal-num', text: String(Number(cell.day.slice(8, 10))) });
+      if (s.state === 'partial' && s.total) {
+        const bar = b.createSpan({ cls: 'iplan-cal-part', attr: { 'aria-hidden': 'true' } });
+        bar.style.setProperty('--iplan-part', String(s.done / s.total));
+      }
+      b.addEventListener('click', () => o.onPick(cell.day));
+    }
+  }
+  const legend = cal.createDiv({ cls: 'iplan-cal-legend', attr: { 'aria-hidden': 'true' } });
+  for (const [k, t] of [['done', 'Done'], ['partial', 'Partly'], ['missed', 'Missed'], ['skipped', 'Skipped']]) {
+    if (k === 'partial' && !o.partial) continue;
+    const item = legend.createSpan({ cls: 'iplan-cal-key' });
+    item.createSpan({ cls: `iplan-cal-swatch is-${k}` });
+    item.createSpan({ text: t });
+  }
+  return cal;
+}
+
+// The shared frame of a routine or habit page: the bar, then the middle
+// and the properties column. Returns the parts the page fills in.
+function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText) {
+  host.empty();
+  host.addClass('iplan-task');
+  const bar = host.createDiv({ cls: 'iplan-task-bar' });
+  const crumb = bar.createDiv({ cls: 'iplan-task-crumb' });
+  const ic = crumb.createSpan({ cls: 'iplan-task-crumb-icon' });
+  setIcon(ic, crumbIcon);
+  crumb.createSpan({ text: crumbText });
+  const tools = bar.createDiv({ cls: 'iplan-task-tools' });
+  const tool = (icon, label, fn) => {
+    const b = tools.createEl('button', { cls: 'iplan-task-tool clickable-icon', attr: { type: 'button', 'aria-label': label } });
+    setIcon(b, icon);
+    b.addEventListener('click', (e) => { e.preventDefault(); fn(b); });
+    return b;
+  };
+  const body = host.createDiv({ cls: 'iplan-task-body' });
+  const main = body.createDiv({ cls: 'iplan-task-main' });
+  const side = body.createDiv({ cls: 'iplan-task-side' });
+  return { bar, tools, tool, main, side, finishTools: () => {
+    if (ctx.mode === 'modal' && ctx.close) tool('x', 'Close', () => ctx.close());
+  } };
+}
+
+// One row of the properties column, the task page's look.
+function pageProp(side, key, label, icon, text, opts) {
+  const o = opts || {};
+  const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}` });
+  row.createDiv({ cls: 'iplan-task-prop-label', text: label });
+  const value = o.onClick
+    ? row.createEl('button', { cls: 'iplan-task-prop-value', attr: { type: 'button', 'aria-label': `${label}: ${text}. ${o.actionWord || 'Change'}` } })
+    : row.createDiv({ cls: 'iplan-task-prop-value' });
+  if (o.empty) value.addClass('is-empty');
+  if (o.tone) value.addClass(`is-${o.tone}`);
+  const ic = value.createSpan({ cls: 'iplan-task-prop-icon' });
+  setIcon(ic, icon);
+  if (o.chips) {
+    const chips = value.createSpan({ cls: 'iplan-task-chips' });
+    for (const t of o.chips) chips.createSpan({ cls: 'iplan-chip', text: t });
+  } else {
+    value.createSpan({ cls: 'iplan-task-prop-text', text });
+  }
+  if (o.onClick) value.addEventListener('click', () => o.onClick(value));
+  return row;
+}
+
+// A page that reads its note and re-renders when the note changes: the
+// part the routine page and the habit page share with each other.
+class NotePage {
+  constructor(plugin, host, path, ctx) {
+    this.plugin = plugin;
+    this.app = plugin.app;
+    this.host = host;
+    this.path = path;
+    this.ctx = ctx || {};
+    this.refs = [];
+    this.token = 0;
+    this.today = todayStr();
+    this.selected = this.today;
+    this.month = monthOf(this.today);
+  }
+  watched(file) { return file && file.path === this.path; }
+  attach() {
+    const mc = this.app.metadataCache;
+    const vault = this.app.vault;
+    this.refs.push([mc, mc.on('changed', (file) => { if (this.watched(file)) this.render(); })]);
+    this.refs.push([vault, vault.on('rename', (file, oldPath) => {
+      if (oldPath !== this.path) return;
+      this.path = file.path;
+      if (this.ctx.onPath) this.ctx.onPath(file.path);
+      this.render();
+    })]);
+    this.refs.push([vault, vault.on('delete', (file) => { if (file && file.path === this.path) this.render(); })]);
+    this.render();
+  }
+  // The day a page opens on: today when the routine or habit is on today,
+  // else the last day it was on (what happened last time), else today.
+  // `onDay` answers whether a day counts.
+  startDay(onDay) {
+    if (this.started) return;
+    this.started = true;
+    let d = this.today;
+    for (let g = 0; g < 31; g++, d = addDays(d, -1)) {
+      if (onDay(d)) { this.selected = d; this.month = monthOf(d); return; }
+    }
+  }
+  detach() {
+    for (const [src, ref] of this.refs) src.offref(ref);
+    this.refs = [];
+  }
+  pick(day) { this.selected = day; this.month = monthOf(day); this.render(); }
+  goMonth(month, day) { this.month = month; if (day) this.selected = day; this.render(); }
+  gone(what) {
+    this.host.empty();
+    const g = this.host.createDiv({ cls: 'iplan-task-gone' });
+    g.createDiv({ cls: 'iplan-kicker', text: what.toUpperCase() });
+    g.createDiv({ text: `This ${what} is no longer here. It was deleted, or moved out of the planner.` });
+    if (this.ctx.close) {
+      const b = g.createEl('button', { text: 'Close' });
+      b.addEventListener('click', () => this.ctx.close());
+    }
+  }
+  async read() {
+    const my = ++this.token;
+    const file = this.app.vault.getAbstractFileByPath(this.path);
+    if (!(file instanceof TFile)) return null;
+    const text = await this.app.vault.cachedRead(file);
+    if (my !== this.token) return null;
+    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || null;
+    return { file, text, fm };
+  }
+  dayHead(main, extra) {
+    const head = main.createDiv({ cls: 'iplan-task-section-head iplan-page-dayhead' });
+    const word = this.selected === this.today ? 'Today' : taskDayText(this.selected, this.today);
+    head.createSpan({ text: word });
+    if (extra) head.createSpan({ cls: 'iplan-task-section-count', text: extra });
+    if (this.selected !== this.today) {
+      const back = head.createEl('button', { cls: 'iplan-cal-today', text: 'Back to today', attr: { type: 'button' } });
+      back.addEventListener('click', () => this.pick(this.today));
+    }
+    return head;
+  }
+}
+
+class RoutineDetail extends NotePage {
+  async render() {
+    const got = await this.read();
+    if (!got) { if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof TFile)) this.gone('routine'); return; }
+    const routine = parseRoutineNote(got.fm, got.text, this.path);
+    if (!routine) { this.gone('routine'); return; }
+    this.today = todayStr();
+    this.startDay((d) => routineScheduledOn(routine, d) || !!logRowFor(routine.log, d));
+    const plugin = this.plugin;
+    const today = this.today;
+    const path = this.path;
+    if (this.ctx.onTitle) this.ctx.onTitle(routine.name);
+    const f = renderPageFrame(this.host, plugin, path, this.ctx, 'list-checks', `${capitalize(routine.routineType)} routine`);
+    if (this.ctx.mode === 'modal' && this.ctx.expand) f.tool('maximize-2', 'Open full size in a tab', () => this.ctx.expand(path));
+    f.tool('file-text', 'Open as note', () => plugin.openTaskNote(path));
+    const day = this.selected;
+    const st = routineDayState(routine, day, today);
+    f.tool('more-horizontal', 'More', (b) => {
+      const r = b.getBoundingClientRect();
+      const menu = new Menu();
+      if (st.state === 'skipped') menu.addItem((mi) => mi.setTitle('Unskip this day').setIcon('rotate-ccw').onClick(() => plugin.unskipRoutine(path, day)));
+      else menu.addItem((mi) => mi.setTitle('Skip this day').setIcon('skip-forward').onClick(() => plugin.skipRoutine(path, day)));
+      menu.addItem((mi) => mi.setTitle('Clear this day').setIcon('eraser').onClick(() => plugin.resetRoutineDay(path, day)));
+      menu.addSeparator();
+      menu.addItem((mi) => mi.setTitle(routine.active ? 'Pause the routine' : 'Resume the routine')
+        .setIcon(routine.active ? 'pause' : 'play').onClick(() => plugin.setRoutineActive(path, !routine.active)));
+      menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+    });
+    f.finishTools();
+
+    /* the middle: the name, the rhythm, the day's steps, the calendar */
+    const head = f.main.createDiv({ cls: 'iplan-task-head' });
+    head.createEl('h2', { cls: 'iplan-task-title', text: routine.name });
+    f.main.createDiv({ cls: 'iplan-page-rhythm', text: routine.active ? routineRhythmText(routine) : `Paused. ${routineRhythmText(routine)}` });
+
+    const daySec = f.main.createDiv({ cls: 'iplan-page-section' });
+    const count = st.state === 'skipped' ? 'skipped' : `${st.done} of ${st.total}`;
+    this.dayHead(daySec, count);
+    const embed = daySec.createDiv({ cls: 'iplan-root iplan-page-embed' });
+    const occ = routineOccurrence(routine, day, plugin.splitHM(), routineDefaultsOf(plugin.settings));
+    const ahead = day > today;
+    renderChecklist(embed, checklistModel({
+      rows: occ.steps.map((s) => ({ id: s.index, label: s.label, checked: s.done, disabled: ahead || st.state === 'skipped' })),
+    }), {
+      ariaLabel: `${routine.name}, steps for ${taskDayText(day, today)}`,
+      progress: false,
+      onToggle: (id, next) => plugin.toggleRoutineStep(path, day, Number(id), next, occ.total),
+    });
+    if (!routine.steps.length) daySec.createDiv({ cls: 'iplan-page-hint', text: 'No steps yet. Add them under "## Steps" in the note.' });
+    if (ahead) daySec.createDiv({ cls: 'iplan-page-hint', text: 'A day still ahead: its steps can be ticked when it comes.' });
+
+    const hist = f.main.createDiv({ cls: 'iplan-page-section' });
+    const hh = hist.createDiv({ cls: 'iplan-task-section-head' });
+    hh.createSpan({ text: 'History' });
+    const stats = monthStatsOf(this.month, today, (d) => routineDayState(routine, d, today));
+    hh.createSpan({ cls: 'iplan-task-section-count', text: monthStatsText(stats) });
+    renderMonthCalendar(hist, {
+      month: this.month, today, selected: day, partial: true,
+      stateOf: (d) => {
+        const s = routineDayState(routine, d, today);
+        return { ...s, label: s.state === 'partial' ? `${s.done} of ${s.total} steps` : DAY_STATE_WORDS[s.state] };
+      },
+      onPick: (d) => this.pick(d),
+      onMonth: (m, d) => this.goMonth(m, d),
+    });
+    const edit = f.main.createDiv({ cls: 'iplan-page-hint' });
+    edit.appendText('The steps and the log live in the note. ');
+    const a = edit.createEl('a', { text: 'Edit the steps', href: '#' });
+    a.addEventListener('click', (e) => { e.preventDefault(); plugin.openTaskNote(path); });
+
+    /* the properties */
+    const streak = routineStreak(routine, today);
+    pageProp(f.side, 'type', 'Type', 'sunrise', `${capitalize(routine.routineType)} routine`);
+    pageProp(f.side, 'time', 'Time', 'clock', routine.start && routine.end ? `${routine.start} - ${routine.end}` : 'The type\'s default time', { empty: !(routine.start && routine.end) });
+    pageProp(f.side, 'days', 'Days', 'calendar-days', routineRhythmText(routine), { chips: (routine.weekdays || []).map((c) => capitalize(c)) });
+    pageProp(f.side, 'active', 'Active', routine.active ? 'play' : 'pause', routine.active ? 'On the board' : 'Paused', {
+      empty: !routine.active, actionWord: routine.active ? 'Pause' : 'Resume',
+      onClick: () => plugin.setRoutineActive(path, !routine.active),
+    });
+    pageProp(f.side, 'streak', 'Streak', 'flame', streak ? streakText(streak) : 'No streak yet', { empty: !streak });
+    pageProp(f.side, 'steps', 'Steps', 'list-checks', routine.steps.length === 1 ? '1 step' : `${routine.steps.length} steps`);
+    if (routine.createdAt && ISO_DAY_RE.test(routine.createdAt.slice(0, 10))) {
+      f.side.createDiv({ cls: 'iplan-task-made', text: `Made ${taskDayText(routine.createdAt.slice(0, 10), today)}` });
+    }
+  }
+}
+
+class HabitLogDetail extends NotePage {
+  watched(file) { return file && (file.path === this.path || (this.habitPath && file.path === this.habitPath)); }
+  async render() {
+    const got = await this.read();
+    if (!got || !isHabitLogFrontmatter(got.fm)) { if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof TFile)) this.gone('habit'); return; }
+    const plugin = this.plugin;
+    const habitFile = linkedFileOf(this.app, got.fm.habit, this.path);
+    const hfm = habitFile ? (this.app.metadataCache.getFileCache(habitFile) || {}).frontmatter : null;
+    const habit = habitFile && hfm ? habitFromFrontmatter(hfm, habitFile.path, got.text, this.path) : null;
+    if (!habit) { this.gone('habit'); return; }
+    this.habitPath = habit.path;
+    this.today = todayStr();
+    this.startDay((d) => habitLandsOn(habit, d) || !!logRowFor(habit.log, d));
+    const today = this.today;
+    if (this.ctx.onTitle) this.ctx.onTitle(habit.name);
+    const f = renderPageFrame(this.host, plugin, this.path, this.ctx, 'repeat', 'Habit check-ins');
+    if (this.ctx.mode === 'modal' && this.ctx.expand) f.tool('maximize-2', 'Open full size in a tab', () => this.ctx.expand(this.path));
+    f.tool('file-text', 'Open as note', () => plugin.openTaskNote(this.path));
+    f.finishTools();
+
+    const head = f.main.createDiv({ cls: 'iplan-task-head' });
+    head.createEl('h2', { cls: 'iplan-task-title', text: habit.name });
+    f.main.createDiv({ cls: 'iplan-page-rhythm', text: habit.status === 'active' ? habitRhythmText(habit) : `${capitalize(habit.status)}. ${habitRhythmText(habit)}` });
+
+    const day = this.selected;
+    const st = habitDayState(habit, day, today);
+    const daySec = f.main.createDiv({ cls: 'iplan-page-section' });
+    this.dayHead(daySec, DAY_STATE_WORDS[st.state]);
+    const embed = daySec.createDiv({ cls: 'iplan-root iplan-page-embed' });
+    renderChecklist(embed, checklistModel({
+      rows: [{ id: 'done', label: habit.name, checked: st.state === 'done', disabled: day > today, missed: st.state === 'missed' }],
+    }), {
+      ariaLabel: `${habit.name} on ${taskDayText(day, today)}`,
+      progress: false,
+      onToggle: (_id, next) => plugin.toggleHabit(habit.path, day, next),
+    });
+
+    const hist = f.main.createDiv({ cls: 'iplan-page-section' });
+    const hh = hist.createDiv({ cls: 'iplan-task-section-head' });
+    hh.createSpan({ text: 'History' });
+    const stats = monthStatsOf(this.month, today, (d) => habitDayState(habit, d, today));
+    hh.createSpan({ cls: 'iplan-task-section-count', text: monthStatsText(stats) });
+    renderMonthCalendar(hist, {
+      month: this.month, today, selected: day, partial: false,
+      stateOf: (d) => habitDayState(habit, d, today),
+      onPick: (d) => this.pick(d),
+      onMonth: (m, d) => this.goMonth(m, d),
+    });
+
+    const streak = streakOf(habit.log, habitScheduleOf(habit), today);
+    pageProp(f.side, 'habit', 'Habit', 'repeat', habit.name, {
+      actionWord: 'Open', onClick: () => { if (this.ctx.close) this.ctx.close(); this.app.workspace.getLeaf('tab').openFile(habitFile); },
+    });
+    pageProp(f.side, 'rhythm', 'Rhythm', 'calendar-days', habitRhythmText(habit), { empty: !habit.cadence });
+    pageProp(f.side, 'status', 'Status', habit.status === 'active' ? 'play' : 'pause', capitalize(habit.status), { empty: habit.status !== 'active' });
+    pageProp(f.side, 'streak', 'Streak', 'flame', streak ? streakText(streak) : 'No streak yet', { empty: !streak });
+    if (habit.startedOn) f.side.createDiv({ cls: 'iplan-task-made', text: `Started ${taskDayText(habit.startedOn, today)}` });
+  }
+}
+
+// Which page a planner note opens as, by its type; null for any other note.
+const PAGE_TYPES = {
+  'planner-item': { detail: () => TaskDetail, icon: 'square-check' },
+  [ROUTINE_TYPE]: { detail: () => RoutineDetail, icon: 'list-checks' },
+  [HABIT_LOG_TYPE]: { detail: () => HabitLogDetail, icon: 'repeat' },
+};
+function pageKindOf(fm) { return fm && PAGE_TYPES[fm.type] ? fm.type : null; }
+
+// Tidies a routine note or a habit log note the planner wrote before
+// 0.23.0: a blank line between the log sentinel and its table, so Obsidian
+// renders the table instead of hiding it in the comment's block; and on a
+// routine, no "# Name" heading repeating the note's title. Anything else in
+// the note is kept as written. Returns the text unchanged when there is
+// nothing to do.
+function tidyPlannerNoteText(text, opts) {
+  const o = opts || {};
+  let s = String(text == null ? '' : text);
+  const eol = s.includes('\r\n') ? '\r\n' : '\n';
+  if (o.sentinel) {
+    const re = new RegExp(`(<!--\\s*${o.sentinel}:[^\\n]*-->)\\r?\\n(\\|)`);
+    s = s.replace(re, `$1${eol}${eol}$2`);
+  }
+  if (o.name) {
+    const m = /^(---\r?\n[\s\S]*?\r?\n---\r?\n)((?:[ \t]*\r?\n)*)# ([^\r\n]+)\r?\n(?:[ \t]*\r?\n)?/.exec(s);
+    if (m && m[3].trim().toLowerCase() === String(o.name).trim().toLowerCase()) {
+      s = m[1] + m[2] + s.slice(m[0].length);
+    }
+  }
+  return s;
 }
 
 /* ========================================================================== *
@@ -13073,6 +13623,8 @@ module.exports = IcorPlannerPlugin;
 // Headless test surface (harmless in Obsidian; the test harness reaches the
 // internals through it instead of duplicating them).
 module.exports.__test = {
+  monthOf, addMonths, monthGrid, firstCountedDay, routineScheduledOn, routineDayState, habitDayState,
+  monthStatsOf, monthStatsText, routineStreak, routineRhythmText, habitRhythmText, tidyPlannerNoteText, pageKindOf, PAGE_TYPES,
   taskDayText, taskDetailRows, withTaskBody, noonLine, noonLineText, TaskDetail, TASK_VIEW_TYPE,
   mondayOf, addDays, dayInWeek, dueBucketOf, weekDays, fmtWeekLabel, todayStr, localDayStr,
   // display formats (2026-09-07)

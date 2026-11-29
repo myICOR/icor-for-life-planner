@@ -125,7 +125,7 @@ test('THE ASK: New habit writes the scaffold\'s habit template, with the rhythm 
 test('THE ASK: a log note links to its habit by full path and carries the log section', () => {
   assert.equal(T.habitLogText(`${ML}/Walk`, '2026-09-06'), [
     '---', 'type: habit-log', `habit: "[[${ML}/Walk]]"`, 'created: 2026-09-06', '---',
-    '## Log', '<!-- habit-log: schema=streak -->', '| Date | Y/N | Note |', '| --- | --- | --- |', '',
+    '## Log', '<!-- habit-log: schema=streak -->', '', '| Date | Y/N | Note |', '| --- | --- | --- |', '',
   ].join('\n'));
   const block = '<!-- habit-log: schema=streak -->\n| Date | Y/N | Note |\n|---|---|---|\n| 2026-09-04 | Y |  |';
   assert.ok(T.habitLogText(`${ML}/Walk`, '2026-09-06', block).endsWith(`## Log\n${block}\n`), 'a moved block byte for byte');
