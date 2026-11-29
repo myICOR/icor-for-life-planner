@@ -43,12 +43,7 @@ test('the stored shape is always a wikilink, or nothing at all', () => {
   assert.equal(T.normalizeLinkedNote(null), null);
 });
 
-test('it is the same field name planner-habit already uses', () => {
-  const habit = T.habitFromFrontmatter(
-    { type: 'planner-habit', name: 'Morning pages', linked_note: '[[morning-pages]]' },
-    '06 Planner/Habits/morning-pages.md', '',
-  );
-  assert.equal(habit.linkedNote, '[[morning-pages]]');
+test('linked_note is plan-owned', () => {
   assert.ok(T.PLAN_OWNED_ITEM_FIELDS.includes('linked_note'));
 });
 

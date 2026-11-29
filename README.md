@@ -85,6 +85,13 @@ your calendar, your routines and your habits.
 **Routines and habits** live here too, so the things you do every week are on
 the same surface as the things you only do once.
 
+A **habit** is your own My Life note (`type: habit`, in `02 My Life/Habits`):
+its rhythm and its status are fields on it, set in the HABITS tab, and it
+links to the goals it carries. The planner keeps the check-ins in a log note
+per habit under `07 Planner/Habits`, and never writes your habit note's text.
+A vault whose habits lived in the planner before 0.21.0 moves them onto My
+Life with one button in the HABITS tab.
+
 Any card can be **pinned to this week** from its menu. Pinned cards sit at the
 top of the tray under PINNED THIS WEEK and wear a WEEK chip on the board.
 
@@ -129,8 +136,9 @@ you remove it.
 
 ## What it touches
 
-**Your vault.** Every task, event, routine and habit becomes a plain markdown
-note in `07 Planner/`. You can read and edit them without this plugin. A vault
+**Your vault.** Every task, event and routine becomes a plain markdown note
+in `07 Planner/`, and so does each habit's check-in log; the habit itself is
+your note in My Life, where the planner writes only its rhythm and status. You can read and edit them without this plugin. A vault
 that still has the ICOR for Life 2.x folder `02 Planner` (or `06 Planner` from
 early 3.0) keeps using it until the vault moves to `07 Planner`; the planner
 folder is a setting.

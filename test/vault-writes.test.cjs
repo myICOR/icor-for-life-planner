@@ -74,36 +74,22 @@ test('THE ASK: a synced note name passes the id through safeBasename, and a plai
   assert.doesNotMatch(a, /[\\/:*?"<>|#^[\]{}]/);
 });
 
-test('THE ASK: the habit writes refuse a path outside the planner Habits folder before any file is looked up', async () => {
-  // Since 0.10.0 the habit notes live under <planner folder>/Habits/; the
-  // full write surface is gated in habits-manage.test.cjs, the two writes
-  // that existed before are kept here so this gate's history reads on.
+test('THE ASK: the habit writes refuse the planner folder before any file is looked up', async () => {
+  // Since 0.21.0 a habit is the My Life note; the full write surface, the
+  // log boundary included, is gated in habits-manage.test.cjs. The two
+  // writes that existed first are kept here so this gate's history reads on.
   const { app, calls } = recordingApp();
   let lookups = 0;
   const inner = app.vault.getAbstractFileByPath;
   app.vault.getAbstractFileByPath = (path) => { lookups += 1; return inner(path); };
   const p = instance({ plannerFolder: '06 Planner' }, app);
-  const outside = ['02 Inner World/My Life/Habits/Walk.md', '06 Planner/Habits2/Walk.md', '06 Planner/Habits', '06 Planner/Todoist/Walk.md', '', null];
-  for (const path of outside) {
-    await assert.rejects(p.toggleHabit(path, '2026-09-04', true), /outside the planner Habits folder/, String(path));
-    await assert.rejects(p.setHabitDays(path, ['mon']), /outside the planner Habits folder/, String(path));
+  for (const path of ['06 Planner/Habits/Walk.md', '06 Planner/Todoist/Walk.md', '06 Planner/Habits', '', null]) {
+    await assert.rejects(p.toggleHabit(path, '2026-09-04', true), /not a My Life habit note/, String(path));
+    await assert.rejects(p.setHabitDays(path, ['mon']), /not a My Life habit note/, String(path));
   }
   assert.equal(lookups, 0, 'a refused path is never looked up');
   assert.deepEqual(calls.process, []);
   assert.deepEqual(calls.frontmatter, []);
-  // inside the folder both writes go through, once each (the days need a
-  // weekly habit, which the recording frontmatter says it is)
-  app.fileManager.processFrontMatter = async (file, fn) => { calls.frontmatter.push(file); fn({ cadence: 'weekly' }); };
-  const inside = '06 Planner/Habits/Walk.md';
-  await p.toggleHabit(inside, '2026-09-04', true);
-  await p.setHabitDays(inside, ['mon', 'wed']);
-  assert.equal(calls.process.length, 1);
-  assert.equal(calls.frontmatter.length, 1);
-  // a renamed planner folder moves the boundary with it
-  const moved = instance({ plannerFolder: 'Week' }, app);
-  await assert.rejects(moved.toggleHabit(inside, '2026-09-04', true), /outside the planner Habits folder/);
-  await moved.toggleHabit('Week/Habits/Walk.md', '2026-09-04', true);
-  assert.equal(calls.process.length, 2);
 });
 
 test('THE ASK: the routine writes refuse a path outside the Routines folder before any file is looked up', async () => {
@@ -145,7 +131,8 @@ test('each write method checks its folder as its first statement', () => {
   // the boundary; each write's first statement is the door.
   assert.equal(first('async toggleHabit('), 'const file = this.habitFile(path);');
   assert.equal(first('async setHabitDays('), 'const file = this.habitFile(path);');
-  assert.equal(first('habitFile(path) {'), "if (!habitPathInside(this.settings, path)) throw new Error('habit note outside the planner Habits folder');");
+  assert.equal(first('habitFile(path) {'), "if (typeof path !== 'string' || !/\\.md$/i.test(path) || this.paths().isInside(path)) throw new Error('not a My Life habit note');");
+  assert.equal(first('habitLogFileAt(path) {'), "if (!habitPathInside(this.settings, path)) throw new Error('log note outside the planner Habits folder');");
   assert.equal(first('async processRoutine('), "if (!this.paths().isRoutine(path)) throw new Error('routine note outside the planner folder');");
   assert.equal(first('async setRoutineActive('), "if (!this.paths().isRoutine(path)) throw new Error('routine note outside the planner folder');");
 });

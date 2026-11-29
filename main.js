@@ -1094,11 +1094,6 @@ function habitsImportFolderOf(settings) {
   const n = normalizeHabitsFolder(settings && settings.habitsImportFolder);
   return n.ok ? n.folder : DEFAULT_SETTINGS.habitsImportFolder;
 }
-// The import's one write outside the planner folder is confined to that
-// folder: a folder boundary, not a prefix, same as plannerPaths().isInside.
-function importPathInside(settings, path) {
-  return typeof path === 'string' && path.startsWith(`${habitsImportFolderOf(settings)}/`);
-}
 // A planner habit note: under <planner folder>/Habits/, a boundary not a prefix.
 function habitPathInside(settings, path) { return plannerPaths(settings).isHabit(path); }
 
@@ -6090,44 +6085,53 @@ function routineTemplate(name, type, weekdays, defaults, opts) {
 }
 
 /* ========================================================================== *
- * Habits (2026-09-04; planner-owned since 0.10.0)
+ * Habits (2026-09-04; the My Life habit is the habit since 0.21.0)
  *
- * A habit is one yes or no per day. The planner owns it: one note per
- * habit under <planner folder>/Habits/ with `type: planner-habit`, created,
- * renamed, paused, archived and deleted from the HABITS tab, its cadence
- * switched there (daily, weekdays, weekly on chosen days, monthly on a day
- * of the month). The My Life Habits folder is not read for the board any
- * more: a note there is imported once (its schedule fields and its log
- * table move into the planner note, a pointer line stays in its place) and
- * the planner note keeps `linked_note` pointing back, so the meaning of the
- * habit stays where the person and the AI team write about it.
+ * The habits module. A habit is one yes or no per day, and it is ONE object:
+ * the person's `type: habit` note in My Life (02 My Life/Habits by default),
+ * the way the ICOR method has it (a Goal is carried by Projects or Habits).
+ * Its cadence, its days and its status are fields on that note; the HABITS
+ * tab writes them there, through processFrontMatter, one field at a time.
+ * The planner never writes the habit note's body.
  *
- * The check-in is a body table under the habit-log sentinel (schema=streak:
- * date, marker, note; schema=process: date, marker, trigger), newest on
- * top, streaks computed and never stored. A check-in never writes
- * frontmatter. Every frontmatter write of the tab goes through
- * processFrontMatter, touches the field it is for and nothing else, and is
- * refused for a path outside <planner folder>/Habits/ before any file is
- * looked up.
+ * The check-ins are the planner's: one `type: habit-log` note per habit
+ * under <planner folder>/Habits/, named "<habit> log", whose `habit` field
+ * links to the habit, made on the first check-in. Its body is the log table
+ * under the habit-log sentinel (schema=streak: date, marker, note;
+ * schema=process: date, marker, trigger), newest on top, streaks computed
+ * and never stored. A log write is refused for a path outside
+ * <planner folder>/Habits/ before any file is looked up.
+ *
+ * Until 0.20.0 a habit lived twice (a `planner-habit` note with the schedule
+ * and the log, beside the My Life note). Such a vault moves them once from
+ * the tab: see moveLegacyHabits.
+ *
+ * The board, the tray and the agenda read the habits only through
+ * plugin.habits and plugin.habitsFor(day); the writes go through the plugin
+ * methods under "habits" below. Nothing else reaches in, so this module could
+ * become a plugin of its own.
  * ========================================================================== */
 
-const HABIT_TYPE = 'planner-habit';
+const HABIT_TYPE = 'habit';
+const HABIT_LOG_TYPE = 'habit-log';
+const LEGACY_HABIT_TYPE = 'planner-habit';
 const HABIT_LOG_SENTINEL = 'habit-log';
 const HABIT_LOG_SECTION = { heading: '## Log', schema: 'streak', header: ['Date', 'Y/N', 'Note'] };
 const HABIT_CADENCES = ['daily', 'weekdays', 'weekly', 'monthly'];
 const HABIT_CADENCE_NAMES = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly' };
-const HABIT_STATUSES = ['active', 'paused', 'archived'];
+// The My Life habit's statuses (the schema's values). The planner's old
+// "archived" reads as abandoned.
+const HABIT_STATUSES = ['active', 'paused', 'abandoned'];
 // A monthly habit lands on one day of the month. 28 is the last day every
 // month has, so 29, 30 and 31 are read as 28 rather than skipping February
 // and the short months without a word.
 const HABIT_MONTH_DAY_MAX = 28;
 const HABIT_SKIP_NAMES = /^(index|readme)$/i;
-// The schedule fields the tab writes on the planner note, and the fields
-// the import removes from the My Life note: the schedule plus the start
-// date under either of its names, so a date lives in one note only.
+// The schedule fields the tab writes on the habit note.
 const HABIT_SCHEDULE_FIELDS = ['cadence', 'cadence_days', 'month_day'];
-const HABIT_IMPORT_REMOVED_FIELDS = ['cadence', 'cadence_days', 'started_on', 'since'];
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+// The type the key_elements field links to, for the move.
+const KEY_ELEMENT_TYPE = 'key-element';
 
 // 'weekday' (a lived alias) reads as 'weekdays'; anything unknown, adhoc
 // included, is weekly (with no days it lands nowhere, and the dropdown in
@@ -6137,12 +6141,14 @@ function normalizeCadence(raw) {
   if (c === 'weekday') return 'weekdays';
   return HABIT_CADENCES.includes(c) ? c : 'weekly';
 }
-// 'abandoned' (the My Life shape) reads as archived; anything unknown is active.
+// The planner's old 'archived' reads as abandoned; anything unknown is active.
 function habitStatusOf(raw) {
   const s = String(raw == null ? '' : raw).trim().toLowerCase();
-  if (s === 'abandoned') return 'archived';
+  if (s === 'archived') return 'abandoned';
   return HABIT_STATUSES.includes(s) ? s : 'active';
 }
+// A field with something in it: not absent, not null, not an empty string.
+function hasValue(v) { return v != null && String(v).trim() !== ''; }
 // The day of the month a monthly habit lands on: 1 to 28, a larger day
 // clamped to 28, anything else null (read as the 1st).
 function monthDayOf(raw) {
@@ -6150,16 +6156,20 @@ function monthDayOf(raw) {
   if (!Number.isFinite(n) || n < 1) return null;
   return Math.min(n, HABIT_MONTH_DAY_MAX);
 }
-// A planner habit note: the type says so, nothing else does.
-function isPlannerHabitFrontmatter(fm) {
-  return !!fm && typeof fm === 'object' && String(fm.type == null ? '' : fm.type).trim() === HABIT_TYPE;
+function typeOf(fm) { return fm && typeof fm === 'object' ? String(fm.type == null ? '' : fm.type).trim().toLowerCase() : ''; }
+// A habit: the My Life note with `type: habit`. The type says so, nothing else.
+function isHabitFrontmatter(fm) { return typeOf(fm) === HABIT_TYPE; }
+// Where a habit note can live: anywhere but the planner folder, the system
+// folder (the templates are there) and Obsidian's templates folder.
+function habitPlaceOk(path, plannerRoot, templatesFolder) {
+  const p = String(path == null ? '' : path);
+  const under = (dir) => !!dir && p.startsWith(`${String(dir).replace(/^\/+|\/+$/g, '')}/`);
+  return !!p && !under(plannerRoot) && !under('_System') && !under(templatesFolder);
 }
-// A My Life habit note, the import's source: the scaffold's `type: habit`
-// or a cadence, the folder being the identity. Never read for the board.
-function isHabitFrontmatter(fm) {
-  return !!fm && typeof fm === 'object'
-    && (String(fm.type == null ? '' : fm.type).trim().toLowerCase() === 'habit' || fm.cadence != null);
-}
+// A habit's check-in log, the planner's note under <planner>/Habits/.
+function isHabitLogFrontmatter(fm) { return typeOf(fm) === HABIT_LOG_TYPE; }
+// The planner's own habit note from before 0.21.0, kept only to be moved.
+function isLegacyHabitFrontmatter(fm) { return typeOf(fm) === LEGACY_HABIT_TYPE; }
 // INDEX.md, README.md and _-prefixed names are folder furniture, not habits.
 function habitBasenameOk(basename) {
   const b = String(basename == null ? '' : basename);
@@ -6182,7 +6192,7 @@ function wikilinkBasename(raw) {
 // nothing. The companion of wikilinkBasename, which answers the display
 // question ("what is this note called") rather than the storage one ("which
 // file does this name"). A habit lives in two notes that share a basename by
-// design, so only the target can say which of them a link means.
+// design (before 0.21.0), so only the target can say which a link meant.
 function wikilinkTarget(raw) {
   const s = String(raw == null ? '' : raw).trim();
   const m = /^\[\[([^\]]+)\]\]$/.exec(s);
@@ -6193,17 +6203,6 @@ function wikilinkTarget(raw) {
 }
 // The stored shape of a link: `[[<target>]]`, or null for none.
 function wikilinkOf(target) { return target ? `[[${target}]]` : null; }
-// A target under the folder it is known to live in. A target that already
-// names a folder is AUTHORITY and passes through untouched, which is what
-// makes the one-time rewrite idempotent and lets a person move a note and
-// keep the link. A bare name gains the folder, so the link names one file
-// rather than every file with that name.
-function qualifyLinkTarget(raw, folder) {
-  const t = wikilinkTarget(raw);
-  if (!t || t.includes('/')) return t;
-  const f = String(folder == null ? '' : folder).trim().replace(/^\/+|\/+$/g, '');
-  return f ? `${f}/${t}` : t;
-}
 // The file a stored link names, or null. The whole TARGET goes to the
 // resolver, never the basename: Obsidian resolves a bare name by proximity
 // to the note the link sits in, so a planner habit note asking for "Walk"
@@ -6215,31 +6214,29 @@ function linkedFileOf(app, raw, sourcePath) {
   return file instanceof TFile ? file : null;
 }
 
-// The habit a planner note describes, or null. `fm` is the metadata
-// cache's frontmatter, `path` the note path, `body` the note text
-// (frontmatter allowed; the log is read from it).
-function habitFromFrontmatter(fm, path, body) {
-  if (!isPlannerHabitFrontmatter(fm)) return null;
+// The habit a My Life note describes, or null. `fm` is the metadata cache's
+// frontmatter of the habit note, `path` its path; `logText` the text of its
+// log note (frontmatter allowed) and `logPath` that note's path, both empty
+// when it has none yet. A habit with no cadence has no rhythm yet: it is
+// listed in the tab and lands on no day.
+function habitFromFrontmatter(fm, path, logText, logPath) {
+  if (!isHabitFrontmatter(fm)) return null;
   const basename = basenameOf(path);
   if (!habitBasenameOk(basename)) return null;
-  const log = parseLogTable(stripFrontmatter(body), HABIT_LOG_SENTINEL);
-  const cadence = normalizeCadence(fm.cadence);
+  const log = parseLogTable(stripFrontmatter(logText || ''), HABIT_LOG_SENTINEL);
+  const cadence = hasValue(fm.cadence) ? normalizeCadence(fm.cadence) : null;
   const startedOn = fm.started_on == null ? '' : String(fm.started_on).slice(0, 10);
-  const linked = fm.linked_note == null ? '' : String(fm.linked_note).trim();
   return {
     path: path || null,
     slug: basename,
-    name: fm.name != null && String(fm.name).trim() ? String(fm.name).trim() : basename,
+    // A template's `name: {{title}}` reads as an object: the file name then.
+    name: (typeof fm.name === 'string' || typeof fm.name === 'number') && String(fm.name).trim() ? String(fm.name).trim() : basename,
     cadence,
     cadenceDays: cadence === 'weekly' ? normalizeWeekdays(fm.cadence_days) : null,
     monthDay: cadence === 'monthly' ? monthDayOf(fm.month_day) : null,
     status: habitStatusOf(fm.status),
     startedOn: ISO_DAY_RE.test(startedOn) ? startedOn : null,
-    linkedNote: linked || null,
-    // The same two questions the item side asks: what to call it, and which
-    // file it is. The My Life note and this one share a basename by design.
-    linkedBasename: linked ? wikilinkBasename(linked) : null,
-    linkedTarget: linked ? wikilinkTarget(linked) : null,
+    logPath: logPath || null,
     logSchema: log.found ? (log.schema || 'streak') : null,
     log,
   };
@@ -6249,6 +6246,7 @@ function habitFromFrontmatter(fm, path, body) {
 // weekdays Monday to Friday, weekly the listed days, monthly none (it is a
 // day of the month, not a weekday).
 function daysFromCadence(cadence, cadenceDays) {
+  if (!hasValue(cadence)) return [];
   const c = normalizeCadence(cadence);
   if (c === 'daily') return WEEKDAY_CODES.slice();
   if (c === 'weekdays') return WEEKDAY_CODES.slice(0, 5);
@@ -6261,7 +6259,7 @@ function dayOfMonth(day) { return Number.parseInt(String(day).slice(8, 10), 10);
 // the month (the 1st when none is set), the rest match the weekday. A
 // paused or archived habit never lands anywhere.
 function habitLandsOn(habit, day) {
-  if (!habit || habit.status !== 'active') return false;
+  if (!habit || habit.status !== 'active' || !habit.cadence) return false;
   if (habit.cadence === 'monthly') return dayOfMonth(day) === (habit.monthDay || 1);
   return habitDays(habit).includes(dayCode(day));
 }
@@ -6346,7 +6344,7 @@ function habitLogAfterCheck(data, day, next) {
 // the note's month_day, or null when the note has none: the board reads
 // that as the 1st, and the field shows empty so the person can set it
 // rather than reading a 1 the note never said. A paused or archived row
-// is quiet.
+// is quiet, and so is one with no rhythm yet (its cadence field offers one).
 function habitRowModel(habit) {
   const monthly = habit.cadence === 'monthly';
   return {
@@ -6354,8 +6352,9 @@ function habitRowModel(habit) {
     weekdaysEditable: habit.cadence === 'weekly',
     monthDayField: monthly,
     monthDay: monthly ? (habit.monthDay == null ? null : habit.monthDay) : null,
-    quiet: habit.status !== 'active',
-    statusLabel: String(habit.status).toUpperCase(),
+    noRhythm: !habit.cadence,
+    quiet: habit.status !== 'active' || !habit.cadence,
+    statusLabel: habit.cadence ? String(habit.status).toUpperCase() : 'NO RHYTHM YET',
   };
 }
 
@@ -6402,58 +6401,56 @@ function validateHabitInput(input, opts) {
   return { ok: true, error: null };
 }
 
-// The frontmatter a new habit note starts with, every contract field
-// present and explicit, in the order it is written. `opts.nowIso` pins
-// created_at, an instant (UTC). `opts.today` pins the start date when
-// none is given: a calendar date, the LOCAL one (todayStr), never the
-// UTC day of nowIso. A member importing at 19:20 Pacific got a start date
-// one day in the future because the two were the same slice.
-// `opts.linkFolder` is the My Life Habits folder from the settings: a bare
-// linked-note name gains it, so `linked_note` names one file rather than
-// every file called that. A value that already names a folder keeps it.
+// The frontmatter a new My Life habit starts with: the scaffold's habit
+// template, in its order, with the rhythm the dialog chose. `opts.today`
+// pins the local calendar day for started_on (when none is given) and
+// created.
 function habitFrontmatterOf(input, opts) {
   const i = input || {};
   const o = opts || {};
-  const nowIso = o.nowIso || new Date().toISOString();
   const today = ISO_DAY_RE.test(String(o.today == null ? '' : o.today)) ? String(o.today) : todayStr();
   const cadence = normalizeCadence(i.cadence);
   const started = String(i.startedOn == null ? '' : i.startedOn).trim().slice(0, 10);
-  const linked = i.linkedNote == null ? null : qualifyLinkTarget(i.linkedNote, o.linkFolder);
   const fm = {
     type: HABIT_TYPE,
     name: String(i.name == null ? '' : i.name).trim() || 'Habit',
+    status: 'active',
     cadence,
-    status: habitStatusOf(i.status),
   };
   if (cadence === 'weekly') fm.cadence_days = normalizeWeekdays(i.cadenceDays);
   if (cadence === 'monthly') {
-    // The dialog path (not lenient) validated the day already and keeps
-    // writing it; the import path (lenient) leaves an absent day absent,
-    // read as the 1st and shown empty in the tab for the person to set.
     const md = monthDayOf(i.monthDay);
     if (md !== null) fm.month_day = md;
     else if (!o.lenient) fm.month_day = 1;
   }
+  fm.goals = [];
+  fm.key_elements = [];
   fm.started_on = ISO_DAY_RE.test(started) ? started : today;
-  if (linked) fm.linked_note = `[[${linked}]]`;
-  fm.created_at = nowIso;
+  fm.created = today;
+  fm.tags = [];
   return fm;
 }
 
-// The note a new habit starts as: the frontmatter above, the title, and the
-// log section, empty (the sentinel and the header) or, on import, the
-// block moved over from the My Life note byte for byte (`opts.logBlock`).
+// The note a new habit starts as: the frontmatter above and the template's
+// three sections. No title heading: Obsidian shows the file name.
 function habitTemplate(input, opts) {
-  const o = opts || {};
-  const fm = habitFrontmatterOf(input, o);
+  const fm = habitFrontmatterOf(input, opts);
   const lines = ['---'];
   for (const [k, v] of Object.entries(fm)) {
     if (Array.isArray(v)) lines.push(`${k}: [${v.join(', ')}]`);
-    else if (k === 'name' || k === 'linked_note') lines.push(`${k}: ${JSON.stringify(v)}`);
+    else if (k === 'name') lines.push(`${k}: ${JSON.stringify(v)}`);
     else lines.push(`${k}: ${v}`);
   }
-  lines.push('---', '', `# ${fm.name}`, '', HABIT_LOG_SECTION.heading);
-  const block = o.logBlock != null && String(o.logBlock).trim() ? String(o.logBlock).replace(/\r?\n$/, '') : null;
+  lines.push('---', '## Why it matters', '', '## What counts as done', '', "## How it's going", '');
+  return lines.join('\n');
+}
+
+// A habit's log note: its `habit` link (the habit's full path, so it names
+// one file), the day it was made, and the log section, empty or the block
+// moved over from a planner habit note byte for byte (`logBlock`).
+function habitLogText(habitTarget, day, logBlock) {
+  const lines = ['---', `type: ${HABIT_LOG_TYPE}`, `habit: ${JSON.stringify(`[[${habitTarget}]]`)}`, `created: ${day}`, '---', HABIT_LOG_SECTION.heading];
+  const block = logBlock != null && String(logBlock).trim() ? String(logBlock).replace(/\r?\n$/, '') : null;
   if (block) lines.push(block);
   else {
     lines.push(
@@ -6466,99 +6463,33 @@ function habitTemplate(input, opts) {
   return lines.join('\n');
 }
 
-/* ---- the import from My Life, pure --------------------------------------- */
+/* ---- moving planner habits onto My Life (0.21.0), pure ------------------ */
+//
+// A vault from before 0.21.0 kept each habit twice: a planner-habit note
+// under <planner>/Habits with the schedule and the log, and (when imported)
+// the My Life note with the meaning, a pointer line in its body and maybe a
+// planner_habit field. The move puts the schedule and the status onto the
+// My Life note, the log into a habit-log note, and the planner note in the
+// trash. These helpers say what to write; the plugin writes it.
 
-// What a My Life note becomes: the name from `name` or the file name; the
-// cadence mapped (daily, weekdays or its weekday alias, weekly with the
-// days, monthly with its day; unknown or adhoc is weekly with no days); the
-// start from `started_on` or `since`; the status carried (abandoned is
-// archived); the link back to the note by its PATH, because the planner
-// note about to be created will share its basename.
-function importMapping(fm, basename, sourcePath) {
-  const f = fm || {};
-  const raw = String(f.cadence == null ? '' : f.cadence).trim().toLowerCase();
-  const cadence = normalizeCadence(raw);
-  const known = raw === 'weekday' || HABIT_CADENCES.includes(raw);
-  const since = f.started_on || f.since || null;
-  const started = since == null ? '' : String(since).slice(0, 10);
-  return {
-    name: f.name != null && String(f.name).trim() ? String(f.name).trim() : basename,
-    cadence,
-    cadenceDays: cadence === 'weekly' && known ? normalizeWeekdays(f.cadence_days) : [],
-    // An absent month_day stays absent (2026-09-07): the note is read as
-    // the 1st either way, and the import must not replace a documented
-    // absence with a specific wrong day. The tab shows the field empty.
-    monthDay: cadence === 'monthly' ? monthDayOf(f.month_day) : null,
-    startedOn: ISO_DAY_RE.test(started) ? started : null,
-    status: habitStatusOf(f.status),
-    linkedNote: wikilinkOf(wikilinkTarget(sourcePath) || basename),
-  };
-}
-// The import's rows: the My Life notes that are habits (by the My Life
-// shape), are not folder furniture, and do not carry the back-link yet
-// (importDone, read on the source). When a planner note already links to
-// such a note, a run stopped half way; the row carries that note's path as
-// `existingPlanner` so the import resumes into it instead of making a
-// second one. `notes` are { path, basename, fm }; `plannerHabits` the
-// parsed planner notes. Sorted by name.
-function importPlan(notes, plannerHabits) {
-  const byLink = new Map();
-  for (const h of plannerHabits || []) if (h && h.linkedBasename && !byLink.has(h.linkedBasename)) byLink.set(h.linkedBasename, h.path);
-  const out = [];
-  for (const n of notes || []) {
-    if (!n || !isHabitFrontmatter(n.fm) || isPlannerHabitFrontmatter(n.fm) || importDone(n.fm, plannerHabits || [])) continue;
-    const basename = n.basename || basenameOf(n.path);
-    if (!habitBasenameOk(basename)) continue;
-    out.push({ path: n.path, basename, ...importMapping(n.fm, basename, n.path), existingPlanner: byLink.get(basename) || null });
-  }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
-}
-// The one line the My Life note keeps where its log table was, and the one
-// place its sentence is written. The link carries the planner folder for
-// the same reason the two frontmatter fields do (0.14.1): a habit lives in
-// two notes that share a name, a bare [[X]] resolves by proximity, and from
-// the My Life folder proximity is the My Life note the line sits in, so the
-// one link a person actually clicks was the one still pointing at itself.
-// `plannerTarget` is the planner note's TARGET (its path without the
-// extension), never a bare name this would have to guess a folder for.
 const HABIT_POINTER_PREFIX = 'Schedule and check-ins: ';
-function habitPointerLine(plannerTarget) { return `${HABIT_POINTER_PREFIX}[[${plannerTarget}]]`; }
-// The target a pointer line names, or null when the line is not one. BOTH
-// shapes are read: the bare [[Walk]] every note pointed before 0.14.2
-// carries, and the qualified [[02 Planner/Habits/Walk]] written now. Only
-// the shape this file writes is recognised; an alias, a heading or anything
-// after the link is a line a person shaped by hand, and it is left to them.
-const HABIT_POINTER_LINK_RE = /^\[\[([^\]|#]+)\]\]$/;
-function habitPointerTargetOf(line) {
-  const s = String(line == null ? '' : line).replace(/\r$/, '');
-  if (!s.startsWith(HABIT_POINTER_PREFIX)) return null;
-  const m = HABIT_POINTER_LINK_RE.exec(s.slice(HABIT_POINTER_PREFIX.length));
-  return m ? wikilinkTarget(m[1]) : null;
+
+// The My Life note's body without the pointer line the old import wrote:
+// the sentence followed by one link, and nothing else on the line. A line a
+// person shaped by hand is left alone; so is every other byte. A blank line
+// the pointer leaves at the very end goes with it.
+function withoutHabitPointer(body) {
+  const text = String(body == null ? '' : body);
+  const lines = text.split('\n');
+  const out = lines.filter((l) => {
+    const t = l.replace(/\r$/, '');
+    return !(t.startsWith(HABIT_POINTER_PREFIX) && /^\[\[[^\]]+\]\]\s*$/.test(t.slice(HABIT_POINTER_PREFIX.length)));
+  });
+  if (out.length === lines.length) return text;
+  while (out.length > 1 && out[out.length - 1].trim() === '' && out[out.length - 2].trim() === '') out.pop();
+  return out.join('\n');
 }
-// The index of the first BODY line: past the frontmatter fence when the note
-// opens with one, else zero. The pointer is prose a person reads, and its
-// sentence happens to have the shape of a YAML key, so the block is skipped
-// rather than searched.
-function bodyStartIndex(lines) {
-  if (!(lines.length > 1 && lines[0].replace(/\r$/, '') === '---')) return 0;
-  for (let i = 1; i < lines.length; i++) if (lines[i].replace(/\r$/, '') === '---') return i + 1;
-  return 0;
-}
-// Does this note already point at the habit `plannerTarget` names? A bare
-// line counts, so a note pointed before 0.14.2 never gains a second one; a
-// qualified line naming ANOTHER note does not, because it means another
-// habit. This is the import's idempotency check.
-function habitHasPointer(body, plannerTarget) {
-  const want = wikilinkTarget(plannerTarget);
-  if (!want) return false;
-  const short = want.split('/').pop();
-  const lines = splitLogLines(String(body == null ? '' : body));
-  for (let i = bodyStartIndex(lines); i < lines.length; i++) {
-    const t = habitPointerTargetOf(lines[i]);
-    if (t && (t === want || t === short)) return true;
-  }
-  return false;
-}
+
 // The sentinel block of a note: the sentinel line through the last table
 // row, byte for byte (line endings included), or null without one.
 function habitLogBlockOf(body) {
@@ -6567,267 +6498,58 @@ function habitLogBlockOf(body) {
   if (!parsed.found) return null;
   return splitLogLines(text).slice(parsed.start, parsed.end).join('\n');
 }
-// The My Life note after the import: the sentinel block replaced by the
-// pointer line; a note with no block gets the pointer at its end; a note
-// that already carries the pointer and no block is left as it is. Every
-// other byte stays.
-function moveHabitLog(body, plannerTarget) {
-  const text = String(body == null ? '' : body);
-  const pointer = habitPointerLine(plannerTarget);
-  const parsed = parseLogTable(text, HABIT_LOG_SENTINEL);
-  if (!parsed.found) {
-    if (habitHasPointer(text, plannerTarget)) return text;
-    const eol = text.includes('\r\n') ? '\r\n' : '\n';
-    let base = text;
-    if (base.length && !base.endsWith('\n')) base += eol;
-    return `${base}${base.length ? eol : ''}${pointer}${eol}`;
+
+// The fields the move writes on the My Life habit, from the planner note.
+// What the My Life note already says about its rhythm is the person's and
+// stays; what it lacks comes over. The status comes over always: the
+// planner's was the one in use. `opts.keyElement` is the basename of the
+// Key Element the planner note's linked_note pointed at, added to
+// key_elements when it is not there yet.
+function habitMovePatch(legacyFm, targetFm, opts) {
+  const l = legacyFm || {};
+  const t = targetFm || {};
+  const o = opts || {};
+  const patch = {};
+  if (!isHabitFrontmatter(t)) patch.type = HABIT_TYPE;
+  if (!hasValue(t.name) && hasValue(l.name)) patch.name = String(l.name).trim();
+  if (!hasValue(t.cadence) && hasValue(l.cadence)) {
+    const c = normalizeCadence(l.cadence);
+    patch.cadence = c;
+    if (c === 'weekly') patch.cadence_days = normalizeWeekdays(l.cadence_days);
+    if (c === 'monthly' && monthDayOf(l.month_day) !== null) patch.month_day = monthDayOf(l.month_day);
   }
-  const lines = splitLogLines(text);
-  const eol = lines[parsed.start].endsWith('\r') ? '\r' : '';
-  lines.splice(parsed.start, parsed.end - parsed.start, pointer + eol);
-  return lines.join('\n');
-}
-// The My Life note's frontmatter after the import, as a TEXT edit
-// (2026-09-07). Until 0.10.1 this went through processFrontMatter, which
-// reserialises the whole block and dropped a member's YAML comment lines
-// (the scaffold's own example note lost the comment that says where the
-// schedule lives). This touches only the lines it is asked about:
-//   - the top-level keys in HABIT_IMPORT_REMOVED_FIELDS go, each as a
-//     scalar line, an inline list, or a key followed by its block-list
-//     lines (indented, or "- " at column 0); they live in the planner
-//     note now;
-//   - `type: habit` is added when the block has no top-level type key, or
-//     fills an empty one (a lived-vault note's only habit mark was the
-//     cadence that just left);
-//   - `planner_habit`, the back-link, is added at the end of the block or
-//     replaces the line it already has, quoted the way processFrontMatter
-//     writes a value that starts with a bracket. `plannerLink` is the
-//     planner note's TARGET (its path without the extension), never a bare
-//     slug: the two notes of a habit share a basename, so a bare link
-//     cannot name one of them.
-// Every other line stays byte for byte, comments and blank lines
-// included; CRLF is kept (lines split on "\n" keep their "\r", new lines
-// copy the opening line's ending); a note with no block gets one.
-const FM_KEY_RE = /^([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*:(?:\s|$)/;
-const FM_CONTINUATION_RE = /^(\s+\S|-\s)/;
-function importSourceFrontmatterText(text, plannerLink) {
-  const src = String(text == null ? '' : text);
-  const link = `planner_habit: ${JSON.stringify(`[[${plannerLink}]]`)}`;
-  const lines = src.split('\n');
-  const opens = lines.length > 1 && lines[0].replace(/\r$/, '') === '---';
-  let close = -1;
-  if (opens) for (let i = 1; i < lines.length; i++) if (lines[i].replace(/\r$/, '') === '---') { close = i; break; }
-  if (close < 0) {
-    const eol = src.includes('\r\n') ? '\r\n' : '\n';
-    return `---${eol}type: habit${eol}${link}${eol}---${eol}${src}`;
+  const started = String(l.started_on == null ? '' : l.started_on).slice(0, 10);
+  if (!hasValue(t.started_on) && ISO_DAY_RE.test(started)) patch.started_on = started;
+  if (hasValue(l.status)) patch.status = habitStatusOf(l.status);
+  if (o.keyElement) {
+    const list = Array.isArray(t.key_elements) ? t.key_elements.map(String) : (hasValue(t.key_elements) ? [String(t.key_elements)] : []);
+    if (!list.some((x) => wikilinkBasename(x) === o.keyElement)) patch.key_elements = list.concat([`[[${o.keyElement}]]`]);
   }
-  const eol = lines[0].endsWith('\r') ? '\r' : '';
-  const removed = new Set(HABIT_IMPORT_REMOVED_FIELDS);
-  const out = [lines[0]];
-  let hasType = false;
-  let linked = false;
-  for (let i = 1; i < close; i++) {
-    const raw = lines[i];
-    const line = raw.replace(/\r$/, '');
-    const m = FM_KEY_RE.exec(line);
-    const key = m ? m[1] : null;
-    if (key && (removed.has(key) || key === 'planner_habit')) {
-      // the key line and every block-list line under it
-      let j = i + 1;
-      while (j < close && FM_CONTINUATION_RE.test(lines[j].replace(/\r$/, ''))) j++;
-      if (key === 'planner_habit') { out.push(link + eol); linked = true; }
-      i = j - 1;
-      continue;
-    }
-    if (key === 'type') {
-      const value = line.slice(m[0].length).trim();
-      const empty = value === '' || value === '""' || value === "''" || value.startsWith('#');
-      if (empty) { out.push(`type: habit${value.startsWith('#') ? ` ${value}` : ''}${eol}`); hasType = true; continue; }
-      hasType = true;
-    }
-    out.push(raw);
-  }
-  if (!hasType) out.push(`type: habit${eol}`);
-  if (!linked) out.push(link + eol);
-  for (let i = close; i < lines.length; i++) out.push(lines[i]);
-  return out.join('\n');
-}
-// What the import changes in each My Life note, said at the point of
-// consent: the sentence above the modal's checkboxes and under the settings
-// button are this one string, so the two can never drift apart.
-const IMPORT_EDITS_TEXT = 'In each My Life note the import: removes cadence, cadence_days, started_on, since from the frontmatter; adds type: habit when missing and planner_habit; moves the log table into the planner note and leaves a pointer line.';
-// A My Life note is imported once it carries the back-link. Read on the
-// SOURCE, never inferred from the planner side, so a run that stopped
-// between its writes shows the note again and the import resumes it.
-//
-// With `plannerHabits` (the parsed planner notes) the back-link must also
-// NAME one of them: a link to the note itself, or to a planner note that is
-// not there, is not an import. A bare name counts when a planner note has
-// that name (every note imported before 0.14.1 carries one); a path counts
-// when it is that note's path. Case is ignored, as Obsidian ignores it.
-function importDone(fm, plannerHabits) {
-  if (!(!!fm && typeof fm === 'object' && fm.planner_habit != null && String(fm.planner_habit).trim() !== '')) return false;
-  if (plannerHabits === undefined) return true;
-  const want = (wikilinkTarget(fm.planner_habit) || '').toLowerCase();
-  if (!want) return false;
-  return (plannerHabits || []).some((h) => !!h && !!h.path && (want.includes('/')
-    ? (wikilinkTarget(h.path) || '').toLowerCase() === want
-    : basenameOf(h.path).toLowerCase() === want));
+  return patch;
 }
 
-/* ---- the one-time link qualification (0.14.1) ---------------------------- */
-
-// One frontmatter line, rewritten in place. The block is edited as TEXT,
-// the same path the import has taken since 0.11.0, so a note's YAML
-// comments and blank lines survive; no other line is looked at and the body
-// is never touched. A value that already names a folder is left alone, so a
-// second run writes nothing at all.
-//
-// Only the three shapes the plugin itself writes are rewritten: `[[X]]`,
-// `"[[X]]"` and `'[[X]]'`, where X is a plain name, with nothing after them.
-// Anything else (an empty value, a trailing comment, an alias, a heading, a
-// list) is a shape this does not understand well enough to rewrite without
-// losing something a person put there, so it is returned untouched.
-const FM_PLAIN_LINK_RE = /^(?:"(\[\[[^"\]|#]+\]\])"|'(\[\[[^'\]|#]+\]\])'|(\[\[[^\]|#]+\]\]))$/;
-function qualifyFrontmatterLink(text, key, folder) {
-  const src = String(text == null ? '' : text);
-  const lines = src.split('\n');
-  if (!(lines.length > 1 && lines[0].replace(/\r$/, '') === '---')) return src;
-  let close = -1;
-  for (let i = 1; i < lines.length; i++) if (lines[i].replace(/\r$/, '') === '---') { close = i; break; }
-  if (close < 0) return src;
-  for (let i = 1; i < close; i++) {
-    const raw = lines[i];
-    const line = raw.replace(/\r$/, '');
-    const m = FM_KEY_RE.exec(line);
-    if (!m || m[1] !== key) continue;
-    const shape = FM_PLAIN_LINK_RE.exec(line.slice(m[0].length).trim());
-    if (!shape) return src;
-    const target = wikilinkTarget(shape[1] || shape[2] || shape[3]);
-    if (!target || target.includes('/')) return src;
-    const qualified = qualifyLinkTarget(target, folder);
-    if (!qualified || qualified === target) return src;
-    lines[i] = `${key}: ${JSON.stringify(`[[${qualified}]]`)}${raw.endsWith('\r') ? '\r' : ''}`;
-    return lines.join('\n');
-  }
-  return src;
-}
-
-// The My Life note's pointer line, qualified to the planner folder. One
-// line, as a TEXT edit, the same discipline the frontmatter rewrite has: no
-// other line is looked at, the frontmatter block is not entered, and a
-// pointer that already names a folder is authority and passes through, which
-// is what makes a second run a no-op.
-function qualifyHabitPointer(text, folder) {
-  const src = String(text == null ? '' : text);
-  const lines = src.split('\n');
-  for (let i = bodyStartIndex(lines); i < lines.length; i++) {
-    const target = habitPointerTargetOf(lines[i]);
-    if (!target || target.includes('/')) continue;
-    const qualified = qualifyLinkTarget(target, folder);
-    if (!qualified || qualified === target) return src;
-    lines[i] = habitPointerLine(qualified) + (lines[i].endsWith('\r') ? '\r' : '');
-    return lines.join('\n');
-  }
-  return src;
-}
-
-// Which notes still carry a folderless cross-link, and what each one needs.
-// Pure: `plannerHabits` are the parsed planner notes, `sourceNotes` the
-// { path, fm } of the My Life folder, `folders` the two settings. An empty
-// result is the steady state, which is how "a second run changes nothing"
-// is read off the plan rather than off the disk. Each row carries the bare
-// `target` it would qualify, so the caller can ask the vault whether that
-// note is actually in the folder before naming it.
-function qualifyLinkPlan(plannerHabits, sourceNotes, folders) {
-  const f = folders || {};
-  const out = [];
-  const bare = (raw) => { const t = wikilinkTarget(raw); return t && !t.includes('/') ? t : null; };
-  for (const h of plannerHabits || []) {
-    const t = h && h.path ? bare(h.linkedNote) : null;
-    if (t) out.push({ path: h.path, field: 'linked_note', folder: f.importFolder, target: t });
-  }
-  for (const n of sourceNotes || []) {
-    if (!n || !n.path || !importDone(n.fm)) continue;
-    const t = bare(n.fm.planner_habit);
-    if (t) out.push({ path: n.path, field: 'planner_habit', folder: f.plannerFolder, target: t });
-    // The body pointer, the same question one line lower. It lives in the
-    // text, so a note whose `body` was not read cannot answer it and no row
-    // is emitted for it; the caller decides whose body is worth reading.
-    if (n.body == null) continue;
-    const lines = splitLogLines(String(n.body));
-    for (let i = bodyStartIndex(lines); i < lines.length; i++) {
-      const p = habitPointerTargetOf(lines[i]);
-      if (!p || p.includes('/')) continue;
-      out.push({ path: n.path, field: 'pointer', folder: f.plannerFolder, target: p });
-      break;
-    }
-  }
-  return out;
-}
-// The planner note adopting a log block that is still in the source (a
-// run that stopped before the body write): only when the planner note has
-// no sentinel block of its own yet; under its Log heading when it has one,
-// else appended as a Log section. Pure.
-function adoptLogBlock(plannerBody, block) {
-  const text = String(plannerBody == null ? '' : plannerBody);
-  if (!block || parseLogTable(text, HABIT_LOG_SENTINEL).found) return text;
-  const lines = splitLogLines(text);
-  const at = lines.findIndex((l) => l.replace(/\r$/, '') === HABIT_LOG_SECTION.heading);
-  if (at >= 0) { lines.splice(at + 1, 0, block); return lines.join('\n'); }
-  let base = text;
-  if (base.length && !base.endsWith('\n')) base += '\n';
-  return `${base}\n${HABIT_LOG_SECTION.heading}\n${block}\n`;
-}
-// The import modal's line under a candidate, and its button.
-function importCandidateText(c) {
-  const parts = [HABIT_CADENCE_NAMES[c.cadence] || 'Weekly'];
-  if (c.cadence === 'weekly') parts[0] += c.cadenceDays && c.cadenceDays.length ? ` on ${c.cadenceDays.map((d) => WEEKDAY_NAMES[d].slice(0, 3)).join(', ')}` : ', no weekdays yet';
-  if (c.cadence === 'monthly') parts[0] += c.monthDay ? ` on day ${c.monthDay}` : ', no day of the month yet';
-  if (c.status && c.status !== 'active') parts.push(c.status);
-  if (c.startedOn) parts.push(`since ${c.startedOn}`);
-  parts.push(`from ${c.basename}.md`);
-  return `${parts.join('; ')}.`;
-}
-function importButtonText(n) { return `Import ${n}`; }
-// The Notice after an import.
-function importSummaryText(r) {
-  const done = r.done || 0;
-  const parts = [`Planner: imported ${done} habit${done === 1 ? '' : 's'} from My Life`];
-  if (r.skipped) parts.push(`${r.skipped} skipped (linked already)`);
-  if (r.failed && r.failed.length) parts.push(`${r.failed.length} failed: ${r.failed.join('; ')}`);
-  return `${parts.join(', ')}.`;
-}
-// The Notice when Import is pressed and there is nothing new to take
-// (0.14.1). The tap is still the consent moment, so the one-time link
-// qualification runs first and this says what it did. For a vault whose
-// habits were all imported before 0.14.1 this is the only entry there is.
-// Rows left alone are named only when there are any: a person with none
-// should not have to read about them.
-function qualifySummaryText(r) {
-  const done = (r && r.qualified) || 0;
-  const left = (r && r.left) || 0;
-  const parts = ['Planner: nothing new to import; every habit note in My Life is linked already.'];
-  if (done) parts.push(done === 1 ? '1 habit link now carries its folder.' : `${done} habit links now carry their folder.`);
-  if (left) parts.push(left === 1 ? '1 link left as it was, its note is not in the folder.' : `${left} links left as they were, their notes are not in the folder.`);
-  return parts.join(' ');
-}
-// The settings tab's line under the import folder.
-function importFolderText(folder, n) {
-  const tail = n ? `${n} habit note${n === 1 ? '' : 's'} not imported yet.` : 'Every habit note here is imported or linked.';
-  return `Read for the import and the link picker only; the planner never writes here except during an import. ${tail}`;
+// What the move found, said in one Notice.
+function habitMoveSummaryText(r) {
+  const n = r.moved;
+  const parts = [`Moved ${n} habit${n === 1 ? '' : 's'} onto My Life`];
+  if (r.created) parts.push(`${r.created} of them new in My Life`);
+  let text = `${parts.join(', ')}.`;
+  if (r.failed && r.failed.length) text += ` Could not move: ${r.failed.join('; ')}.`;
+  return text;
 }
 
 // The settings count line.
 function habitsCountText(habits, folder) {
   const list = habits || [];
-  if (!list.length) return `No habits in ${folder} yet.`;
-  const count = (s) => list.filter((h) => h.status === s).length;
+  if (!list.length) return `No habits yet. A habit is a note with type: habit, usually in ${folder}.`;
+  const count = (s) => list.filter((h) => h.status === s && h.cadence).length;
   const active = count('active');
   const parts = [`${active} active habit${active === 1 ? '' : 's'}`];
   if (count('paused')) parts.push(`${count('paused')} paused`);
-  if (count('archived')) parts.push(`${count('archived')} archived`);
-  return `${parts.join(', ')} in ${folder}.`;
+  if (count('abandoned')) parts.push(`${count('abandoned')} abandoned`);
+  const none = list.filter((h) => !h.cadence).length;
+  if (none) parts.push(`${none} with no rhythm yet`);
+  return `${parts.join(', ')}.`;
 }
 
 /* ========================================================================== *
@@ -7243,8 +6965,17 @@ class IcorPlannerPlugin extends Plugin {
       return Promise.resolve();
     };
     const notify = (file) => { if (watched(file)) settle(file.path).then(() => this.emitModelChanged()); };
+    // A habit is a My Life note (0.21.0), outside the planner folder: a
+    // change to one, or to a note that was one, re-reads the habits.
+    const wasHabit = (path) => (this.habits || []).some((h) => h.path === path);
+    const habitNote = (file) => !!file && !inside(file) && file.extension === 'md'
+      && (wasHabit(file.path) || isHabitFrontmatter((this.app.metadataCache.getFileCache(file) || {}).frontmatter));
+    const notifyHabit = (file, oldPath) => {
+      if (habitNote(file) || (oldPath && wasHabit(oldPath))) this.refreshHabits().then(() => this.emitModelChanged());
+    };
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
       notify(file);
+      notifyHabit(file);
       // A routine and a week note are never planner items, so there is
       // nothing to push for either. Neither is this plugin's own sync write:
       // the event cannot say who wrote the file, so the sync says so itself.
@@ -7253,8 +6984,9 @@ class IcorPlannerPlugin extends Plugin {
         this.schedulePushCheck(file.path);
       }
     }));
-    this.registerEvent(this.app.vault.on('delete', notify));
+    this.registerEvent(this.app.vault.on('delete', (file) => { notify(file); if (file && wasHabit(file.path)) notifyHabit(file, file.path); }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      notifyHabit(file, oldPath);
       if (watched(file) || this.paths().isInside(oldPath)) {
         Promise.all([settle(file.path), settle(oldPath)]).then(() => this.emitModelChanged());
       }
@@ -8831,58 +8563,69 @@ class IcorPlannerPlugin extends Plugin {
     return path;
   }
 
-  /* ---- habits (0.10.0): the planner's own notes, under <root>/Habits/ ---- */
+  /* ---- habits (0.21.0): the My Life habit is the habit ------------------ */
+  // The habits module's plugin half. The views read this.habits and
+  // habitsFor(); every write is one of the methods below.
 
+  // Where the check-in logs live: <planner folder>/Habits.
   habitsFolder() { return this.paths().habits; }
+  // Where New habit puts a habit: the My Life Habits folder (setting).
   habitsImportFolder() { return habitsImportFolderOf(this.settings); }
   openNewHabit() { new NewHabitModal(this.app, this).open(); }
-  // The tap on Import is the consent moment for the one write the planner
-  // makes in the My Life folder, and nothing new to take does not make it a
-  // different moment: a vault whose habits were all imported before 0.14.1
-  // has no candidates left, so this is the only place its two bare
-  // cross-links can still be qualified. The Notice says what that did.
-  async openImportHabits(candidates, onDone) {
-    const list = candidates || this.importCandidates();
-    if (!list.length) {
-      const r = await this.qualifyHabitLinks();
-      new Notice(qualifySummaryText(r));
-      if (r.qualified) this.emitModelChanged();
-      if (onDone) onDone();
-      return;
-    }
-    new ImportHabitsModal(this.app, this, list, onDone).open();
-  }
 
-  // The planner habit notes, parsed. The folder is flat (one note per
-  // habit, never a folder), so subfolders are not walked. Cached by mtime
-  // like routines.
+  // Every `type: habit` note in the vault, each with its log note. A note
+  // under the planner folder is never a habit (that is where the logs and
+  // the old planner habit notes live). The old planner habit notes are
+  // listed apart, for the move. Cached by the two notes' mtimes.
   async refreshHabits() {
     const out = [];
+    const legacy = [];
     try {
-      const folder = this.app.vault.getAbstractFileByPath(this.habitsFolder());
+      const files = this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+      const fmOf = (f) => ((this.app.metadataCache.getFileCache(f) || {}).frontmatter);
+      const logs = new Map();
+      for (const f of files) {
+        if (!habitPathInside(this.settings, f.path)) continue;
+        const fm = fmOf(f);
+        if (isHabitLogFrontmatter(fm)) {
+          const habit = linkedFileOf(this.app, fm.habit, f.path);
+          if (habit && !logs.has(habit.path)) logs.set(habit.path, f);
+        } else if (isLegacyHabitFrontmatter(fm) && habitBasenameOk(f.basename)) {
+          legacy.push(f);
+        }
+      }
       const seen = new Set();
-      const files = folder instanceof TFolder
-        ? (folder.children || []).filter((c) => c instanceof TFile && c.extension === 'md')
-        : [];
-      for (const file of files) {
-        const cache = this.app.metadataCache.getFileCache(file);
-        const fm = cache && cache.frontmatter;
-        if (!isPlannerHabitFrontmatter(fm) || !habitBasenameOk(file.basename)) continue;
-        seen.add(file.path);
-        const mtime = file.stat ? file.stat.mtime : 0;
-        const hit = this._habitCache.get(file.path);
-        if (hit && hit.mtime === mtime) { out.push(hit.habit); continue; }
-        const text = await this.app.vault.cachedRead(file);
-        const habit = habitFromFrontmatter(fm, file.path, text);
+      const templates = this.templatesFolder();
+      for (const f of files) {
+        if (!habitPlaceOk(f.path, this.paths().root, templates)) continue;
+        const fm = fmOf(f);
+        if (!isHabitFrontmatter(fm) || !habitBasenameOk(f.basename)) continue;
+        seen.add(f.path);
+        const log = logs.get(f.path) || null;
+        const stamp = `${f.stat ? f.stat.mtime : 0}|${log ? log.path : ''}|${log && log.stat ? log.stat.mtime : 0}`;
+        const hit = this._habitCache.get(f.path);
+        if (hit && hit.stamp === stamp) { out.push(hit.habit); continue; }
+        const text = log ? await this.app.vault.cachedRead(log) : '';
+        const habit = habitFromFrontmatter(fm, f.path, text, log ? log.path : null);
         if (!habit) continue;
-        habit.file = file;
-        this._habitCache.set(file.path, { mtime, habit });
+        habit.file = f;
+        this._habitCache.set(f.path, { stamp, habit });
         out.push(habit);
       }
       for (const key of Array.from(this._habitCache.keys())) if (!seen.has(key)) this._habitCache.delete(key);
     } catch { /* an unreadable note is skipped; the next change re-reads it */ }
     this.habits = out;
+    this.legacyHabits = legacy;
     return out;
+  }
+
+  // Obsidian's templates folder (the core Templates plugin), or null.
+  templatesFolder() {
+    try {
+      const t = this.app.internalPlugins && this.app.internalPlugins.getPluginById && this.app.internalPlugins.getPluginById('templates');
+      const folder = t && t.instance && t.instance.options && t.instance.options.folder;
+      return folder ? String(folder) : null;
+    } catch { return null; }
   }
 
   // The day's habit rows for the board block and the agenda.
@@ -8891,20 +8634,70 @@ class IcorPlannerPlugin extends Plugin {
     return habitOccurrences(this.habits || [], day, today || todayStr(), { streaks: this.settings.habitStreaks !== false });
   }
 
-  // Every habit write starts here: the boundary first, the lookup second.
-  // A path outside <root>/Habits/ is refused before any file is looked up.
+  // Every write to a habit note starts here. A path under the planner
+  // folder is refused before any file is looked up (that is the planner's
+  // own ground, never a habit); a note that is not `type: habit` is refused
+  // after the lookup.
   habitFile(path) {
-    if (!habitPathInside(this.settings, path)) throw new Error('habit note outside the planner Habits folder');
+    if (typeof path !== 'string' || !/\.md$/i.test(path) || this.paths().isInside(path)) throw new Error('not a My Life habit note');
+    if (!habitPlaceOk(path, this.paths().root, this.templatesFolder())) throw new Error('not a My Life habit note');
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) throw new Error('the habit note is gone');
+    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
+    if (!isHabitFrontmatter(fm)) throw new Error('not a My Life habit note');
     return file;
   }
+  // Every write to a log note starts here: inside <planner>/Habits/ or
+  // refused before the lookup.
+  habitLogFileAt(path) {
+    if (!habitPathInside(this.settings, path)) throw new Error('log note outside the planner Habits folder');
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) throw new Error('the log note is gone');
+    return file;
+  }
+  // The first free "<name> log.md" under <planner>/Habits.
+  freeHabitLogPath(base) {
+    const folder = this.habitsFolder();
+    let path = normalizePath(`${folder}/${base} log.md`);
+    for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) {
+      path = normalizePath(`${folder}/${base} log ${n}.md`);
+    }
+    return path;
+  }
+  // The habit's log note, made when `create` is set and it has none.
+  // `logBlock` seeds a new one with a moved table.
+  async habitLog(habitFile, create, logBlock) {
+    const known = (this.habits || []).find((h) => h.path === habitFile.path);
+    if (known && known.logPath) {
+      const f = this.app.vault.getAbstractFileByPath(known.logPath);
+      if (f instanceof TFile && habitPathInside(this.settings, f.path)) return f;
+    }
+    // Not in the cache yet (a fresh habit, or a log made a moment ago).
+    const folder = this.app.vault.getAbstractFileByPath(this.habitsFolder());
+    for (const c of (folder instanceof TFolder ? (folder.children || []) : [])) {
+      if (!(c instanceof TFile) || c.extension !== 'md') continue;
+      const fm = (this.app.metadataCache.getFileCache(c) || {}).frontmatter;
+      if (!isHabitLogFrontmatter(fm)) continue;
+      const target = linkedFileOf(this.app, fm.habit, c.path);
+      if (target && target.path === habitFile.path) return c;
+    }
+    if (!create) return null;
+    await this.ensureFolders();
+    const path = this.freeHabitLogPath(safeBasename(habitFile.basename));
+    const text = habitLogText(habitFile.path.replace(/\.md$/i, ''), todayStr(), logBlock);
+    const made = await this.app.vault.create(path, text);
+    if (known && made instanceof TFile) known.logPath = made.path;
+    return made instanceof TFile ? made : this.app.vault.getAbstractFileByPath(path);
+  }
 
-  // The check-in: one row in the note body, through vault.process. Never a
-  // frontmatter write.
+  // The check-in: one row in the habit's log note, never the habit note.
+  // The log note is made on the first check.
   async toggleHabit(path, day, next) {
     const file = this.habitFile(path);
-    await this.app.vault.process(file, (data) => habitLogAfterCheck(data, day, next));
+    const log = await this.habitLog(file, !!next);
+    if (!log) return;
+    const at = this.habitLogFileAt(log.path);
+    await this.app.vault.process(at, (data) => habitLogAfterCheck(data, day, next));
   }
   // The weekday toggles: cadence_days, on a weekly habit only.
   async setHabitDays(path, days) {
@@ -8930,16 +8723,16 @@ class IcorPlannerPlugin extends Plugin {
       fm.month_day = n;
     });
   }
-  // Pause, resume, archive, restore: status and nothing else.
+  // Pause, resume, abandon, restart: status and nothing else.
   async setHabitStatus(path, status) {
     const file = this.habitFile(path);
     const s = String(status == null ? '' : status).trim().toLowerCase();
     if (!HABIT_STATUSES.includes(s)) throw new Error(`unknown habit status "${status}"`);
     await this.app.fileManager.processFrontMatter(file, (fm) => { fm.status = s; });
   }
-  // Rename: the name in the frontmatter, and the file when its safe name
-  // changes, through fileManager.renameFile so every link to it follows.
-  // Returns the path the note has afterwards.
+  // Rename: the name field, and the file in its own folder when its safe
+  // name changes, through fileManager.renameFile so every link to it follows
+  // (the log note's link included). Returns the path afterwards.
   async renameHabit(path, name) {
     const file = this.habitFile(path);
     const clean = String(name == null ? '' : name).trim();
@@ -8947,195 +8740,99 @@ class IcorPlannerPlugin extends Plugin {
     await this.app.fileManager.processFrontMatter(file, (fm) => { fm.name = clean; });
     const base = safeBasename(clean);
     if (base === file.basename) return path;
-    const next = this.freeHabitPath(base);
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const next = this.freeHabitPath(base, folder);
     await this.app.fileManager.renameFile(file, next);
     return next;
   }
-  // Delete: Obsidian's trash (the vault's .trash folder or the system bin,
-  // as the person set it), never a hard delete.
-  async deleteHabit(path) {
-    const file = this.habitFile(path);
-    await this.app.fileManager.trashFile(file);
-  }
-  // The first free path for a habit basename under the folder.
-  freeHabitPath(base) {
-    const folder = this.habitsFolder();
-    let path = normalizePath(`${folder}/${base}.md`);
-    for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) {
-      path = normalizePath(`${folder}/${base}-${n}.md`);
-    }
+  // The first free path for a habit basename in a folder (the My Life
+  // Habits folder by default).
+  freeHabitPath(base, folder) {
+    const dir = folder == null ? this.habitsImportFolder() : folder;
+    const at = (name) => normalizePath(dir ? `${dir}/${name}.md` : `${name}.md`);
+    let path = at(base);
+    for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) path = at(`${base}-${n}`);
     return path;
   }
-  // Creates the note and returns its path. The parsed habit is put into the
-  // cache right away from the text just written, like a routine, so the tab
-  // shows it before the metadata cache has indexed the file. `opts.logBlock`
-  // is the import's moved table; `opts.quiet` skips the Notice.
+  // New habit: a My Life habit note in the My Life Habits folder, from the
+  // scaffold's template. Put into the cache at once, so the tab shows it
+  // before the metadata cache has indexed it. Returns the path.
   async createHabit(input, opts) {
     const o = opts || {};
     const v = validateHabitInput(input, { lenient: !!o.lenient });
     if (!v.ok) throw new Error(v.error);
-    await this.ensureFolders();
-    const path = this.freeHabitPath(safeBasename(input.name));
-    // created_at is the instant; started_on (when the input has none) is
-    // the local calendar date. Pinned once so the note and its cache agree.
-    const nowIso = new Date().toISOString();
+    const folder = this.habitsImportFolder();
+    if (!(this.app.vault.getAbstractFileByPath(folder))) {
+      try { await this.app.vault.createFolder(folder); } catch { /* made meanwhile */ }
+    }
+    const path = this.freeHabitPath(safeBasename(input.name), folder);
     const today = todayStr();
     const lenient = !!o.lenient;
-    // The folder the linked note lives in, from the setting: a bare name from
-    // the dialog's dropdown becomes the path of the note it came from.
-    const linkFolder = this.habitsImportFolder();
-    const text = habitTemplate(input, { nowIso, today, lenient, linkFolder, logBlock: o.logBlock });
+    const text = habitTemplate(input, { today, lenient });
     const file = await this.app.vault.create(path, text);
-    const habit = habitFromFrontmatter(habitFrontmatterOf(input, { nowIso, today, lenient, linkFolder }), path, text);
+    const habit = habitFromFrontmatter(habitFrontmatterOf(input, { today, lenient }), path, '', null);
     if (habit && file instanceof TFile) {
       habit.file = file;
-      this._habitCache.set(path, { mtime: file.stat ? file.stat.mtime : 0, habit });
+      this._habitCache.set(path, { stamp: null, habit });
       this.habits = (this.habits || []).filter((h) => h.path !== path).concat([habit]);
     }
     this.emitModelChanged();
-    if (!o.quiet) new Notice(`Planner: created the habit "${habit ? habit.name : input.name}".`);
+    if (!o.quiet) new Notice(`Planner: created the habit "${habit ? habit.name : input.name}" in ${folder}.`);
     return path;
   }
 
-  // The notes the import could take: a flat read of the My Life Habits
-  // folder, frontmatter from the cache, no body read (that happens at
-  // import time, for the chosen notes only).
-  importCandidates() {
-    const folder = this.app.vault.getAbstractFileByPath(this.habitsImportFolder());
-    const files = folder instanceof TFolder
-      ? (folder.children || []).filter((c) => c instanceof TFile && c.extension === 'md')
-      : [];
-    const notes = files.map((f) => {
-      const cache = this.app.metadataCache.getFileCache(f);
-      return { path: f.path, basename: f.basename, fm: cache && cache.frontmatter };
-    });
-    return importPlan(notes, this.habits || []);
-  }
-  // The notes the New habit dialog can link to: every note in the My Life
-  // Habits folder that is not folder furniture, by basename.
-  linkableNotes() {
-    const folder = this.app.vault.getAbstractFileByPath(this.habitsImportFolder());
-    const files = folder instanceof TFolder
-      ? (folder.children || []).filter((c) => c instanceof TFile && c.extension === 'md' && habitBasenameOk(c.basename))
-      : [];
-    return files.map((f) => f.basename).sort((a, b) => a.localeCompare(b));
-  }
-  // The one-time link qualification (0.14.1). Both cross-links between a
-  // habit's two notes are rewritten to the full vault path, once each: a
-  // habit exists twice by design, the two notes share a name, and a bare
-  // [[X]] cannot say which of them it means. It runs at the top of an
-  // import because that is the one moment the person has agreed to a write
-  // in the My Life folder; the settings sentence already says so. Idempotent
-  // by construction: the plan only names a note whose value is still
-  // folderless, and the text edit refuses anything it does not recognise,
-  // so a second run writes nothing.
-  // Returns { qualified, left }: notes whose bytes changed, and rows left
-  // alone because the note the bare link names is not in the folder.
-  async qualifyHabitLinks() {
-    const result = { qualified: 0, left: 0 };
-    const folders = { importFolder: this.habitsImportFolder(), plannerFolder: this.habitsFolder() };
-    const folder = this.app.vault.getAbstractFileByPath(folders.importFolder);
-    const sources = [];
-    for (const c of (folder instanceof TFolder ? (folder.children || []) : [])) {
-      if (!(c instanceof TFile) || c.extension !== 'md') continue;
-      const fm = (this.app.metadataCache.getFileCache(c) || {}).frontmatter;
-      // Only a note that has been imported can carry a pointer line, and only
-      // its text can say whether that line still lacks the folder, so the body
-      // of exactly those notes is read. cachedRead: Obsidian already holds it.
-      sources.push({ path: c.path, fm, body: importDone(fm) ? await this.app.vault.cachedRead(c) : null });
-    }
-    for (const row of qualifyLinkPlan(this.habits || [], sources, folders)) {
-      // The same boundary every other write has: the planner folder for the
-      // planner note, the import folder for the My Life note, checked before
-      // the file is looked up.
-      const inside = row.field === 'linked_note'
-        ? habitPathInside(this.settings, row.path)
-        : importPathInside(this.settings, row.path);
-      if (!inside) continue;
-      const file = this.app.vault.getAbstractFileByPath(row.path);
-      if (!(file instanceof TFile)) continue;
-      // A bare link resolves by proximity, so one whose note has moved out
-      // of the folder is still working. Naming the folder would point it at
-      // a path that holds nothing, which is worse than the ambiguity, so the
-      // row is left as it is and counted.
-      const named = this.app.vault.getAbstractFileByPath(`${row.folder}/${row.target}.md`);
-      if (!(named instanceof TFile)) { result.left++; continue; }
+  // The move (0.21.0): each planner habit note from before 0.21.0 onto its
+  // My Life habit, found by the note's linked_note, by a My Life note whose
+  // planner_habit links to it, or by name; one is made from the template
+  // when none fits. Per note, in this order: the fields onto the My Life
+  // habit (habitMovePatch, and planner_habit removed), the pointer line out
+  // of its body, the log table into a habit-log note, the planner note to
+  // the trash. Each step is safe to redo, and the planner note goes last,
+  // so a move that stops halfway is finished by pressing Move again.
+  // Returns { moved, created, failed }.
+  async moveLegacyHabits() {
+    const result = { moved: 0, created: 0, failed: [] };
+    await this.refreshHabits();
+    const fmOf = (f) => ((this.app.metadataCache.getFileCache(f) || {}).frontmatter) || {};
+    const myLife = (this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [])
+      .filter((f) => habitPlaceOk(f.path, this.paths().root, this.templatesFolder()) && isHabitFrontmatter(fmOf(f)));
+    for (const lf of (this.legacyHabits || []).slice()) {
       try {
-        // A text edit, never Obsidian's frontmatter editor: that one
-        // reserialises the block and drops the note's comment lines (0.11.0).
-        let changed = false;
-        await this.app.vault.process(file, (data) => {
-          const next = row.field === 'pointer'
-            ? qualifyHabitPointer(data, row.folder)
-            : qualifyFrontmatterLink(data, row.field, row.folder);
-          changed = next !== data;
-          return next;
+        if (!habitPathInside(this.settings, lf.path)) continue;
+        const lfm = fmOf(lf);
+        const ltext = await this.app.vault.read(lf);
+        const linked = linkedFileOf(this.app, lfm.linked_note, lf.path);
+        const name = hasValue(lfm.name) ? String(lfm.name).trim() : lf.basename;
+        let target = linked && isHabitFrontmatter(fmOf(linked)) ? linked : null;
+        if (!target) target = myLife.find((f) => { const t = linkedFileOf(this.app, fmOf(f).planner_habit, f.path); return t && t.path === lf.path; }) || null;
+        if (!target) target = myLife.find((f) => f.basename === lf.basename || String(fmOf(f).name || '').trim() === name) || null;
+        if (!target) {
+          const path = await this.createHabit({ name, cadence: normalizeCadence(lfm.cadence), cadenceDays: lfm.cadence_days, monthDay: lfm.month_day, startedOn: lfm.started_on }, { quiet: true, lenient: true });
+          target = this.app.vault.getAbstractFileByPath(path);
+          if (!(target instanceof TFile)) throw new Error('the new habit note did not appear');
+          result.created++;
+        }
+        const keyElement = linked && typeOf(fmOf(linked)) === KEY_ELEMENT_TYPE ? linked.basename : null;
+        const patch = habitMovePatch(lfm, fmOf(target), { keyElement });
+        await this.app.fileManager.processFrontMatter(target, (fm) => {
+          for (const [k, v] of Object.entries(patch)) fm[k] = v;
+          delete fm.planner_habit;
         });
-        if (changed) result.qualified++;
+        await this.app.vault.process(target, (data) => withoutHabitPointer(data));
+        const block = habitLogBlockOf(stripFrontmatter(ltext));
+        if (block && parseLogTable(block, HABIT_LOG_SENTINEL).rows.length) {
+          const existing = await this.habitLog(target, false);
+          if (!existing) await this.habitLog(target, true, block);
+        }
+        await this.app.fileManager.trashFile(lf);
+        result.moved++;
       } catch (e) {
-        console.error('icor-planner: could not qualify', row.field, 'on', row.path, e);
+        result.failed.push(`${lf.basename}: ${(e && e.message) || e}`);
       }
     }
-    return result;
-  }
-
-  // The import, for the chosen candidates. Per note, in this order: the
-  // planner note is created with the log block copied into it; then the My
-  // Life note gives up the block for the pointer line (vault.process) and
-  // its schedule fields, gaining its type and the back-link in one more
-  // vault.process, a text edit of the named lines that keeps the block's
-  // comments (importSourceFrontmatterText). The three writes are not one
-  // transaction, so each is written to be redone: a note is done only when
-  // its own frontmatter carries the back-link (importDone, read here on
-  // the source), and a note that is not done resumes from whatever is
-  // missing. A planner note that already links back is reused (never a
-  // second one); it adopts the log block only if the source still holds
-  // it; the body is rewritten only while the block or the pointer says
-  // so; the frontmatter step always runs last. Nothing is ever lost: the
-  // block leaves the source only after the planner note holds it.
-  // Returns { done, skipped, failed }.
-  async importHabits(candidates) {
-    const result = { done: 0, skipped: 0, failed: [] };
-    await this.qualifyHabitLinks();
-    for (const c of candidates || []) {
-      if (!c || !importPathInside(this.settings, c.path)) { result.skipped++; continue; }
-      try {
-        const src = this.app.vault.getAbstractFileByPath(c.path);
-        if (!(src instanceof TFile)) { result.skipped++; continue; }
-        const cache = this.app.metadataCache.getFileCache(src);
-        if (importDone(cache && cache.frontmatter, this.habits || [])) { result.skipped++; continue; }
-        const body = await this.app.vault.read(src);
-        const logBlock = habitLogBlockOf(body);
-        const existing = c.existingPlanner && this.app.vault.getAbstractFileByPath(c.existingPlanner);
-        let path;
-        if (existing instanceof TFile) {
-          path = c.existingPlanner;
-          if (logBlock) await this.app.vault.process(this.habitFile(path), (data) => adoptLogBlock(data, logBlock));
-        } else {
-          path = await this.createHabit(c, { logBlock, quiet: true, lenient: true });
-        }
-        // One reading of the planner note, its PATH, for both writes
-        // (0.14.2). The body pointer used to keep the short name, on the
-        // reasoning that it is prose a person reads; but it is prose that
-        // names a file, and from the My Life folder a bare name resolves to
-        // the note the line sits in. A note pointed the old way is still
-        // recognised as pointed, so it never gains a second line.
-        const plannerLink = wikilinkTarget(path);
-        if (logBlock || !habitHasPointer(body, plannerLink)) {
-          await this.app.vault.process(src, (data) => moveHabitLog(data, plannerLink));
-        }
-        // A text edit, never Obsidian's frontmatter editor (which would
-        // rewrite the block and drop its comment lines). The metadata
-        // cache reparses after the write, so importDone reads the
-        // back-link on the next run.
-        await this.app.vault.process(src, (data) => importSourceFrontmatterText(data, plannerLink));
-        result.done++;
-      } catch (e) {
-        result.failed.push(`${c.basename}: ${(e && e.message) || e}`);
-      }
-    }
-    new Notice(importSummaryText(result));
+    await this.refreshHabits();
     this.emitModelChanged();
+    new Notice(habitMoveSummaryText(result));
     return result;
   }
 
@@ -10226,13 +9923,13 @@ class NewRoutineModal extends Modal {
 }
 
 /* ========================================================================== *
- * Habit modals (0.10.0): new, rename, import. Validation speaks in a live
+ * Habit modals (0.10.0; 0.21.0): new and rename. Validation speaks in a live
  * region; no browser dialog anywhere.
  * ========================================================================== */
 
 // Name, cadence, the weekdays (weekly) or the day of the month (monthly),
-// the start date (today), and the My Life note to link to when the folder
-// has any. The rows a cadence does not read are hidden, not disabled.
+// the start date (today). It makes a My Life habit note. The rows a cadence
+// does not read are hidden, not disabled.
 class NewHabitModal extends Modal {
   constructor(app, plugin, onCreated) {
     super(app);
@@ -10246,7 +9943,7 @@ class NewHabitModal extends Modal {
     markInkPlugin(contentEl, this.plugin.manifest.id);
     const state = {
       name: '', cadence: 'daily', cadenceDays: ['mon', 'wed', 'fri'], monthDay: '1',
-      startedOn: todayStr(), linkedNote: '',
+      startedOn: todayStr(),
     };
     const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
     kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
@@ -10292,18 +9989,10 @@ class NewHabitModal extends Modal {
         t.inputEl.type = 'date';
         t.inputEl.setAttribute('aria-label', 'Start date');
       });
-    const linkable = this.plugin.linkableNotes();
-    if (linkable.length) {
-      new Setting(contentEl)
-        .setName('Link to a My Life habit note')
-        .setDesc(`A note in ${this.plugin.habitsImportFolder()}. The planner note points at it and the row's menu opens it.`)
-        .addDropdown((d) => {
-          d.addOption('', 'None');
-          for (const b of linkable) d.addOption(b, b);
-          d.setValue('').onChange((v) => { state.linkedNote = v; });
-          d.selectEl.setAttribute('aria-label', 'Linked My Life habit note');
-        });
-    }
+    contentEl.createDiv({
+      cls: 'iplan-settings-note',
+      text: `The habit is a note in ${this.plugin.habitsImportFolder()}, with this rhythm on it. Write why it matters there, and link the goals it carries.`,
+    });
     const error = contentEl.createDiv({ cls: 'iplan-routine-modal-error', attr: { 'aria-live': 'polite' } });
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
@@ -10351,7 +10040,7 @@ class RenameHabitModal extends Modal {
     let input = null;
     new Setting(contentEl)
       .setName('Name')
-      .setDesc('The note is renamed with it; links to it follow.')
+      .setDesc('Your habit note is renamed with it; links to it follow.')
       .addText((t) => {
         input = t.inputEl;
         t.setValue(state.name).onChange((v) => { state.name = v; });
@@ -10379,62 +10068,6 @@ class RenameHabitModal extends Modal {
     } catch (e) {
       if (errorEl) errorEl.setText(`Could not rename: ${(e && e.message) || e}`);
       if (btn) btn.setDisabled(false);
-    }
-  }
-  onClose() { this.contentEl.empty(); }
-}
-
-// The candidates as rows with a toggle each, all on; the button counts
-// what is ticked. The import itself is the plugin's (importHabits).
-class ImportHabitsModal extends Modal {
-  constructor(app, plugin, candidates, onDone) {
-    super(app);
-    this.plugin = plugin;
-    this.candidates = (candidates || []).slice();
-    this.onDone = typeof onDone === 'function' ? onDone : null;
-  }
-  onOpen() {
-    const { contentEl } = this;
-    contentEl.addClass('iplan-habit-modal');
-    contentEl.addClass('iplan-settings');
-    markInkPlugin(contentEl, this.plugin.manifest.id);
-    const n = this.candidates.length;
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' IMPORT FROM MY LIFE' });
-    contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: `${n} habit note${n === 1 ? '' : 's'} in ${this.plugin.habitsImportFolder()}.` });
-    contentEl.createDiv({ cls: 'iplan-settings-note', text: IMPORT_EDITS_TEXT });
-    contentEl.createDiv({
-      cls: 'iplan-settings-note',
-      text: `The planner note is created under ${this.plugin.habitsFolder()}/ with the schedule. Everything else in the My Life note stays. A note whose planner_habit already links to a planner habit note is skipped.`,
-    });
-    const chosen = new Set(this.candidates.map((c) => c.path));
-    let btn = null;
-    for (const c of this.candidates) {
-      new Setting(contentEl).setName(c.name).setDesc(importCandidateText(c)).addToggle((t) => {
-        t.setValue(true).onChange((v) => {
-          if (v) chosen.add(c.path); else chosen.delete(c.path);
-          if (btn) btn.setButtonText(importButtonText(chosen.size));
-        });
-        t.toggleEl.setAttribute('aria-label', `Import ${c.name}`);
-      });
-    }
-    const error = contentEl.createDiv({ cls: 'iplan-routine-modal-error', attr: { 'aria-live': 'polite' } });
-    const actions = new Setting(contentEl);
-    actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
-    actions.addButton((b) => { btn = b; b.setButtonText(importButtonText(chosen.size)).setCta().onClick(() => this.submit(chosen, error, b)); });
-  }
-  async submit(chosen, errorEl, btn) {
-    const picked = this.candidates.filter((c) => chosen.has(c.path));
-    if (!picked.length) { errorEl.setText('Tick at least one note.'); return; }
-    btn.setDisabled(true);
-    try {
-      await this.plugin.importHabits(picked);
-      this.close();
-      if (this.onDone) this.onDone();
-    } catch (e) {
-      errorEl.setText(`Could not import: ${(e && e.message) || e}`);
-      btn.setDisabled(false);
     }
   }
   onClose() { this.contentEl.empty(); }
@@ -11213,13 +10846,13 @@ class PlannerTrayView extends ItemView {
     }
   }
 
-  /* ---- HABITS (0.10.0): the planner's habits, managed in place ----------- */
+  /* ---- HABITS: your My Life habits, their rhythm set in place (0.21.0) -- */
   renderHabits(el) {
     const s = this.plugin.settings;
     const all = (this.plugin.habits || []).slice().sort((a, b) => a.name.localeCompare(b.name));
-    const live = all.filter((h) => h.status !== 'archived');
-    const archived = all.filter((h) => h.status === 'archived');
-    const candidates = s.habitsEnabled === false ? [] : this.plugin.importCandidates();
+    const live = all.filter((h) => h.status !== 'abandoned');
+    const abandoned = all.filter((h) => h.status === 'abandoned');
+    const legacy = s.habitsEnabled === false ? [] : (this.plugin.legacyHabits || []);
     const sec = el.createDiv({ cls: 'iplan-tray-section' });
     const head = sec.createDiv({ cls: 'iplan-tray-section-head' });
     head.createSpan({ text: 'HABITS' });
@@ -11228,43 +10861,42 @@ class PlannerTrayView extends ItemView {
     newBtn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
     newBtn.createSpan({ text: 'NEW' });
     newBtn.addEventListener('click', () => this.plugin.openNewHabit());
-    // The import button exists only while there is something to import.
-    if (candidates.length) {
-      const importBtn = tools.createEl('button', {
-        cls: 'iplan-action is-quiet', text: 'IMPORT FROM MY LIFE',
-        attr: { type: 'button', 'aria-label': `Import from My Life, ${candidates.length} habit note${candidates.length === 1 ? '' : 's'}` },
-      });
-      importBtn.addEventListener('click', () => this.plugin.openImportHabits(candidates));
-    }
     const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
     if (s.habitsEnabled === false) {
       body.createDiv({ cls: 'iplan-tray-note', text: 'Habits are off in settings.' });
       return;
     }
+    // Planner habit notes from before 0.21.0: one line, one action.
+    if (legacy.length) {
+      const note = body.createDiv({ cls: 'iplan-tray-note is-unconfigured iplan-habits-move' });
+      note.createSpan({ text: `${legacy.length} habit${legacy.length === 1 ? '' : 's'} still in ${this.plugin.habitsFolder()}. Your habits live in My Life now.` });
+      const move = note.createEl('button', { cls: 'iplan-action', text: 'Move to My Life', attr: { type: 'button' } });
+      move.addEventListener('click', async () => { move.disabled = true; await this.plugin.moveLegacyHabits(); });
+    }
     if (!live.length) {
-      body.createDiv({ cls: 'iplan-tray-note', text: candidates.length ? 'No habits yet. Create one, or import from My Life.' : 'No habits yet. Create one.' });
+      body.createDiv({ cls: 'iplan-tray-note', text: 'No habits yet. Create one, or give a note type: habit.' });
     }
     for (const h of live) body.appendChild(this.renderHabitRow(h));
-    // Archived habits sit in a collapsed section at the bottom, each with
-    // the same menu (Restore in place of Pause and Archive).
-    if (archived.length) {
+    // Abandoned habits sit in a collapsed section at the bottom, each with
+    // the same menu (Restart in place of Pause and Abandon).
+    if (abandoned.length) {
       const asec = el.createDiv({ cls: `iplan-tray-section iplan-habits-archived${this._archivedOpen ? '' : ' is-collapsed'}` });
       const ahead = asec.createEl('button', {
         cls: 'iplan-habits-archived-head',
         attr: { type: 'button', 'aria-expanded': this._archivedOpen ? 'true' : 'false' },
       });
-      ahead.createSpan({ text: 'ARCHIVED' });
-      ahead.createSpan({ cls: 'iplan-tray-count', text: String(archived.length) });
+      ahead.createSpan({ text: 'ABANDONED' });
+      ahead.createSpan({ cls: 'iplan-tray-count', text: String(abandoned.length) });
       ahead.addEventListener('click', () => {
         this._archivedOpen = !this._archivedOpen;
         asec.classList.toggle('is-collapsed', !this._archivedOpen);
         ahead.setAttribute('aria-expanded', this._archivedOpen ? 'true' : 'false');
       });
       const abody = asec.createDiv({ cls: 'iplan-tray-section-body' });
-      for (const h of archived) abody.appendChild(this.renderHabitRow(h));
+      for (const h of abandoned) abody.appendChild(this.renderHabitRow(h));
     }
     const foot = el.createDiv({ cls: 'iplan-tray-foot' });
-    foot.createSpan({ text: `EVERY CHANGE HERE WRITES THE HABIT NOTE UNDER ${this.plugin.habitsFolder().toUpperCase()}/. A CHECK-IN IS A ROW IN ITS LOG.` });
+    foot.createSpan({ text: `A HABIT IS YOUR MY LIFE NOTE: ITS RHYTHM IS SET HERE. CHECK-INS GO TO ${this.plugin.habitsFolder().toUpperCase()}/.` });
   }
 
   // One row: the name (a button that opens the note), the status chip, the
@@ -11284,7 +10916,6 @@ class PlannerTrayView extends ItemView {
     });
     name.addEventListener('click', () => this.openHabitNote(h.path));
     top.createSpan({ cls: 'iplan-chip', text: m.statusLabel });
-    if (h.linkedBasename) top.createSpan({ cls: 'iplan-chip', text: 'LINKED', attr: { title: `Linked to ${h.linkedBasename}` } });
     const menuBtn = top.createEl('button', {
       cls: 'iplan-nav-btn iplan-habit-menu-btn',
       attr: { type: 'button', 'aria-label': `Menu for ${h.name}`, 'aria-haspopup': 'menu' },
@@ -11302,9 +10933,12 @@ class PlannerTrayView extends ItemView {
     wireLongPress(row, (pos) => this.habitMenu(h, row).showAtPosition(pos));
     const sched = row.createDiv({ cls: 'iplan-habit-sched' });
     const select = sched.createEl('select', { cls: 'iplan-habit-select', attr: { 'aria-label': `Cadence for ${h.name}` } });
+    // A habit with no rhythm yet offers one; picking it writes the cadence.
+    if (m.noRhythm) select.createEl('option', { value: '', text: 'Set a rhythm' });
     for (const c of HABIT_CADENCES) select.createEl('option', { value: c, text: HABIT_CADENCE_NAMES[c] });
-    select.value = h.cadence;
+    select.value = h.cadence || '';
     select.addEventListener('change', () => {
+      if (!select.value) return;
       this._habitFocus = { path: h.path, selector: 'select.iplan-habit-select' };
       this.habitWrite(() => this.plugin.setHabitCadence(h.path, select.value));
     });
@@ -11351,57 +10985,23 @@ class PlannerTrayView extends ItemView {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) this.app.workspace.getLeaf('tab').openFile(file);
   }
-  openLinkedNote(h) {
-    if (!h.linkedTarget) return;
-    // The whole target, never the basename: the My Life note and this one
-    // share a name, and a bare link resolves to the nearer of the two,
-    // which is this note itself.
-    const file = linkedFileOf(this.app, h.linkedTarget, h.path);
-    if (file instanceof TFile) this.app.workspace.getLeaf('tab').openFile(file);
-    else new Notice(`Planner: no note called "${h.linkedBasename}" in this vault.`);
-  }
-  // The row menu. Delete is two presses: the item arms a confirm strip in
-  // the row, its button deletes. No browser dialog.
+  // The row menu. No delete here: the habit is your note, deleted where
+  // you keep it.
   habitMenu(h, row) {
     const menu = new Menu();
     menu.addItem((mi) => mi.setTitle('Rename').setIcon('pencil').onClick(() => new RenameHabitModal(this.app, this.plugin, h).open()));
-    if (h.status === 'archived') {
-      menu.addItem((mi) => mi.setTitle('Restore').setIcon('archive-restore').onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, 'active'))));
+    if (h.status === 'abandoned') {
+      menu.addItem((mi) => mi.setTitle('Restart').setIcon('rotate-ccw').onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, 'active'))));
     } else {
       const paused = h.status === 'paused';
       menu.addItem((mi) => mi.setTitle(paused ? 'Resume' : 'Pause').setIcon(paused ? 'play' : 'pause')
         .onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, paused ? 'active' : 'paused'))));
-      menu.addItem((mi) => mi.setTitle('Archive').setIcon('archive').onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, 'archived'))));
+      menu.addItem((mi) => mi.setTitle('Abandon').setIcon('archive').onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, 'abandoned'))));
     }
-    menu.addItem((mi) => mi.setTitle('Open habit note').setIcon('file-text').onClick(() => this.openHabitNote(h.path)));
-    if (h.linkedBasename) menu.addItem((mi) => mi.setTitle('Open linked note').setIcon('link').onClick(() => this.openLinkedNote(h)));
     menu.addSeparator();
-    menu.addItem((mi) => mi.setTitle('Delete').setIcon('trash').onClick(() => this.armHabitDelete(h, row)));
+    menu.addItem((mi) => mi.setTitle('Open habit').setIcon('file-text').onClick(() => this.openHabitNote(h.path)));
+    if (h.logPath) menu.addItem((mi) => mi.setTitle('Open check-ins').setIcon('list-checks').onClick(() => this.openHabitNote(h.logPath)));
     return menu;
-  }
-  armHabitDelete(h, row) {
-    const old = row.querySelector('.iplan-habit-confirm');
-    if (old) old.remove();
-    const strip = row.createDiv({ cls: 'iplan-habit-confirm', attr: { role: 'group', 'aria-label': `Delete ${h.name}` } });
-    const say = strip.createSpan({ cls: 'iplan-habit-confirm-text', attr: { 'aria-live': 'polite' } });
-    say.setText(`Delete "${h.name}"? The note moves to the trash.`);
-    const yes = strip.createEl('button', { cls: 'iplan-action', text: 'DELETE', attr: { type: 'button', 'aria-label': `Confirm: delete ${h.name}` } });
-    const no = strip.createEl('button', { cls: 'iplan-action is-quiet', text: 'CANCEL', attr: { type: 'button', 'aria-label': 'Cancel the delete' } });
-    // The arm drops after a few seconds, like the calendar remove.
-    let timer = window.setTimeout(() => strip.remove(), 8000);
-    no.addEventListener('click', () => { window.clearTimeout(timer); strip.remove(); });
-    yes.addEventListener('click', async () => {
-      window.clearTimeout(timer);
-      yes.disabled = true;
-      try {
-        await this.plugin.deleteHabit(h.path);
-        new Notice(`Planner: moved "${h.name}" to the trash.`);
-      } catch (e) {
-        say.setText(`Could not delete: ${(e && e.message) || e}`);
-        yes.disabled = false;
-      }
-    });
-    yes.focus();
   }
 
   /* ---- AGENDA: today's plan, chronological, read-plus-click ---- */
@@ -12845,33 +12445,30 @@ class IcorPlannerSettingTab extends PluginSettingTab {
       .addButton((b) => b.setButtonText('New routine').setCta()
         .onClick(() => new NewRoutineModal(this.app, this.plugin, () => this.display()).open()));
 
-    /* ---- habits (2026-09-04; planner-owned since 0.10.0) ---- */
+    /* ---- habits (2026-09-04; the My Life habit is the habit since 0.21.0) ---- */
     new Setting(containerEl).setName('Habits').setHeading();
     new Setting(containerEl)
       .setName('Show habits')
-      .setDesc(`Reads the habit notes under ${this.plugin.habitsFolder()}/ and puts an all-day HABITS block under each day a habit is scheduled for. Checking one writes a row into that note's log table. Off hides the block and the HABITS tab; the notes stay.`)
+      .setDesc(`Reads your habits (every note with type: habit) and puts an all-day HABITS block under each day a habit is scheduled for. A check-in writes a row into the habit's log note under ${this.plugin.habitsFolder()}/, never into the habit note. Off hides the block and the HABITS tab; the notes stay.`)
       .addToggle((t) => t.setValue(this.plugin.settings.habitsEnabled !== false)
         .onChange(async (v) => { this.plugin.settings.habitsEnabled = v; await this.plugin.saveSettings(); }));
     new Setting(containerEl)
       .setName('Your habits')
-      .setDesc(`${habitsCountText(this.plugin.habits, this.plugin.habitsFolder())} Create, rename, pause, archive and delete them in the HABITS tab beside the board.`)
+      .setDesc(`${habitsCountText(this.plugin.habits, this.plugin.habitsImportFolder())} Set their rhythm, pause or abandon them in the HABITS tab beside the board.`)
       .addButton((b) => b.setButtonText('New habit')
         .onClick(() => new NewHabitModal(this.app, this.plugin, () => this.display()).open()));
-    // The My Life Habits folder: read for the import and the link picker
-    // only. Typing validates live (announced); a valid folder is adopted as
-    // typed, an invalid one is refused and the last good one stays.
+    // The My Life Habits folder: where New habit puts a habit. Typing
+    // validates live (announced); a valid folder is adopted as typed, an
+    // invalid one is refused and the last good one stays.
     const importFolderSetting = new Setting(containerEl).setName('My Life Habits folder');
     importFolderSetting.descEl.setAttribute('aria-live', 'polite');
-    let importBtn = null;
     const renderImportFolder = (raw) => {
       const n = normalizeHabitsFolder(raw);
-      if (!n.ok) { importFolderSetting.setDesc(n.error); if (importBtn) importBtn.setDisabled(true); return; }
+      if (!n.ok) { importFolderSetting.setDesc(n.error); return; }
       const exists = this.app.vault.getAbstractFileByPath(n.folder) instanceof TFolder;
-      const candidates = exists ? this.plugin.importCandidates() : [];
-      importFolderSetting.setDesc(exists ? importFolderText(n.folder, candidates.length) : `"${n.folder}" does not exist in this vault.`);
-      // Enabled whenever the folder exists, not only when something is left to
-      // take: pressing it with nothing new still qualifies the links (0.14.1).
-      if (importBtn) importBtn.setDisabled(!exists);
+      importFolderSetting.setDesc(exists
+        ? 'Where New habit puts a habit. The planner reads every note with type: habit, wherever it is.'
+        : `"${n.folder}" does not exist yet; New habit makes it.`);
     };
     importFolderSetting.addText((t) => t.setPlaceholder(DEFAULT_SETTINGS.habitsImportFolder).setValue(this.plugin.settings.habitsImportFolder)
       .onChange(async (v) => {
@@ -12881,18 +12478,10 @@ class IcorPlannerSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
         renderImportFolder(n.folder);
       }));
-    new Setting(containerEl)
-      .setName('Import from My Life')
-      .setDesc(`${IMPORT_EDITS_TEXT} A note whose planner_habit already links to a planner habit note is skipped.`)
-      .addButton((b) => {
-        importBtn = b;
-        b.setButtonText('Import from My Life')
-          .onClick(() => this.plugin.openImportHabits(null, () => this.display()));
-      });
     renderImportFolder(this.plugin.settings.habitsImportFolder);
     new Setting(containerEl)
       .setName('Streaks')
-      .setDesc('Shows STREAK n on a habit row: consecutive scheduled days with a done mark, computed from the note\'s log at render and never written anywhere. A habit whose log says schema=process shows none.')
+      .setDesc('Shows STREAK n on a habit row: consecutive scheduled days with a done mark, computed from the habit\'s log at render and never written anywhere. A habit whose log says schema=process shows none.')
       .addToggle((t) => t.setValue(this.plugin.settings.habitStreaks !== false)
         .onChange(async (v) => { this.plugin.settings.habitStreaks = v; await this.plugin.saveSettings(); }));
 
@@ -13002,16 +12591,14 @@ module.exports.__test = {
   clickupQuery, buildItemIndex, parentOf, parentTitleFor, childrenOfItem, subtaskCounter, subtaskCounterText,
   subtaskRowMeta, cardChips, isDone, fmtDayNum,
   HABIT_TYPE, HABIT_LOG_SENTINEL, HABIT_LOG_SECTION, HABIT_CADENCES, HABIT_CADENCE_NAMES, HABIT_STATUSES,
-  HABIT_MONTH_DAY_MAX, HABIT_SCHEDULE_FIELDS, HABIT_IMPORT_REMOVED_FIELDS, BOARD_ONLY_TABS,
-  useConfigDir, normalizeVaultFolder, normalizeHabitsFolder, habitsImportFolderOf, importPathInside, habitPathInside, migrateHabitSettings,
-  normalizeCadence, habitStatusOf, monthDayOf, isPlannerHabitFrontmatter, isHabitFrontmatter, habitBasenameOk,
-  basenameOf, wikilinkBasename, wikilinkTarget, wikilinkOf, qualifyLinkTarget, linkedFileOf, habitFromFrontmatter,
+  HABIT_MONTH_DAY_MAX, HABIT_SCHEDULE_FIELDS, BOARD_ONLY_TABS,
+  useConfigDir, normalizeVaultFolder, normalizeHabitsFolder, habitsImportFolderOf, habitPathInside, migrateHabitSettings,
+  normalizeCadence, habitStatusOf, monthDayOf, isHabitFrontmatter, isHabitLogFrontmatter, isLegacyHabitFrontmatter, habitBasenameOk,
+  HABIT_LOG_TYPE, LEGACY_HABIT_TYPE, habitPlaceOk, KEY_ELEMENT_TYPE, hasValue, typeOf, habitLogText, habitMovePatch, habitMoveSummaryText, withoutHabitPointer,
+  basenameOf, wikilinkBasename, wikilinkTarget, wikilinkOf, linkedFileOf, habitFromFrontmatter,
   daysFromCadence, habitDays, dayOfMonth, habitLandsOn, habitScheduleOf, streakOf, habitRowState, habitOccurrences,
   habitLogAfterCheck, habitRowModel, applyHabitCadence, validateHabitInput, habitFrontmatterOf, habitTemplate,
-  importMapping, importPlan, HABIT_POINTER_PREFIX, habitPointerLine, habitPointerTargetOf, habitHasPointer,
-  habitLogBlockOf, moveHabitLog, importSourceFrontmatterText,
-  importCandidateText, importButtonText, importSummaryText, qualifySummaryText, importFolderText, habitsCountText, trayTabName,
-  IMPORT_EDITS_TEXT, importDone, adoptLogBlock, qualifyFrontmatterLink, qualifyHabitPointer, qualifyLinkPlan,
+  HABIT_POINTER_PREFIX, habitLogBlockOf, habitsCountText, trayTabName,
   SOURCES, DEFAULT_SETTINGS,
   SECRET_KEY_PREFIX, SECRET_FIELDS, secretKey, fieldSecretKey, calendarSecretKey, secretStorageUsable, SecretVault,
   feedUrl, setFeedUrl, forgetFeedSecret, readSecret, writeSecret, migrateSecrets, withSecrets, adoptSettings, secretsNoteText,

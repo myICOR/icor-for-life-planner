@@ -1,12 +1,10 @@
 /* Habits: planner-owned notes on the board, read and written.
  *
- * Since 0.10.0 a habit is a note under <planner folder>/Habits/ with
- * `type: planner-habit`; the My Life Habits folder is read for the import
- * only, never for the board (that is habits-import.test.cjs). On the read
- * side one shape: name, cadence (daily, weekdays, weekly, monthly),
- * cadence_days for weekly, month_day for monthly, status (active, paused,
- * archived), started_on, linked_note. On the write side the check-in is a
- * row in the habit-log table in the note body, newest on top, streaks
+ * Since 0.21.0 a habit is the My Life note with `type: habit`: name,
+ * cadence (daily, weekdays, weekly, monthly), cadence_days for weekly,
+ * month_day for monthly, status (active, paused, abandoned), started_on.
+ * The check-in is a row in the habit-log table of the habit's log note
+ * under <planner folder>/Habits/, newest on top, streaks
  * computed and never stored. The check-in is the same row an agent writes
  * in chat, so it is gated to the byte.
  */
@@ -24,12 +22,9 @@ const root = process.env.PLANNER_ROOT
 const HABITS = '07 Planner/Habits';
 const STREAK_BODY = [
   '---',
-  'type: planner-habit',
-  'name: Morning pages',
-  'cadence: weekdays',
+  'type: habit-log',
+  'habit: "[[02 My Life/Habits/Morning pages]]"',
   '---',
-  '',
-  '# Morning pages',
   '',
   '## Log',
   '<!-- habit-log: schema=streak -->',
@@ -53,9 +48,10 @@ const PROCESS_BODY = [
   '',
 ].join('\n');
 
-// A planner habit from a partial frontmatter: the type is implied.
+// A My Life habit from a partial frontmatter: the type is implied; `body`
+// is the text of its log note.
 const habit = (fm, body, p) => T.habitFromFrontmatter(
-  { type: 'planner-habit', ...fm }, p || `${HABITS}/Morning pages.md`, body == null ? STREAK_BODY : body);
+  { type: 'habit', ...fm }, p || '02 My Life/Habits/Morning pages.md', body == null ? STREAK_BODY : body, `${HABITS}/Morning pages log.md`);
 
 test('THE ASK: a habit scheduled sun and wed lands on Wednesday\'s column and not Thursday\'s', () => {
   const h = habit({ name: 'Long walk', cadence: 'weekly', cadence_days: ['sun', 'wed'] }, '');
@@ -100,8 +96,8 @@ test('THE ASK: a monthly habit lands on its day of the month, the 1st without on
   assert.equal(T.dayOfMonth('2026-09-07'), 7);
 });
 
-test('paused and archived habits never render, whatever the cadence', () => {
-  for (const status of ['paused', 'archived']) {
+test('paused and abandoned habits never render, whatever the cadence', () => {
+  for (const status of ['paused', 'abandoned']) {
     for (const fm of [
       { cadence: 'daily' }, { cadence: 'weekdays' }, { cadence: 'weekly', cadence_days: ['wed'] }, { cadence: 'monthly', month_day: 9 },
     ]) {
@@ -117,71 +113,75 @@ test('paused and archived habits never render, whatever the cadence', () => {
   assert.equal(T.habitRowModel(habit({ cadence: 'daily' }, '')).quiet, false);
 });
 
-test('the planner shape parses; the My Life shape and a planner item do not collect', () => {
-  const p = `${HABITS}/Daily notes writing.md`;
+test('the My Life habit parses with its log; anything else does not collect', () => {
+  const p = '02 My Life/Habits/Daily notes writing.md';
   const full = T.habitFromFrontmatter({
-    type: 'planner-habit', name: 'Daily notes writing', cadence: 'daily', status: 'active',
-    started_on: '2026-08-27', linked_note: '[[Daily notes writing]]', created_at: '2026-09-06T10:00:00.000Z',
-  }, p, '');
+    type: 'habit', name: 'Daily notes writing', cadence: 'daily', status: 'active',
+    started_on: '2026-08-27', goals: ['[[Write more]]'], key_elements: [], created: '2026-09-06',
+  }, p, '', null);
   assert.deepEqual(full, {
     path: p, slug: 'Daily notes writing', name: 'Daily notes writing',
     cadence: 'daily', cadenceDays: null, monthDay: null, status: 'active', startedOn: '2026-08-27',
-    linkedNote: '[[Daily notes writing]]', linkedBasename: 'Daily notes writing', linkedTarget: 'Daily notes writing',
-    logSchema: null, log: T.parseLogTable('', 'habit-log'),
+    logPath: null, logSchema: null, log: T.parseLogTable('', 'habit-log'),
   });
   assert.deepEqual(T.habitDays(full), T.WEEKDAY_CODES, 'daily shows every day');
-  // the name falls back to the file name; the link resolves to a basename
-  assert.equal(habit({ cadence: 'daily' }, '', `${HABITS}/Walk.md`).name, 'Walk');
-  assert.equal(habit({ cadence: 'daily', linked_note: '[[02 My Life/Habits/Walk|the walk]]' }, '').linkedBasename, 'Walk');
-  assert.equal(habit({ cadence: 'daily', linked_note: '[[Walk#Log]]' }, '').linkedBasename, 'Walk');
-  // and the target keeps the folders the basename drops: the My Life note
-  // and this one share a name, so only the target names one file (0.14.1)
-  assert.equal(habit({ cadence: 'daily', linked_note: '[[02 My Life/Habits/Walk|the walk]]' }, '').linkedTarget, '02 My Life/Habits/Walk');
-  assert.equal(habit({ cadence: 'daily' }, '').linkedNote, null);
-  assert.equal(T.wikilinkBasename('Walk'), 'Walk');
-  assert.equal(T.wikilinkBasename(''), null);
+  // the log comes from the log note, and so does its path
+  assert.equal(habit({ cadence: 'weekdays' }).logPath, `${HABITS}/Morning pages log.md`);
+  assert.equal(habit({ cadence: 'weekdays' }).log.rows.length, 5);
+  // the name falls back to the file name
+  assert.equal(habit({ cadence: 'daily' }, '', '02 My Life/Habits/Walk.md').name, 'Walk');
   // cadence_days is read for weekly only; month_day for monthly only
   assert.deepEqual(habit({ cadence: 'weekly', cadence_days: 'fri, mon' }, '').cadenceDays, ['mon', 'fri']);
+  assert.deepEqual(habit({ cadence: 'weekly', cadence_days: 'mon' }, '').cadenceDays, ['mon'], 'a single pick may be a plain string');
   assert.equal(habit({ cadence: 'daily', cadence_days: ['mon'] }, '').cadenceDays, null);
   assert.equal(habit({ cadence: 'weekly', month_day: 5 }, '').monthDay, null);
   // a date that is not a date is no date
   assert.equal(habit({ cadence: 'daily', started_on: 'soon' }, '').startedOn, null);
-  // the body's sentinel names the schema
+  // the log's sentinel names the schema
   assert.equal(habit({ cadence: 'weekdays' }).logSchema, 'streak');
   assert.equal(habit({ cadence: 'daily' }, PROCESS_BODY).logSchema, 'process');
   assert.equal(habit({ cadence: 'daily' }, '<!-- habit-log: -->\n').logSchema, 'streak', 'a sentinel without a schema is the streak schema');
-  // NOT a planner habit: the My Life shapes (the scaffold's and the lived
-  // one), a planner item, a routine, nothing
-  assert.equal(T.habitFromFrontmatter({ type: 'habit', cadence: 'daily', since: '2026-08-27' }, `${HABITS}/x.md`, ''), null, 'the scaffold shape only imports');
-  assert.equal(T.habitFromFrontmatter({ name: 'Walk', cadence: 'daily', status: 'active' }, `${HABITS}/x.md`, ''), null, 'the lived shape only imports');
-  assert.equal(T.habitFromFrontmatter({ type: 'planner-item', source: 'todoist' }, `${HABITS}/x.md`, ''), null);
-  assert.equal(T.habitFromFrontmatter({ type: 'planner-routine' }, `${HABITS}/x.md`, ''), null);
-  assert.equal(T.habitFromFrontmatter(null, `${HABITS}/x.md`, ''), null);
-  assert.equal(T.isPlannerHabitFrontmatter({ type: 'planner-habit' }), true);
-  assert.equal(T.isPlannerHabitFrontmatter({ type: 'habit' }), false);
-  assert.equal(T.isPlannerHabitFrontmatter({ cadence: 'daily' }), false);
-  assert.equal(T.HABIT_TYPE, 'planner-habit');
-  for (const p2 of [`${HABITS}/INDEX.md`, `${HABITS}/README.md`, `${HABITS}/readme.md`, `${HABITS}/_template.md`]) {
-    assert.equal(T.habitFromFrontmatter({ type: 'planner-habit', cadence: 'daily' }, p2, ''), null, p2);
+  // NOT a habit: the old planner habit, a log note, a planner item, a routine, a note with only a cadence, nothing
+  for (const fm of [{ type: 'planner-habit', cadence: 'daily' }, { type: 'habit-log' }, { type: 'planner-item', source: 'todoist' }, { type: 'planner-routine' }, { cadence: 'daily' }, null]) {
+    assert.equal(T.habitFromFrontmatter(fm, '02 My Life/Habits/x.md', '', null), null, JSON.stringify(fm));
+  }
+  assert.equal(T.isHabitFrontmatter({ type: 'Habit' }), true, 'the type, any case');
+  assert.equal(T.isLegacyHabitFrontmatter({ type: 'planner-habit' }), true);
+  assert.equal(T.isHabitLogFrontmatter({ type: 'habit-log' }), true);
+  assert.equal(T.HABIT_TYPE, 'habit');
+  for (const p2 of ['02 My Life/Habits/INDEX.md', '02 My Life/Habits/README.md', '02 My Life/Habits/_template.md']) {
+    assert.equal(T.habitFromFrontmatter({ type: 'habit', cadence: 'daily' }, p2, '', null), null, p2);
   }
   assert.equal(T.habitBasenameOk('Morning pages'), true);
 });
 
-test('cadence: weekday is read as weekdays; unknown and adhoc are weekly; abandoned is archived', () => {
+test('a habit with no cadence has no rhythm yet: listed, never on a day', () => {
+  const h = habit({ status: 'active' }, '');
+  assert.equal(h.cadence, null);
+  assert.deepEqual(T.habitDays(h), []);
+  assert.equal(T.habitLandsOn(h, '2026-09-09'), false);
+  const m = T.habitRowModel(h);
+  assert.equal(m.noRhythm, true);
+  assert.equal(m.quiet, true);
+  assert.equal(m.statusLabel, 'NO RHYTHM YET');
+});
+
+test('cadence: weekday is read as weekdays; unknown and adhoc are weekly; archived is abandoned', () => {
   assert.equal(T.normalizeCadence('weekday'), 'weekdays');
   assert.equal(T.normalizeCadence('Weekdays'), 'weekdays');
   assert.equal(T.normalizeCadence('fortnightly'), 'weekly');
   assert.equal(T.normalizeCadence('adhoc'), 'weekly');
   assert.equal(T.normalizeCadence(undefined), 'weekly');
   assert.deepEqual(T.HABIT_CADENCES, ['daily', 'weekdays', 'weekly', 'monthly']);
-  assert.deepEqual(T.HABIT_STATUSES, ['active', 'paused', 'archived']);
+  assert.deepEqual(T.HABIT_STATUSES, ['active', 'paused', 'abandoned']);
   assert.deepEqual(T.HABIT_CADENCE_NAMES, { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly' });
   assert.equal(habit({ cadence: 'weekday' }, '').cadence, 'weekdays');
   assert.deepEqual(T.habitDays(habit({ cadence: 'weekday' }, '')), ['mon', 'tue', 'wed', 'thu', 'fri']);
-  assert.equal(habit({}, '').cadence, 'weekly', 'no cadence is weekly');
-  assert.deepEqual(T.habitDays(habit({}, '')), [], 'and lands nowhere');
+  assert.equal(habit({ cadence: 'adhoc' }, '').cadence, 'weekly', 'an unknown cadence is weekly');
+  assert.deepEqual(T.habitDays(habit({ cadence: 'adhoc' }, '')), [], 'and with no days lands nowhere');
   assert.equal(habit({ status: 'Paused', cadence: 'daily' }, '').status, 'paused');
-  assert.equal(habit({ status: 'abandoned', cadence: 'daily' }, '').status, 'archived');
+  assert.equal(habit({ status: 'abandoned', cadence: 'daily' }, '').status, 'abandoned');
+  assert.equal(habit({ status: 'archived', cadence: 'daily' }, '').status, 'abandoned', 'the planner\'s old word');
   assert.equal(habit({ status: 'gone', cadence: 'daily' }, '').status, 'active', 'an unknown status reads as active');
   assert.deepEqual(T.daysFromCadence('adhoc', ['sat']), ['sat'], 'weekly with a list is that list');
   assert.deepEqual(T.daysFromCadence('weekly', null), []);
@@ -196,14 +196,14 @@ test('checking writes a Y row under the existing sentinel and creates the sectio
   const before = STREAK_BODY.split('\n');
   const after = out.split('\n');
   assert.equal(after.length, before.length + 1);
-  assert.deepEqual(after.slice(0, 12), before.slice(0, 12));
-  assert.deepEqual(after.slice(13), before.slice(12));
+  assert.deepEqual(after.slice(0, 9), before.slice(0, 9));
+  assert.deepEqual(after.slice(10), before.slice(9));
   // re-checking a row that carries a note keeps the note
   const again = T.habitLogAfterCheck(STREAK_BODY, '2026-09-02', true);
   const row = T.logRowFor(T.parseLogTable(again, 'habit-log'), '2026-09-02');
   assert.deepEqual([row.marker, row.rest], ['Y', ['sick']]);
   // absent: the exact section the template writes
-  const bare = '---\ntype: planner-habit\ncadence: daily\n---\n\n# Daily notes writing\n';
+  const bare = '---\ntype: habit-log\nhabit: "[[02 My Life/Habits/Daily notes writing]]"\n---\n';
   const made = T.habitLogAfterCheck(bare, '2026-09-09', true);
   assert.equal(made, bare + '\n## Log\n<!-- habit-log: schema=streak -->\n| Date | Y/N | Note |\n| --- | --- | --- |\n| 2026-09-09 | Y |  |\n');
   assert.deepEqual(T.HABIT_LOG_SECTION, { heading: '## Log', schema: 'streak', header: ['Date', 'Y/N', 'Note'] });
@@ -325,9 +325,6 @@ test('the settings: the planner Habits folder off the folder, the import folder 
   assert.equal(T.habitsImportFolderOf({ habitsImportFolder: '.obsidian/x' }), s.habitsImportFolder, 'an invalid setting is the default');
   assert.equal(T.habitsImportFolderOf({ habitsImportFolder: 'Habits' }), 'Habits');
   assert.equal(T.habitsImportFolderOf({}), s.habitsImportFolder);
-  assert.equal(T.importPathInside({ habitsImportFolder: 'Habits' }, 'Habits/x.md'), true);
-  assert.equal(T.importPathInside({ habitsImportFolder: 'Habits' }, 'Habits2/x.md'), false, 'a boundary, not a prefix');
-  assert.equal(T.importPathInside({}, '07 Planner/Habits/x.md'), false);
   // the migration: habitsFolder becomes habitsImportFolder, once, silently
   const old = { plannerFolder: '07 Planner', habitsFolder: 'My Habits', habitStreaks: false };
   const m = T.migrateHabitSettings(old);
@@ -342,9 +339,10 @@ test('the settings: the planner Habits folder off the folder, the import folder 
   assert.equal(adopted.changed, true, 'and data.json is written back once');
   // the count line
   const a = { status: 'active' };
-  assert.equal(T.habitsCountText([], 'Week/Habits'), 'No habits in Week/Habits yet.');
-  assert.equal(T.habitsCountText([a], 'Week/Habits'), '1 active habit in Week/Habits.');
-  assert.equal(T.habitsCountText([a, a, { status: 'paused' }, { status: 'archived' }], 'H'), '2 active habits, 1 paused, 1 archived in H.');
+  assert.equal(T.habitsCountText([], '02 My Life/Habits'), 'No habits yet. A habit is a note with type: habit, usually in 02 My Life/Habits.');
+  assert.equal(T.habitsCountText([{ ...a, cadence: 'daily' }], 'H'), '1 active habit.');
+  assert.equal(T.habitsCountText([{ ...a, cadence: 'daily' }, { ...a, cadence: 'daily' }, { status: 'paused', cadence: 'daily' }, { status: 'abandoned', cadence: 'daily' }, { status: 'active', cadence: null }], 'H'),
+    '2 active habits, 1 paused, 1 abandoned, 1 with no rhythm yet.');
 });
 
 test('the HABITS tab: a fourth tab beside the board only; the row model', () => {
@@ -361,13 +359,13 @@ test('the HABITS tab: a fourth tab beside the board only; the row model', () => 
   // the row: the toggles are live for weekly only, implied and inert for
   // daily and weekdays, gone for monthly (a day field instead)
   const row = (fm) => T.habitRowModel(habit(fm, ''));
-  assert.deepEqual(row({ cadence: 'weekly', cadence_days: ['mon', 'fri'] }), { weekdays: ['mon', 'fri'], weekdaysEditable: true, monthDayField: false, monthDay: null, quiet: false, statusLabel: 'ACTIVE' });
-  assert.deepEqual(row({ cadence: 'daily' }), { weekdays: T.WEEKDAY_CODES, weekdaysEditable: false, monthDayField: false, monthDay: null, quiet: false, statusLabel: 'ACTIVE' });
-  assert.deepEqual(row({ cadence: 'weekdays', status: 'paused' }), { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'], weekdaysEditable: false, monthDayField: false, monthDay: null, quiet: true, statusLabel: 'PAUSED' });
-  assert.deepEqual(row({ cadence: 'monthly', month_day: 12, status: 'archived' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: 12, quiet: true, statusLabel: 'ARCHIVED' });
+  assert.deepEqual(row({ cadence: 'weekly', cadence_days: ['mon', 'fri'] }), { weekdays: ['mon', 'fri'], weekdaysEditable: true, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' });
+  assert.deepEqual(row({ cadence: 'daily' }), { weekdays: T.WEEKDAY_CODES, weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' });
+  assert.deepEqual(row({ cadence: 'weekdays', status: 'paused' }), { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'], weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: true, statusLabel: 'PAUSED' });
+  assert.deepEqual(row({ cadence: 'monthly', month_day: 12, status: 'abandoned' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: 12, noRhythm: false, quiet: true, statusLabel: 'ABANDONED' });
   // no day in the note (2026-09-07): the field is drawn and shows EMPTY,
   // never a 1 the note did not say; the board still reads the 1st
-  assert.deepEqual(row({ cadence: 'monthly' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: null, quiet: false, statusLabel: 'ACTIVE' }, 'no day shows the field empty');
+  assert.deepEqual(row({ cadence: 'monthly' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' }, 'no day shows the field empty');
   assert.equal(T.habitLandsOn(habit({ cadence: 'monthly' }, ''), '2026-11-01'), true, 'and is read as the 1st');
 });
 
@@ -375,24 +373,29 @@ test('SOURCE: the habit notes ride the folder\'s one boundary; the check-in is b
   const main = fs.readFileSync(T.__mainPath, 'utf8');
   const boot = main.slice(main.indexOf('async onload()'), main.indexOf('paths() { return plannerPaths'));
   assert.ok(/const watched = \(file\) => inside\(file\);/.test(boot), 'the folder is the one watched boundary');
-  assert.ok(/if \(this\.paths\(\)\.isHabit\(path\)\) return this\.refreshHabits\(\);/.test(boot), 'a change under Habits/ re-reads the cache before the paint');
-  assert.ok(!/habitPathInside\(this\.settings/.test(boot), 'no second boundary for the old folder');
+  assert.ok(/if \(this\.paths\(\)\.isHabit\(path\)\) return this\.refreshHabits\(\);/.test(boot), 'a change under Habits/ (a log) re-reads the cache before the paint');
+  assert.ok(/isHabitFrontmatter\(\(this\.app\.metadataCache\.getFileCache\(file\) \|\| \{\}\)\.frontmatter\)/.test(boot), 'and so does a change to a My Life habit, wherever it is');
   assert.ok(/Promise\.all\(\[this\.refreshRoutines\(\), this\.refreshHabits\(\)\]\)\.then\(\(\) => this\.emitModelChanged\(\)\);/.test(boot), 'boot reads both before the first paint');
   assert.ok(/this\.addCommand\(\{ id: 'new-habit', name: 'New habit', callback: \(\) => this\.openNewHabit\(\) \}\);/.test(boot), 'the command');
   // ensureFolders makes the folder
   const ensure = main.slice(main.indexOf('async ensureFolders()'), main.indexOf('async syncNow('));
   assert.ok(/await mk\(p\.habits\);/.test(ensure));
-  // the check-in: vault.process on the habit note, never processFrontMatter
+  // the check-in: vault.process on the LOG note, never the habit note, never frontmatter
   const toggle = main.slice(main.indexOf('async toggleHabit('), main.indexOf('async setHabitDays('));
-  assert.ok(/await this\.app\.vault\.process\(file, \(data\) => habitLogAfterCheck\(data, day, next\)\);/.test(toggle));
-  assert.ok(!/processFrontMatter/.test(toggle), 'a check-in never writes frontmatter');
-  // the folder is read flat: no walk into subfolders, cached by mtime, planner shape only
+  assert.ok(/const log = await this\.habitLog\(file, !!next\);/.test(toggle), 'the log note, made on the first check');
+  assert.ok(/await this\.app\.vault\.process\(at, \(data\) => habitLogAfterCheck\(data, day, next\)\);/.test(toggle));
+  assert.ok(/const at = this\.habitLogFileAt\(log\.path\);/.test(toggle), 'the log write passes the folder boundary');
+  assert.ok(!/processFrontMatter|vault\.process\(file/.test(toggle), 'a check-in never writes the habit note');
+  // habits are the type: habit notes outside the planner folder, keyed by both mtimes
   const refresh = main.slice(main.indexOf('async refreshHabits('), main.indexOf('habitsFor(day, today)'));
-  assert.ok(/getAbstractFileByPath\(this\.habitsFolder\(\)\)/.test(refresh), 'the planner folder');
-  assert.ok(/\(folder\.children \|\| \[\]\)\.filter\(\(c\) => c instanceof TFile && c\.extension === 'md'\)/.test(refresh), 'flat');
-  assert.ok(/hit\.mtime === mtime/.test(refresh), 'mtime keyed');
-  assert.ok(/if \(!isPlannerHabitFrontmatter\(fm\) \|\| !habitBasenameOk\(file\.basename\)\) continue;/.test(refresh), 'the planner shape only');
-  assert.ok(!/isHabitFrontmatter\(fm\)/.test(refresh), 'the My Life shape never collects');
+  assert.ok(/if \(!habitPlaceOk\(f\.path, this\.paths\(\)\.root, templates\)\) continue;/.test(refresh), 'nothing under the planner folder, _System or the templates folder is a habit');
+  assert.equal(T.habitPlaceOk('07 Planner/Habits/x.md', '07 Planner', null), false);
+  assert.equal(T.habitPlaceOk('_System/Templates/habit.md', '07 Planner', null), false);
+  assert.equal(T.habitPlaceOk('Templates/habit.md', '07 Planner', 'Templates'), false);
+  assert.equal(T.habitPlaceOk('02 My Life/Habits/Walk.md', '07 Planner', 'Templates'), true);
+  assert.ok(/if \(!isHabitFrontmatter\(fm\) \|\| !habitBasenameOk\(f\.basename\)\) continue;/.test(refresh), 'the My Life habit only');
+  assert.ok(/if \(isHabitLogFrontmatter\(fm\)\) \{/.test(refresh), 'the logs, by their habit link');
+  assert.ok(/hit\.stamp === stamp/.test(refresh), 'keyed by the habit and its log');
   // the block sits under the lanes on the board and under AFTERNOON in the agenda, never as a drop lane
   assert.ok(/const habitOccs = this\.plugin\.habitsFor\(day, today\);\s*\n\s*if \(habitOccs\.length\) col\.appendChild\(renderHabitsBlock\(this\.plugin, habitOccs, day, today, this\)\);/.test(main), 'the board block');
   assert.ok(/const habitOccs = this\.plugin\.habitsFor\(today, today\);\s*\n\s*if \(habitOccs\.length\) \{\s*\n\s*const sec = el\.createDiv\(\{ cls: 'iplan-tray-section' \}\);\s*\n\s*sec\.appendChild\(renderHabitsBlock\(/.test(main), 'the agenda block');
