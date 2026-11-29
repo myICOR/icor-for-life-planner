@@ -76,9 +76,13 @@ only in your vault, and no sync touches them.
 
 ## The board and the tray
 
-The **board** is your week in morning and afternoon lanes. Drag a card onto
-one and it is scheduled. One line runs across the whole week where the
-morning ends: the split time, or your lunch break when it is on.
+The **board** is your week: each day a morning card and an afternoon card.
+Drag a card onto one and it is scheduled. Between them, on the board's own
+ground, one line runs across the whole week where the morning ends: the
+split time, or your lunch break when it is on. Your habits are a row at the
+foot, folded to a count and a dot per habit until you open it. When the
+week does not fit, it scrolls sideways; on a narrow pane one day fills the
+width, starting on today.
 
 **Every task has a page.** Click a card and it opens as a dialog: the check
 and the title on top, what the task is about under it (the note's text, which

@@ -6,6 +6,15 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.24.0] - 2026-11-29
+
+A day has a morning and an afternoon, and the week keeps its shape at any width.
+
+### Changed
+- **Morning and afternoon are two cards.** Each day is a morning card (with the day's head) and an afternoon card, with the board's own ground between them. The lunch line runs across the week in that gap, or the lunch box with its hours when the lunch break is on. Morning and afternoon share the height there is.
+- **Habits are a row of their own** at the foot of the week. Folded (the start), each day shows HABITS, its count and a dot per habit (filled when done); one click on any head unfolds the whole row to every habit to tick, and folds it again. The board remembers which.
+- **The week never wraps.** When the days do not fit, the board scrolls sideways instead of stacking days under each other; on a narrow pane one day fills the width, starting on today, and the others are a swipe away. A re-render after a tick keeps where you scrolled to.
+
 ## [0.23.0] - 2026-11-29
 
 Routines and habits have pages, with a calendar of how they went.
