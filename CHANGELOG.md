@@ -6,6 +6,23 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.21.0] - 2026-11-29
+
+A habit is one object: your My Life habit. The planner tracks it.
+
+### Changed
+- **Your habits are your My Life notes.** The planner reads every note with `type: habit` (usually in `02 My Life/Habits`). Its cadence, its days and its status are fields on that note, and the HABITS tab sets them there. A habit with no cadence yet shows in the tab with "Set a rhythm" and lands on no day.
+- **Check-ins live in a log note per habit**, `07 Planner/Habits/<habit> log.md`, linked to the habit and made on the first check-in. The planner never writes your habit note's text.
+- **New habit makes a My Life habit** from the folder's habit template, in the My Life Habits folder (a setting).
+- **Abandoned, not archived**, as the habit's status says in My Life. The planner's old "archived" reads as abandoned.
+
+### Added
+- **Move to My Life.** A vault whose habits lived in the planner (`planner-habit` notes) moves them with one button in the HABITS tab. The rhythm and the status go onto the matching My Life habit, or a new one is made; a linked Key Element becomes its `key_elements`; the check-ins go into the log note; the planner note goes to the trash.
+
+### Removed
+- The import from My Life, its pointer line and the two-note link fixing: there is one note per habit now.
+- Delete in the HABITS tab: the habit is your note, deleted where you keep it.
+
 ## [0.20.0] - 2026-11-29
 
 The planner works on its own. Nothing has to be connected first: your own tasks go straight onto your days, and other apps are optional extra context.
