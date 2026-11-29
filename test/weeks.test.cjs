@@ -39,7 +39,7 @@ const NOTE = [
   '| Date | Highlight | Done |',
   '| --- | --- | --- |',
   '| 2026-09-15 | Record episode 3 | _ |',
-  '| 2026-09-14 | Paco review call | Y |',
+  '| 2026-09-14 | Venue review call | Y |',
   '',
 ].join('\n');
 
@@ -114,7 +114,7 @@ test('the note reads back as its two blocks', () => {
   assert.equal(week.doneCount, 1);
   assert.deepEqual(week.highlights, [
     { date: '2026-09-15', text: 'Record episode 3', done: '_' },
-    { date: '2026-09-14', text: 'Paco review call', done: 'Y' },
+    { date: '2026-09-14', text: 'Venue review call', done: 'Y' },
   ]);
   assert.equal(T.weekPriorityProgress(week), '1 of 2 done');
 });
@@ -208,8 +208,8 @@ test('a note with no priorities block gains one, header and all', () => {
 /* ---- the highlights table ----------------------------------------------- */
 
 test('setting the sentence keeps the marker; marking keeps the sentence', () => {
-  const said = T.weekHighlightAfterSet(NOTE, '2026-09-14', 'Paco review call, part two');
-  assert.match(said, /\| 2026-09-14 \| Paco review call, part two \| Y \|/, 'the Y survived the words');
+  const said = T.weekHighlightAfterSet(NOTE, '2026-09-14', 'Venue review call, part two');
+  assert.match(said, /\| 2026-09-14 \| Venue review call, part two \| Y \|/, 'the Y survived the words');
   const marked = T.weekHighlightAfterMark(NOTE, '2026-09-15', 'Y');
   assert.match(marked, /\| 2026-09-15 \| Record episode 3 \| Y \|/, 'the words survived the mark');
 });
