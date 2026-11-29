@@ -23,8 +23,8 @@ and readable without this plugin.
 
 ## Getting started
 
-The planner works on its own. You need no account and no other app. Open it
-from its icon in the ribbon on the left and press **+ ADD** on any morning or
+The planner works on its own. You do not need an account to start.
+You do not need another app either. Open it from its icon in the ribbon on the left and press **+ ADD** on any morning or
 afternoon, or run **Add a task** from the command palette (give it a hotkey).
 
 Type the task the way you would say it: "Call the plumber tomorrow afternoon
