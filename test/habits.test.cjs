@@ -397,7 +397,8 @@ test('SOURCE: the habit notes ride the folder\'s one boundary; the check-in is b
   assert.ok(/if \(isHabitLogFrontmatter\(fm\)\) \{/.test(refresh), 'the logs, by their habit link');
   assert.ok(/hit\.stamp === stamp/.test(refresh), 'keyed by the habit and its log');
   // the block sits under the lanes on the board and under AFTERNOON in the agenda, never as a drop lane
-  assert.ok(/const habitOccs = this\.plugin\.habitsFor\(day, today\);\s*\n\s*if \(habitOccs\.length\) col\.appendChild\(renderHabitsBlock\(this\.plugin, habitOccs, day, today, this\)\);/.test(main), 'the board block');
+  assert.ok(/const habitOccs = this\.plugin\.habitsFor\(day, today\);[\s\S]{0,400}if \(weekHasHabits\) col\.appendChild\(this\.habitsCell\(habitOccs, day, today\)\);/.test(main), 'the board block: the habits row (0.24.0)');
+  assert.ok(/\? renderHabitsBlock\(this\.plugin, occs, day, today, this\)/.test(main), 'the row cell is the shared block');
   assert.ok(/const habitOccs = this\.plugin\.habitsFor\(today, today\);\s*\n\s*if \(habitOccs\.length\) \{\s*\n\s*const sec = el\.createDiv\(\{ cls: 'iplan-tray-section' \}\);\s*\n\s*sec\.appendChild\(renderHabitsBlock\(/.test(main), 'the agenda block');
   const block = main.slice(main.indexOf('function renderHabitsBlock('), main.indexOf('function renderRoutineCard('));
   assert.ok(!/wireDropLane|dragstart|draggable = true/.test(block), 'not a drop target, nothing drags');

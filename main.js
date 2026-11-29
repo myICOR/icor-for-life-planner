@@ -351,6 +351,8 @@ const DEFAULT_SETTINGS = {
   // the check and title with the properties beside them. Off: it opens as a
   // plain note, as before.
   taskPages: true,
+  // The board's habits row (0.24.0): folded to a count and dots, or open.
+  boardHabitsOpen: false,
   // The next-event strip above the sidebar logo (0.5.0 put it in the
   // ribbon; 0.9.1 moved it out, see setupNextBadge). Desktop and mobile.
   showNextBadge: true,
@@ -10253,6 +10255,9 @@ class PlannerBoardView extends ItemView {
 
   render() {
     const el = this.contentEl;
+    // A re-render keeps where the board was scrolled to; a new week or day
+    // starts on today (scrollBoardToToday).
+    const prevScroll = this._board && this._board.isConnected ? this._board.scrollLeft : null;
     el.empty();
     const today = todayStr();
     const isDay = this.mode === 'day';
@@ -10348,6 +10353,9 @@ class PlannerBoardView extends ItemView {
       ? [this.day]
       : visibleWeekDays(this.weekStart, this.plugin.settings.showWeekend, today);
     const board = el.createDiv({ cls: 'iplan-board' });
+    this._board = board;
+    const weekHasHabits = visibleDays.some((d) => this.plugin.habitsFor(d, today).length > 0);
+    if (weekHasHabits) board.addClass('has-habits');
     if (isDay) board.addClass('is-day');
     board.style.setProperty('--iplan-day-count', String(visibleDays.length));
 
@@ -10402,14 +10410,18 @@ class PlannerBoardView extends ItemView {
       if (day === today) col.addClass('is-today');
       if (day < today) col.addClass('is-past'); // YYYY-MM-DD compares as text
 
-      const colHead = col.createDiv({ cls: 'iplan-day-head' });
+      // Two cards a day (0.24.0): the morning, with the day's head, and the
+      // afternoon, the board's ground between them where the lunch line runs.
+      const amPart = col.createDiv({ cls: 'iplan-day-part is-am' });
+      let pmPart = null;
+      const colHead = amPart.createDiv({ cls: 'iplan-day-head' });
       colHead.createSpan({ cls: 'iplan-day-name', text: DAY_NAMES[dayIdx] });
       colHead.createSpan({ cls: 'iplan-day-date', text: fmtDayNum(day) });
       if (day === today) colHead.createSpan({ cls: 'iplan-day-now', text: 'NOW' });
 
       const allDay = allDayByDay.get(day) || [];
       if (allDay.length) {
-        const band = col.createDiv({ cls: 'iplan-allday' });
+        const band = amPart.createDiv({ cls: 'iplan-allday' });
         for (const ev of allDay) {
           const chip = band.createDiv({ cls: 'iplan-event iplan-event-allday' });
           if (ev.continues) chip.addClass('is-continues');
@@ -10433,7 +10445,8 @@ class PlannerBoardView extends ItemView {
             divider.createSpan({ cls: 'iplan-split-time', text: s.splitTime || '13:00' });
           }
         }
-        const lane = col.createDiv({ cls: 'iplan-lane', attr: { 'data-day': day, 'data-half': half } });
+        if (half === 'pm') pmPart = col.createDiv({ cls: 'iplan-day-part is-pm' });
+        const lane = (half === 'am' ? amPart : pmPart).createDiv({ cls: 'iplan-lane', attr: { 'data-day': day, 'data-half': half } });
         const laneEvents = (eventsByCell.get(`${day}|${half}`) || []);
         const cell = itemsByCell.get(`${day}|${half}`) || [];
         const laneRoutines = routinesByCell.get(`${day}|${half}`) || [];
@@ -10470,7 +10483,10 @@ class PlannerBoardView extends ItemView {
 
       // Habits (2026-09-04): the day's all-day block under the afternoon lane.
       const habitOccs = this.plugin.habitsFor(day, today);
-      if (habitOccs.length) col.appendChild(renderHabitsBlock(this.plugin, habitOccs, day, today, this));
+      // The habits (0.24.0): a row of their own at the foot of the week,
+      // folded to a count and a dot per habit, or open with every habit.
+      // One switch for the whole row; a week without habits has no row.
+      if (weekHasHabits) col.appendChild(this.habitsCell(habitOccs, day, today));
 
       if (day === today) {
         const rail = col.createDiv({ cls: 'iplan-now-rail' });
@@ -10499,6 +10515,10 @@ class PlannerBoardView extends ItemView {
     // layouts, where the days wrap and no one line can cross them all.
     board.appendChild(noonLine(this.plugin.settings));
     this.updateNowRail();
+    const scrollKey = isDay ? `day:${this.day}` : `week:${this.weekStart}`;
+    if (prevScroll != null && this._scrollKey === scrollKey) board.scrollLeft = prevScroll;
+    else window.requestAnimationFrame(() => this.scrollBoardToToday(board));
+    this._scrollKey = scrollKey;
 
     /* ---- foot: last sync stamp ---- */
     const foot = el.createDiv({ cls: 'iplan-foot' });
@@ -10516,6 +10536,65 @@ class PlannerBoardView extends ItemView {
   // next; Escape, or leaving it empty, closes it. The line is read by
   // parseQuickAdd, so "p1" or "afternoon" still work; a day it names wins
   // over the lane it was typed in.
+  // When the week does not fit (the board scrolls sideways), today is the
+  // day in view; a week without today starts at its first day.
+  scrollBoardToToday(board) {
+    if (!board || !board.isConnected || board.scrollWidth <= board.clientWidth) return;
+    const col = board.querySelector('.iplan-day.is-today');
+    if (!col) { board.scrollLeft = 0; return; }
+    board.scrollLeft += col.getBoundingClientRect().left - board.getBoundingClientRect().left;
+  }
+
+  // One day's cell in the habits row: the shared block, with its head as
+  // the row's switch (aria-expanded), and a dot per habit for the folded
+  // look. An empty cell keeps the row whole on a day without habits.
+  habitsCell(occs, day, today) {
+    const open = this.plugin.settings.boardHabitsOpen === true;
+    const block = occs.length
+      ? renderHabitsBlock(this.plugin, occs, day, today, this)
+      : (() => {
+        const b = document.createElement('div');
+        b.className = 'iplan-habits is-empty';
+        const h = document.createElement('div');
+        h.className = 'iplan-habits-head';
+        h.textContent = 'NO HABITS';
+        b.appendChild(h);
+        return b;
+      })();
+    block.classList.toggle('is-collapsed', !open);
+    const head = block.querySelector('.iplan-habits-head');
+    if (occs.length) {
+      const dots = document.createElement('div');
+      dots.className = 'iplan-habits-dots';
+      dots.setAttribute('aria-hidden', 'true');
+      for (const o of occs) {
+        const dot = document.createElement('span');
+        dot.className = `iplan-habits-dot${o.checked ? ' is-done' : ''}${o.missed ? ' is-missed' : ''}`;
+        dots.appendChild(dot);
+      }
+      head.insertAdjacentElement('afterend', dots);
+    }
+    if (head) {
+      head.setAttribute('role', 'button');
+      head.setAttribute('tabindex', '0');
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+      head.setAttribute('aria-label', `${open ? 'Fold' : 'Show'} the habits of the week`);
+      const chev = document.createElement('span');
+      chev.className = 'iplan-habits-chevron';
+      chev.setAttribute('aria-hidden', 'true');
+      setIcon(chev, 'chevron-down');
+      head.insertBefore(chev, head.firstChild);
+      const flip = async () => {
+        this.plugin.settings.boardHabitsOpen = !open;
+        await this.plugin.saveSettings();
+        this.render();
+      };
+      head.addEventListener('click', (e) => { e.preventDefault(); flip(); });
+      head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    }
+    return block;
+  }
+
   renderLaneAdd(lane, day, half, laneEmpty) {
     const key = `${day}|${half}`;
     const wrap = lane.createDiv({ cls: 'iplan-lane-add' });

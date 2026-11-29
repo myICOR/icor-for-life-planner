@@ -139,31 +139,58 @@ button.iplan-sync-btn.is-syncing svg {
 .iplan-notice::before { content: '\26A0  '; color: var(--iplan-marker); }
 
 /* ------------------------------------------------------------ board ---- */
+/* The week is one grid (0.24.0): a column per day, four rows: the morning
+ * card, the lunch line on the board's own ground, the afternoon card, and
+ * the habits. Morning and afternoon share what height there is. The days
+ * never wrap: when they do not fit, the board scrolls sideways, a day at a
+ * time on a phone-wide pane, today in view. */
+.iplan-root { display: flex; flex-direction: column; }
+.iplan-root > * { flex: 0 0 auto; }
 .iplan-board {
+  --iplan-col-min: 190px;
+  flex: 1 0 auto;
   display: grid;
-  grid-template-columns: repeat(var(--iplan-day-count, 5), minmax(190px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(var(--iplan-day-count, 5), minmax(var(--iplan-col-min), 1fr));
+  grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
+  column-gap: 14px;
+  row-gap: 0;
+  min-height: 460px;
   margin-top: 18px;
-  align-items: start;
+  align-items: stretch;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 0;
 }
-@container iplan (max-width: 900px) {
-  .iplan-board { grid-template-columns: repeat(2, minmax(190px, 1fr)); }
-}
-@container iplan (max-width: 460px) {
-  .iplan-board { grid-template-columns: 1fr; }
-}
+.iplan-board.has-habits { grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr) auto; }
+@container iplan (max-width: 1000px) { .iplan-board { --iplan-col-min: 230px; } }
+@container iplan (max-width: 560px) { .iplan-board { --iplan-col-min: 100%; scroll-snap-type: x mandatory; } }
 
 .iplan-day {
   position: relative;
+  display: grid;
+  grid-row: 1 / -1;
+  grid-column: var(--iplan-col, auto);
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.iplan-day-part {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   background: var(--iplan-surface);
   border-radius: 10px;
   padding: 10px;
-  min-height: 340px;
 }
-.iplan-day.is-today {
+.iplan-day-part.is-am { grid-row: 1; }
+.iplan-day-part.is-pm { grid-row: 3; }
+.iplan-day-part > .iplan-lane { flex: 1 1 auto; }
+.iplan-day > .iplan-split, .iplan-day > .iplan-lunch { grid-row: 2; margin: 10px 0; visibility: hidden; }
+.iplan-day > .iplan-habits { grid-row: 4; }
+.iplan-day.is-today .iplan-day-part {
   box-shadow: inset 2px 0 0 var(--iplan-marker);
 }
 /* past days: greyed but still a live drop target; hover lifts it back */
@@ -1057,11 +1084,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   grid-template-columns: minmax(0, 720px);
   justify-content: center;
 }
-.iplan-board.is-day .iplan-day {
-  padding: 18px;
-  min-height: 480px;
-  gap: 12px;
-}
+.iplan-board.is-day .iplan-day { min-height: 480px; }
 .iplan-board.is-day .iplan-day-head { font-size: 14px; padding-bottom: 10px; }
 .iplan-board.is-day .iplan-day-date { font-size: 12px; }
 .iplan-board.is-day .iplan-lane { min-height: 170px; gap: 9px; }
@@ -1672,32 +1695,9 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
  * is a single element on the split row, over every column and every gap. In
  * the narrow layouts the days wrap, no one line can cross them, and each
  * column's own divider comes back. */
-@container iplan (min-width: 901px) {
-  .iplan-board {
-    row-gap: 0;
-    align-items: stretch;
-    grid-template-rows: repeat(7, auto);
-  }
-  .iplan-board .iplan-day {
-    display: grid;
-    grid-row: 1 / span 7;
-    grid-column: var(--iplan-col, auto);
-    grid-template-rows: subgrid;
-    row-gap: 0;
-    min-height: 0;
-  }
-  .iplan-day > .iplan-day-head { grid-row: 1; }
-  .iplan-day > .iplan-countdown { grid-row: 2; margin-top: 8px; }
-  .iplan-day > .iplan-allday { grid-row: 3; margin-top: 8px; }
-  .iplan-day > .iplan-lane[data-half='am'] { grid-row: 4; margin-top: 8px; }
-  .iplan-day > .iplan-split, .iplan-day > .iplan-lunch { grid-row: 5; margin: 8px 0; visibility: hidden; }
-  .iplan-day > .iplan-lane[data-half='pm'] { grid-row: 6; }
-  .iplan-day > .iplan-habits { grid-row: 7; align-self: start; margin-top: 8px; }
-  .iplan-board .iplan-noon { display: flex; }
-}
 .iplan-noon {
-  display: none;
-  grid-row: 5;
+  display: flex;
+  grid-row: 2;
   grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
@@ -1712,7 +1712,7 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   flex: 1;
   border-top: 1px solid var(--iplan-line-rest);
 }
-.iplan-noon .iplan-split-time { background: var(--background-primary); }
+.iplan-noon .iplan-split-time { background: var(--background-primary); position: sticky; left: 10px; }
 .iplan-noon.is-lunch {
   border-radius: 6px;
   border: 1px solid var(--iplan-hairline);
@@ -2070,3 +2070,30 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-cal-swatch.is-partial { background: color-mix(in srgb, var(--iplan-success) 14%, transparent); box-shadow: inset 0 -3px 0 var(--iplan-success); }
 .iplan-cal-swatch.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
 .iplan-cal-swatch.is-skipped { background: var(--iplan-wash); }
+
+/* === 0.24.0: the habits row ============================================= *
+ * A card per day at the foot of the week. Folded, it is the head (HABITS,
+ * the count) and a dot per habit; open, every habit to tick. The head is
+ * the switch for the whole row. */
+.iplan-board .iplan-day > .iplan-habits {
+  margin-top: 14px;
+  border-top: none;
+  background: var(--iplan-surface);
+  border-radius: 10px;
+  padding: 8px 10px;
+  align-self: stretch;
+}
+.iplan-habits-head[role='button'] { cursor: pointer; border-radius: 6px; }
+.iplan-habits-head[role='button']:hover { color: var(--iplan-paper); }
+.iplan-habits-chevron { display: inline-flex; color: var(--iplan-faint); transition: transform 160ms var(--iplan-ease); }
+.iplan-habits-chevron svg { width: 12px; height: 12px; }
+.iplan-habits.is-collapsed .iplan-habits-chevron { transform: rotate(-90deg); }
+.iplan-habits.is-collapsed .iplan-checklist { display: none; }
+.iplan-habits-dots { display: none; gap: 4px; flex-wrap: wrap; padding: 2px 2px 2px; }
+.iplan-habits.is-collapsed .iplan-habits-dots { display: flex; }
+.iplan-habits-dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-habits-dot.is-done { background: var(--iplan-success); box-shadow: none; }
+.iplan-habits-dot.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-overdue); }
+.iplan-habits.is-empty .iplan-habits-head { color: var(--iplan-faint); }
+.iplan-board.is-day .iplan-day-part { padding: 18px; gap: 12px; }
+.iplan-root.iplan-page-embed { display: block; }
