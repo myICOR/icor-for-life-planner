@@ -34,6 +34,7 @@
 const {
   Plugin, ItemView, PluginSettingTab, Setting, Notice,
   TFile, TFolder, requestUrl, setIcon, normalizePath, Menu, Modal, Platform, moment,
+  Component, MarkdownRenderer, MarkdownView,
 } = require('obsidian');
 
 /* ========================================================================== *
@@ -346,6 +347,10 @@ const DEFAULT_SETTINGS = {
   // Todoist and ClickUp. Baseline-guarded: only fields the USER changed since
   // the last sync are pushed, so a fresh install never mass-writes.
   pushEdits: true,
+  // Task pages (0.22.0): a task note opened anywhere opens as its task page,
+  // the check and title with the properties beside them. Off: it opens as a
+  // plain note, as before.
+  taskPages: true,
   // The next-event strip above the sidebar logo (0.5.0 put it in the
   // ribbon; 0.9.1 moved it out, see setupNextBadge). Desktop and mobile.
   showNextBadge: true,
@@ -5926,6 +5931,15 @@ function routineSteps(body) {
   return out;
 }
 
+// A note's text with its body replaced and its frontmatter kept as written.
+function withTaskBody(data, text) {
+  const m = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(String(data == null ? '' : data));
+  let head = m ? m[0] : '';
+  if (head && !head.endsWith('\n')) head += '\n';
+  const body = String(text == null ? '' : text).replace(/\s+$/, '');
+  return head + (body ? `${body}\n` : '');
+}
+
 function stripFrontmatter(text) {
   return String(text == null ? '' : text).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
 }
@@ -6897,6 +6911,13 @@ class IcorPlannerPlugin extends Plugin {
     this.registerView(BOARD_VIEW_TYPE, (leaf) => new PlannerBoardView(leaf, this));
     this.registerView(TRAY_VIEW_TYPE, (leaf) => new PlannerTrayView(leaf, this));
     this.registerView(WEEK_VIEW_TYPE, (leaf) => new PlannerWeekView(leaf, this));
+    this.registerView(TASK_VIEW_TYPE, (leaf) => new PlannerTaskView(leaf, this));
+    // A task note opened anywhere opens as its task page (0.22.0), unless
+    // it was asked for as a note ("Open as note") or the setting is off.
+    this._noteLeaves = new WeakSet();
+    this.registerEvent(this.app.workspace.on('file-open', () => this.syncTaskPages()));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.syncTaskPages()));
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.syncTaskPages()));
 
     this.addCommand({ id: 'open-board', name: 'Open weekly planner', callback: () => this.openBoard() });
     this.addCommand({ id: 'open-tray', name: 'Open planner tray', callback: () => this.openTray(true) });
@@ -7427,6 +7448,60 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   /* ---- views ------------------------------------------------------------- */
+  /* ---- task pages (0.22.0) --------------------------------------------- */
+
+  // A card's click: the task as a dialog over the board.
+  openTask(path) {
+    new TaskDetailModal(this.app, this, path).open();
+  }
+
+  // The dialog's "full size": the same page in a tab of its own.
+  async openTaskTab(path) {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path }, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  // The plain note, frontmatter and all, for the times the page is not
+  // what is wanted. Marked so the task-page switch below leaves it be.
+  async openTaskNote(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const leaf = this.app.workspace.getLeaf('tab');
+    this._noteLeaves.add(leaf);
+    await leaf.openFile(file, { active: true });
+  }
+
+  // A planner task opened as a markdown note becomes its task page in the
+  // same tab. Only inside the planner folder, only a task note, never in a
+  // tab that Open as note made. Run on every leaf and layout change, after
+  // the change has settled; a tab already showing the page is left alone.
+  syncTaskPages() {
+    if (!this.settings.taskPages || this._taskPageTimer) return;
+    this._taskPageTimer = window.setTimeout(() => {
+      this._taskPageTimer = null;
+      for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+        if (this._noteLeaves.has(leaf)) continue;
+        const file = leaf.view && leaf.view.file;
+        if (!(file instanceof TFile) || !this.paths().isInside(file.path)) continue;
+        const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
+        if (!fm || fm.type !== 'planner-item') continue;
+        const active = leaf === this.app.workspace.getMostRecentLeaf();
+        leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path: file.path }, active });
+      }
+    }, 0);
+  }
+
+  // The task's description: the note's body, below its frontmatter. A
+  // person-made write, so the sync stamp goes first (setItemField's rule),
+  // and a synced task's push check sees the change.
+  async setItemBody(path, text) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    this.clearSyncWrite(path);
+    await this.app.vault.process(file, (data) => withTaskBody(data, text));
+  }
+
   async openBoard() {
     const existing = this.app.workspace.getLeavesOfType(BOARD_VIEW_TYPE);
     const leaf = existing.length ? existing[0] : this.app.workspace.getLeaf(true);
@@ -9183,11 +9258,12 @@ function renderCard(plugin, item, mode, view) {
   card.appendChild(check);
   card.appendChild(bodyEl);
 
-  // Click opens the local note; the source link lives in the context menu.
+  // Click opens the task's page as a dialog (0.22.0); the plain note and the
+  // source link live in its tools and in the context menu.
   card.addEventListener('click', (e) => {
     if (e.defaultPrevented) return;
     const file = plugin.app.vault.getAbstractFileByPath(notePath);
-    if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
+    if (file instanceof TFile) plugin.openTask(notePath);
   });
   if (ghost) return card;
   card.addEventListener('contextmenu', (e) => {
@@ -9477,11 +9553,10 @@ function showCardMenu(plugin, item, view, pos) {
     menu.addItem((mi) => mi.setTitle(`Open in ${(SOURCES[item.source] || {}).label || item.source}`)
       .setIcon('external-link').onClick(() => window.open(item.url, '_external')));
   }
-  menu.addItem((mi) => mi.setTitle('Open note')
-    .setIcon('file-text').onClick(() => {
-      const file = plugin.app.vault.getAbstractFileByPath(item.path);
-      if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
-    }));
+  menu.addItem((mi) => mi.setTitle('Open task page')
+    .setIcon('square-check').onClick(() => plugin.openTaskTab(item.path)));
+  menu.addItem((mi) => mi.setTitle('Open as note')
+    .setIcon('file-text').onClick(() => plugin.openTaskNote(item.path)));
   const parent = parentOf(item, view && view.index);
   if (parent) {
     menu.addItem((mi) => mi.setTitle('Open parent note')
@@ -10077,6 +10152,30 @@ class RenameHabitModal extends Modal {
  * Board view - the weekly planner in the main pane
  * ========================================================================== */
 
+// The board's lunch line (0.22.0): the split time on a hairline, or the
+// lunch band with its hours, as one element that spans every column. It is
+// what a screen reader hears once, where the columns' own dividers are
+// hidden from it as well as from sight.
+function noonLine(settings) {
+  const s = settings || {};
+  const el = document.createElement('div');
+  el.className = s.lunchEnabled ? 'iplan-noon is-lunch' : 'iplan-noon';
+  el.setAttribute('role', 'separator');
+  const label = document.createElement('span');
+  label.className = 'iplan-split-time';
+  label.textContent = noonLineText(s);
+  el.setAttribute('aria-label', s.lunchEnabled
+    ? `Lunch, ${s.lunchStart || '12:30'} to ${s.lunchEnd || '13:30'}`
+    : `Afternoon from ${s.splitTime || '13:00'}`);
+  el.appendChild(label);
+  return el;
+}
+function noonLineText(s) {
+  return s && s.lunchEnabled
+    ? `${s.lunchStart || '12:30'} - ${s.lunchEnd || '13:30'} LUNCH`
+    : ((s && s.splitTime) || '13:00');
+}
+
 class PlannerBoardView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -10265,9 +10364,13 @@ class PlannerBoardView extends ItemView {
       }
     }
 
-    for (const day of visibleDays) {
+    visibleDays.forEach((day, colIdx) => {
       const dayIdx = (new Date(day + 'T12:00:00').getDay() + 6) % 7;
       const col = board.createDiv({ cls: 'iplan-day' });
+      // The column's place on the shared grid (0.22.0): every day spans the
+      // same rows, so the mornings end on one line and the lunch line can
+      // cross the whole week.
+      col.style.setProperty('--iplan-col', String(colIdx + 1));
       if (day === today) col.addClass('is-today');
       if (day < today) col.addClass('is-past'); // YYYY-MM-DD compares as text
 
@@ -10291,14 +10394,14 @@ class PlannerBoardView extends ItemView {
         if (half === 'pm') {
           const s = this.plugin.settings;
           if (s.lunchEnabled) {
-            const band = col.createDiv({ cls: 'iplan-lunch' });
+            const band = col.createDiv({ cls: 'iplan-lunch', attr: { 'aria-hidden': 'true' } });
             band.style.height = `${lunchBandHeight(s.lunchStart, s.lunchEnd)}px`;
             band.createSpan({
               cls: 'iplan-split-time',
               text: `${s.lunchStart || '12:30'} - ${s.lunchEnd || '13:30'} LUNCH`,
             });
           } else {
-            const divider = col.createDiv({ cls: 'iplan-split' });
+            const divider = col.createDiv({ cls: 'iplan-split', attr: { 'aria-hidden': 'true' } });
             divider.createSpan({ cls: 'iplan-split-time', text: s.splitTime || '13:00' });
           }
         }
@@ -10361,7 +10464,12 @@ class PlannerBoardView extends ItemView {
         colHead.insertAdjacentElement('afterend', cd);
         this._countdown = { wrap: cd, fill, label: cdLabel };
       }
-    }
+    });
+    // One line across the week where the morning ends (0.22.0): a single
+    // element on the board's lunch row, over every column and the gaps
+    // between them. Each column keeps its own divider for the narrow
+    // layouts, where the days wrap and no one line can cross them all.
+    board.appendChild(noonLine(this.plugin.settings));
     this.updateNowRail();
 
     /* ---- foot: last sync stamp ---- */
@@ -11330,6 +11438,438 @@ class LinkNoteModal extends Modal {
     }
   }
   onClose() { this.contentEl.empty(); }
+}
+
+/* ========================================================================== *
+ * Task detail (0.22.0)
+ *
+ * A task is an object with a page of its own, the way a task app opens one:
+ * the check and the title on top, what the task is about under it, its
+ * subtasks, and its properties in a column on the right. A card opens it as
+ * a dialog; the dialog opens it full size in a tab, with the same layout. A
+ * task note opened anywhere else opens as this page too (the setting "Open
+ * tasks as task pages"); "Open as note" shows the plain note.
+ *
+ * Every edit here goes through the plugin's own task writes (setItemField,
+ * renameItem, assignItem, setItemLinkedNote, setItemBody), so a synced task's
+ * edit goes back to its source by the same path a card menu's does, and
+ * only what cardEditCaps allows can be changed.
+ * ========================================================================== */
+
+const TASK_VIEW_TYPE = 'icor-for-life-planner-task';
+
+// A day the way a task page says it: Today, Tomorrow, Yesterday, else the
+// weekday and the date.
+function taskDayText(day, today) {
+  if (!day) return '';
+  if (day === today) return 'Today';
+  if (day === addDays(today, 1)) return 'Tomorrow';
+  if (day === addDays(today, -1)) return 'Yesterday';
+  const idx = (new Date(day + 'T12:00:00').getDay() + 6) % 7;
+  const name = DAY_NAMES[idx];
+  return `${name.charAt(0)}${name.slice(1).toLowerCase()} ${fmtDayNum(day)}`;
+}
+
+// The properties column, as data: one row per property, in order. `action`
+// names what the row's button does; a row without one is read-only.
+function taskDetailRows(item, settings, today) {
+  const caps = cardEditCaps(item, settings);
+  const source = SOURCES[item.source] || { label: item.source };
+  const rows = [];
+  rows.push({
+    key: 'planned', label: 'Planned', icon: 'calendar-check',
+    text: item.plannedDay
+      ? `${taskDayText(item.plannedDay, today)}, ${item.plannedHalf === 'pm' ? 'afternoon' : 'morning'}`
+      : 'Not planned',
+    empty: !item.plannedDay,
+    tone: item.plannedDay && item.plannedDay < today && !isDone(item) ? 'overdue' : null,
+    action: 'plan',
+  });
+  let dueText = 'No due date';
+  let dueTone = null;
+  if (item.due) {
+    dueText = taskDayText(item.due, today);
+    if (item.due < today && !isDone(item)) {
+      const days = Math.round((new Date(today) - new Date(item.due)) / 86400000);
+      dueText += ` (${days === 1 ? '1 day' : `${days} days`} ago)`;
+      dueTone = 'overdue';
+    }
+  }
+  rows.push({ key: 'due', label: 'Due', icon: 'calendar-clock', text: dueText, empty: !item.due, tone: dueTone, action: caps.due ? 'due' : null });
+  rows.push({
+    key: 'priority', label: 'Priority', icon: 'flag',
+    text: item.priority <= 4 ? `P${item.priority}` : 'No priority',
+    empty: item.priority > 4,
+    tone: item.priority <= 4 ? `prio-${item.priority}` : null,
+    action: caps.priority ? 'priority' : null,
+  });
+  rows.push({ key: 'linked', label: 'For', icon: 'link', text: item.linkedNote || 'No linked note', empty: !item.linkedNote, action: 'link' });
+  rows.push({ key: 'week', label: 'This week', icon: 'star', text: item.weeklyGoal ? 'Pinned to the week' : 'Not pinned', empty: !item.weeklyGoal, action: 'pin' });
+  if (item.recurring === true) {
+    rows.push({ key: 'repeats', label: 'Repeats', icon: 'repeat', text: item.dueString || 'Yes', empty: false, action: null });
+  }
+  if (item.tags && item.tags.length) {
+    rows.push({ key: 'labels', label: 'Labels', icon: 'tag', text: item.tags.join(', '), chips: item.tags.slice(), empty: false, action: null });
+  }
+  rows.push({
+    key: 'source', label: 'From', icon: 'inbox',
+    text: source.label,
+    empty: false,
+    action: item.url ? 'source' : null,
+  });
+  return rows;
+}
+
+// One task's page, in a host element: rendered from the note, re-rendered
+// when the note changes (not while a field is being edited), following the
+// note when it is renamed. `ctx.mode` is 'modal' or 'tab'; `ctx.close`,
+// `ctx.expand`, `ctx.onPath` and `ctx.onTitle` are the host's hooks.
+class TaskDetail {
+  constructor(plugin, host, path, ctx) {
+    this.plugin = plugin;
+    this.app = plugin.app;
+    this.host = host;
+    this.path = path;
+    this.ctx = ctx || {};
+    this.editing = false;
+    this.refs = [];
+    this.md = null;
+  }
+
+  attach() {
+    const mc = this.app.metadataCache;
+    const vault = this.app.vault;
+    this.refs.push([mc, mc.on('changed', (file) => {
+      if (file && file.path === this.path && !this.editing) this.render();
+      else if (!this.editing && this.item && file && this.plugin.paths().isInside(file.path)) this.render();
+    })]);
+    this.refs.push([vault, vault.on('rename', (file, oldPath) => {
+      if (oldPath !== this.path) return;
+      this.path = file.path;
+      if (this.ctx.onPath) this.ctx.onPath(file.path);
+      if (!this.editing) this.render();
+    })]);
+    this.refs.push([vault, vault.on('delete', (file) => {
+      if (file && file.path === this.path) this.render();
+    })]);
+    this.render();
+  }
+
+  detach() {
+    for (const [src, ref] of this.refs) src.offref(ref);
+    this.refs = [];
+    if (this.md) { this.md.unload(); this.md = null; }
+  }
+
+  // Open another task in the same place (a subtask, the parent).
+  show(path) {
+    this.path = path;
+    this.editing = false;
+    if (this.ctx.onPath) this.ctx.onPath(path);
+    this.render();
+  }
+
+  render() {
+    const host = this.host;
+    host.empty();
+    if (this.md) { this.md.unload(); this.md = null; }
+    host.addClass('iplan-task');
+    const file = this.app.vault.getAbstractFileByPath(this.path);
+    const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+    this.item = item;
+    if (!item) {
+      const gone = host.createDiv({ cls: 'iplan-task-gone' });
+      gone.createDiv({ cls: 'iplan-kicker', text: 'TASK' });
+      gone.createDiv({ text: 'This task is no longer here. It was deleted, or moved out of the planner.' });
+      if (this.ctx.close) {
+        const b = gone.createEl('button', { text: 'Close' });
+        b.addEventListener('click', () => this.ctx.close());
+      }
+      return;
+    }
+    if (this.ctx.onTitle) this.ctx.onTitle(item.title);
+    const plugin = this.plugin;
+    const today = todayStr();
+    const index = buildItemIndex(collectItems(this.app, plugin.paths().root));
+    const caps = cardEditCaps(item, plugin.settings);
+    const menuView = { index, weekStart: item.plannedDay ? mondayOf(item.plannedDay) : mondayOf(today) };
+    const posOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
+
+    /* ---- bar: where the task comes from, and the tools ---- */
+    const bar = host.createDiv({ cls: 'iplan-task-bar' });
+    const crumb = bar.createDiv({ cls: 'iplan-task-crumb' });
+    crumb.appendChild(sourceMarkEl(item.source));
+    crumb.createSpan({ text: (SOURCES[item.source] || { label: item.source }).label });
+    const parent = parentOf(item, index);
+    if (parent) {
+      crumb.createSpan({ cls: 'iplan-task-crumb-sep', text: '/' });
+      const up = crumb.createEl('button', { cls: 'iplan-task-crumb-link', text: parent.title, attr: { type: 'button' } });
+      up.addEventListener('click', () => this.show(parent.path));
+    }
+    const tools = bar.createDiv({ cls: 'iplan-task-tools' });
+    const tool = (icon, label, fn) => {
+      const b = tools.createEl('button', { cls: 'iplan-task-tool clickable-icon', attr: { type: 'button', 'aria-label': label } });
+      setIcon(b, icon);
+      b.addEventListener('click', (e) => { e.preventDefault(); fn(b); });
+      return b;
+    };
+    if (this.ctx.mode === 'modal' && this.ctx.expand) tool('maximize-2', 'Open full size in a tab', () => this.ctx.expand(this.path));
+    tool('file-text', 'Open as note', () => plugin.openTaskNote(this.path));
+    tool('more-horizontal', 'More', (b) => showCardMenu(plugin, item, menuView, posOf(b)));
+    if (this.ctx.mode === 'modal' && this.ctx.close) tool('x', 'Close', () => this.ctx.close());
+
+    /* ---- body: the task in the middle, its properties on the right ---- */
+    const body = host.createDiv({ cls: 'iplan-task-body' });
+    const main = body.createDiv({ cls: 'iplan-task-main' });
+    const head = main.createDiv({ cls: 'iplan-task-head' });
+    if (isDone(item)) head.addClass('is-done');
+    const check = head.createEl('button', {
+      cls: `iplan-check iplan-task-check iplan-task-prio-${item.priority}`,
+      attr: { type: 'button', 'aria-label': isDone(item) ? 'Reopen' : 'Mark done' },
+    });
+    check.addEventListener('click', () => plugin.toggleDoneLocal(this.path));
+    if (caps.title) {
+      const title = head.createEl('textarea', {
+        cls: 'iplan-task-title iplan-task-title-input',
+        attr: { rows: '1', 'aria-label': 'Task name', spellcheck: 'true' },
+      });
+      title.value = item.title;
+      const fit = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
+      window.requestAnimationFrame(fit);
+      title.addEventListener('input', fit);
+      title.addEventListener('focus', () => { this.editing = true; });
+      title.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.value = item.title; title.blur(); }
+      });
+      title.addEventListener('blur', async () => {
+        const next = title.value.replace(/\s+/g, ' ').trim();
+        this.editing = false;
+        if (next && next !== item.title) await plugin.renameItem(this.path, next);
+        else { title.value = item.title; fit(); }
+      });
+    } else {
+      head.createEl('h2', { cls: 'iplan-task-title', text: item.title });
+    }
+
+    const desc = main.createDiv({ cls: 'iplan-task-desc' });
+    this.renderDescription(desc, file, caps);
+
+    const kids = childrenOfItem(item, index);
+    if (kids.length) {
+      const subs = main.createDiv({ cls: 'iplan-task-subs' });
+      const c = subtaskCounter(item, index);
+      const sh = subs.createDiv({ cls: 'iplan-task-section-head' });
+      sh.createSpan({ text: 'Subtasks' });
+      sh.createSpan({ cls: 'iplan-task-section-count', text: `${c.done} of ${c.total}` });
+      for (const k of kids) {
+        const row = subs.createDiv({ cls: 'iplan-task-sub' });
+        if (isDone(k)) row.addClass('is-done');
+        const kc = row.createEl('button', { cls: 'iplan-check', attr: { type: 'button', 'aria-label': `${isDone(k) ? 'Reopen' : 'Mark done'}: ${k.title}` } });
+        kc.addEventListener('click', () => plugin.toggleDoneLocal(k.path));
+        const kt = row.createEl('button', { cls: 'iplan-task-sub-title', text: k.title, attr: { type: 'button' } });
+        kt.addEventListener('click', () => this.show(k.path));
+      }
+    }
+
+    const side = body.createDiv({ cls: 'iplan-task-side' });
+    for (const r of taskDetailRows(item, plugin.settings, today)) {
+      const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${r.key}` });
+      row.createDiv({ cls: 'iplan-task-prop-label', text: r.label });
+      const value = r.action
+        ? row.createEl('button', { cls: 'iplan-task-prop-value', attr: { type: 'button', 'aria-label': `${r.label}: ${r.text}. Change` } })
+        : row.createDiv({ cls: 'iplan-task-prop-value' });
+      if (r.empty) value.addClass('is-empty');
+      if (r.tone) value.addClass(`is-${r.tone}`);
+      const ic = value.createSpan({ cls: 'iplan-task-prop-icon' });
+      if (r.key === 'source') ic.appendChild(sourceMarkEl(item.source));
+      else setIcon(ic, r.icon);
+      if (r.chips) {
+        const chips = value.createSpan({ cls: 'iplan-task-chips' });
+        for (const t of r.chips) chips.createSpan({ cls: 'iplan-chip', text: t });
+      } else {
+        value.createSpan({ cls: 'iplan-task-prop-text', text: r.text });
+      }
+      if (!r.action) continue;
+      if (r.key === 'source') value.createSpan({ cls: 'iplan-task-prop-go', text: 'Open' });
+      value.addEventListener('click', () => this.act(r.action, item, value, menuView));
+      if (r.key === 'linked' && item.linkedNote) {
+        const open = row.createEl('button', { cls: 'iplan-task-prop-open clickable-icon', attr: { type: 'button', 'aria-label': `Open ${item.linkedNote}` } });
+        setIcon(open, 'arrow-up-right');
+        open.addEventListener('click', () => {
+          const f = linkedFileOf(this.app, item.linkedNoteTarget, item.path);
+          if (f instanceof TFile) { if (this.ctx.close) this.ctx.close(); this.app.workspace.getLeaf('tab').openFile(f); }
+          else new Notice(`No note named ${item.linkedNote} in this vault.`);
+        });
+      }
+    }
+    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {};
+    const made = fm.created_at || fm.created;
+    if (made) {
+      const d = String(made).slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) side.createDiv({ cls: 'iplan-task-made', text: `Added ${taskDayText(d, today).replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase())}` });
+    }
+  }
+
+  // What the note says about the task: rendered, and a field when clicked.
+  // The text is the note's body, which a synced task shares with its source
+  // (TWO_WAY_FIELDS), so an edit here is pushed or kept the same way an
+  // edit in the note is.
+  async renderDescription(el, file, caps) {
+    const text = stripFrontmatter(await this.app.vault.cachedRead(file)).replace(/^\s*\n/, '').replace(/\s+$/, '');
+    if (!this.host.contains(el)) return;
+    const view = el.createDiv({ cls: 'iplan-task-desc-view markdown-rendered' });
+    if (text) {
+      this.md = new Component();
+      this.md.load();
+      await MarkdownRenderer.render(this.app, text, view, file.path, this.md);
+    } else {
+      view.addClass('is-empty');
+      view.setText('Add a description');
+    }
+    view.setAttribute('role', 'button');
+    view.setAttribute('tabindex', '0');
+    view.setAttribute('aria-label', text ? 'Edit the description' : 'Add a description');
+    const edit = () => {
+      this.editing = true;
+      el.empty();
+      const area = el.createEl('textarea', { cls: 'iplan-task-desc-input', attr: { 'aria-label': 'Description', placeholder: 'What this task is about' } });
+      area.value = text;
+      const fit = () => { area.style.height = 'auto'; area.style.height = `${Math.max(120, area.scrollHeight)}px`; };
+      area.addEventListener('input', fit);
+      window.requestAnimationFrame(() => { fit(); area.focus(); });
+      let cancelled = false;
+      area.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled = true; area.blur(); }
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); area.blur(); }
+      });
+      area.addEventListener('blur', async () => {
+        const next = area.value.replace(/\s+$/, '');
+        this.editing = false;
+        if (!cancelled && next !== text) await this.plugin.setItemBody(this.path, next);
+        this.render();
+      });
+    };
+    view.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('a, input, button')) return;
+      edit();
+    });
+    view.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); edit(); } });
+    void caps;
+  }
+
+  act(action, item, el, menuView) {
+    const plugin = this.plugin;
+    const r = el.getBoundingClientRect();
+    const pos = { x: r.left, y: r.bottom + 4 };
+    if (action === 'due') return showDueMenu(plugin, item, pos);
+    if (action === 'priority') return showPriorityMenu(plugin, item, pos);
+    if (action === 'link') return new LinkNoteModal(this.app, plugin, item).open();
+    if (action === 'pin') return plugin.toggleWeeklyGoal(item.path);
+    if (action === 'source') return item.url ? window.open(item.url, '_external') : null;
+    if (action === 'plan') return showTaskPlanMenu(plugin, item, menuView, pos);
+    return null;
+  }
+}
+
+// The Planned row's menu: the quick days first, the half of the day the
+// task is on, any day of its week, and back to the tray.
+function showTaskPlanMenu(plugin, item, view, pos) {
+  const today = todayStr();
+  const menu = new Menu();
+  menu.addItem((mi) => mi.setTitle('Today').setIcon('calendar-check').onClick(() => plugin.planOn(item.path, today)));
+  menu.addItem((mi) => mi.setTitle('Tomorrow').setIcon('sunrise').onClick(() => plugin.planOn(item.path, addDays(today, 1))));
+  menu.addItem((mi) => mi.setTitle('Next week').setIcon('calendar-plus').onClick(() => plugin.planOn(item.path, addDays(mondayOf(today), 7))));
+  if (item.plannedDay) {
+    menu.addSeparator();
+    for (const half of ['am', 'pm']) {
+      menu.addItem((mi) => mi.setTitle(half === 'am' ? 'In the morning' : 'In the afternoon')
+        .setIcon(half === 'am' ? 'sunrise' : 'sunset').setChecked(item.plannedHalf === half)
+        .onClick(() => plugin.assignItem(item.path, item.plannedDay, half, Date.now())));
+    }
+  }
+  menu.addSeparator();
+  menu.addItem((mi) => mi.setTitle('Plan on...').setIcon('calendar').onClick(() => showPlanMenu(plugin, item, view, pos)));
+  if (item.plannedDay) {
+    menu.addItem((mi) => mi.setTitle('Send back to tray').setIcon('inbox').onClick(() => plugin.unassignItem(item.path)));
+  }
+  menu.showAtPosition(pos);
+}
+
+class TaskDetailModal extends Modal {
+  constructor(app, plugin, path) {
+    super(app);
+    this.plugin = plugin;
+    this.path = path;
+    this.detail = null;
+  }
+  onOpen() {
+    this.modalEl.addClass('iplan-task-modal');
+    this.contentEl.addClass('iplan-task-root');
+    markInkPlugin(this.modalEl, this.plugin.manifest.id);
+    this.detail = new TaskDetail(this.plugin, this.contentEl, this.path, {
+      mode: 'modal',
+      close: () => this.close(),
+      expand: (path) => { this.close(); this.plugin.openTaskTab(path); },
+      onPath: (path) => { this.path = path; },
+    });
+    this.detail.attach();
+  }
+  onClose() {
+    if (this.detail) this.detail.detach();
+    this.detail = null;
+    this.contentEl.empty();
+  }
+}
+
+class PlannerTaskView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.path = null;
+    this.title = 'Task';
+    this.detail = null;
+  }
+  getViewType() { return TASK_VIEW_TYPE; }
+  getDisplayText() { return this.title; }
+  getIcon() { return 'square-check'; }
+  getState() { return { path: this.path }; }
+  async setState(state, result) {
+    if (state && typeof state.path === 'string' && state.path !== this.path) {
+      this.path = state.path;
+      const file = this.app.vault.getAbstractFileByPath(this.path);
+      const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+      if (item) this.title = item.title;
+      this.mount();
+    }
+    return super.setState(state, result);
+  }
+  async onOpen() {
+    this.contentEl.addClass('iplan-task-root');
+    this.contentEl.addClass('iplan-task-page');
+    markInkPlugin(this.contentEl, this.plugin.manifest.id);
+    this.mount();
+  }
+  mount() {
+    if (!this.path) return;
+    if (this.detail) this.detail.detach();
+    this.detail = new TaskDetail(this.plugin, this.contentEl, this.path, {
+      mode: 'tab',
+      onPath: (path) => { this.path = path; this.app.workspace.requestSaveLayout(); },
+      onTitle: (title) => {
+        if (this.titleEl && this.titleEl.textContent !== title) this.titleEl.setText(title);
+        if (this.title === title) return;
+        this.title = title;
+        if (this.leaf && typeof this.leaf.updateHeader === 'function') this.leaf.updateHeader();
+      },
+    });
+    this.detail.attach();
+  }
+  async onClose() {
+    if (this.detail) this.detail.detach();
+    this.detail = null;
+    this.contentEl.empty();
+  }
 }
 
 /* ========================================================================== *
@@ -12514,6 +13054,11 @@ class IcorPlannerSettingTab extends PluginSettingTab {
       .setDesc('Tasks from a connected source are a mirror. Edit the title, the due date, the priority or the body of a note and the change flows back to Todoist and ClickUp. Only what you changed since the last sync is sent; if the same thing changed on both sides, the source wins and your note is updated to match. Your own planning is never sent anywhere: the day a card sits on, its order, the star for the week and the note you linked it to stay in your vault. Off = edits stay in the vault and the source still updates the note.')
       .addToggle((t) => t.setValue(this.plugin.settings.pushEdits)
         .onChange(async (v) => { this.plugin.settings.pushEdits = v; await this.plugin.saveSettings(); }));
+    new Setting(containerEl)
+      .setName('Open tasks as task pages')
+      .setDesc('A task note opens as its page: the check and the title, the description, and the properties beside them. Off: a task note opens as a plain note. A card always opens the page as a dialog.')
+      .addToggle((t) => t.setValue(this.plugin.settings.taskPages !== false)
+        .onChange(async (v) => { this.plugin.settings.taskPages = v; await this.plugin.saveSettings(); }));
 
     new Setting(containerEl)
       .setName('Sync now')
@@ -12528,6 +13073,7 @@ module.exports = IcorPlannerPlugin;
 // Headless test surface (harmless in Obsidian; the test harness reaches the
 // internals through it instead of duplicating them).
 module.exports.__test = {
+  taskDayText, taskDetailRows, withTaskBody, noonLine, noonLineText, TaskDetail, TASK_VIEW_TYPE,
   mondayOf, addDays, dayInWeek, dueBucketOf, weekDays, fmtWeekLabel, todayStr, localDayStr,
   // display formats (2026-09-07)
   setDisplayFormatSource, displayFormats, templatesFormats, resolveDisplayFormats, fmtWithMoment, fmtTimeHM,

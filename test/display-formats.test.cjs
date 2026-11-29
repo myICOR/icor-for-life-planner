@@ -164,5 +164,5 @@ test('SOURCE: one resolver decides; no call site hand-builds a date or time stri
   // the inputs stay HH:MM: the split, lunch and workday fields keep their 24h check
   assert.equal((settings.match(/\/\^\\d\{1,2\}:\\d\{2\}\$\/\.test\(v\.trim\(\)\)/g) || []).length, 5, 'five HH:MM fields, unchanged');
   // the module destructures moment from obsidian, next to the other exports
-  assert.ok(/Menu, Modal, Platform, moment,\n\} = require\('obsidian'\);/.test(main));
+  assert.ok(/Menu, Modal, Platform, moment,\n[^}]*\} = require\('obsidian'\);/.test(main));
 });

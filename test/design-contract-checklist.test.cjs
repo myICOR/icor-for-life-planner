@@ -68,7 +68,7 @@ test('the routine card wears one hairline edge for all three types', () => {
   }
   assert.match(block, /\.iplan-checklist-row\[aria-checked="true"\] \.iplan-check \{[^}]*var\(--iplan-success\)/, 'the checked mark is the success ink');
   // the check control is the task card's rule, not a second drawing
-  assert.match(css, /\.iplan-root button\.iplan-check, \.iplan-tray-root button\.iplan-check,\s*\n\.iplan-root \.iplan-checklist-row \.iplan-check/);
+  assert.match(css, /\.iplan-root button\.iplan-check, \.iplan-tray-root button\.iplan-check,(?: \.iplan-task-root button\.iplan-check,)?\s*\n\.iplan-root \.iplan-checklist-row \.iplan-check/);
   // quiet is a token step, never an opacity dial, on the disabled row
   const disabled = /\.iplan-checklist-row\[aria-disabled="true"\] \{([^}]*)\}/.exec(block);
   assert.ok(disabled, 'the disabled row is stated');

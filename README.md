@@ -77,7 +77,17 @@ only in your vault, and no sync touches them.
 ## The board and the tray
 
 The **board** is your week in morning and afternoon lanes. Drag a card onto
-one and it is scheduled.
+one and it is scheduled. One line runs across the whole week where the
+morning ends: the split time, or your lunch break when it is on.
+
+**Every task has a page.** Click a card and it opens as a dialog: the check
+and the title on top, what the task is about under it (the note's text, which
+you edit right there), its subtasks, and its properties on the right
+(planned, due, priority, the note it is for, pinned to the week, where it
+comes from). Each property is the button that changes it. The dialog opens
+full size in a tab with the same layout, and a task note opened anywhere else
+opens as its page too. **Open as note** shows the plain note; the setting
+*Open tasks as task pages* turns the pages off.
 
 The **tray** sits in the right sidebar with four tabs: unscheduled tasks,
 your calendar, your routines and your habits.
