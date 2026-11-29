@@ -71,7 +71,10 @@ const CONNECTORS = {
   // that would reach outward is gated on SYNCED_SOURCES, never on a negation
   // of 'manual', so a future local source inherits the same protection.
   manual: {
-    id: 'manual', label: 'Manual', folder: 'Manual', kind: 'local',
+    // Shown as "My tasks" since 0.20.0: the planner works on its own, and
+    // the tasks you add here are simply your tasks. The id, the folder and
+    // `source: manual` in the notes stay, so nothing migrates.
+    id: 'manual', label: 'My tasks', folder: 'Manual', kind: 'local',
     // A pencil, not a brand mark: the meta row's job is to say where this came
     // from, and "you wrote it" is the answer.
     svg: 'M2 22l1.5-5.5L14.9 5.1l4 4L7.5 20.5 2 22zM16.3 3.7l1.4-1.4a1.9 1.9 0 0 1 2.7 0l1.3 1.3a1.9 1.9 0 0 1 0 2.7l-1.4 1.4-4-4z',
@@ -4810,6 +4813,231 @@ function manualItemFrontmatter(title, id, nowIso) {
   };
 }
 
+/* ========================================================================== *
+ * Quick add (0.20.0): one line in, one task out
+ *
+ * The Planner on its own, with nothing connected, has to be as quick as a
+ * task app: "Call the plumber tomorrow afternoon p2" is a task planned on
+ * tomorrow's afternoon with priority 2, and the title is "Call the plumber".
+ * One parser for every place a task is typed: the tray's field, the add row
+ * on each lane and the Add a task command.
+ *
+ * What it reads, in English and German, as whole words only:
+ *   - the day it is planned on: today, tomorrow, heute, morgen, übermorgen,
+ *     tonight, a weekday (full name, or the three letters for Monday to
+ *     Friday), "next <weekday>", "next week", "this weekend", "in 3 days",
+ *     30.11., 30.11.2026, 2026-11-30. "on" and "am" in front of a day are
+ *     part of it ("on friday", "am freitag").
+ *   - the half: morning, afternoon, evening, vormittag(s), nachmittag(s),
+ *     abends, or a time (15:00, 3pm) placed by the split time.
+ *   - priority: p1 to p4, or !1 to !4.
+ *   - a due date: "due", "bis" or "fällig" followed by any day form above.
+ * What is read comes out of the title; anything else stays in it. Two-letter
+ * German weekdays (do, so, mi) and bare am/pm are left alone on purpose: they
+ * are everyday words ("do the dishes", "am Freitag").
+ * ========================================================================== */
+
+const QA_WEEKDAYS = {
+  monday: 0, mon: 0, montag: 0,
+  tuesday: 1, tue: 1, tues: 1, dienstag: 1,
+  wednesday: 2, wed: 2, mittwoch: 2,
+  thursday: 3, thu: 3, thur: 3, thurs: 3, donnerstag: 3,
+  friday: 4, fri: 4, freitag: 4,
+  saturday: 5, samstag: 5, sonnabend: 5,
+  sunday: 6, sonntag: 6,
+};
+const QA_HALVES = {
+  morning: 'am', vormittag: 'am', vormittags: 'am', morgens: 'am',
+  afternoon: 'pm', evening: 'pm', nachmittag: 'pm', nachmittags: 'pm', abends: 'pm', abend: 'pm',
+};
+const QA_DUE_WORDS = new Set(['due', 'bis', 'fällig', 'faellig']);
+const QA_ON_WORDS = new Set(['on', 'am']);
+const QA_NEXT_WORDS = new Set(['next', 'nächsten', 'nächster', 'nächste', 'naechsten', 'naechster', 'naechste']);
+
+// The weekday `idx` (Mon=0) on or after `today`: "friday" on a Friday is
+// today, the way a person means it when planning the day they are in.
+function qaWeekdayOnOrAfter(today, idx) {
+  const todayIdx = (new Date(today + 'T12:00:00').getDay() + 6) % 7;
+  return addDays(today, (idx - todayIdx + 7) % 7);
+}
+
+function qaValidDay(y, m, d) {
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return localDayStr(dt);
+}
+
+// A day expression starting at tokens[i]. Returns { day, half, used } or null.
+function qaDayAt(tokens, i, today) {
+  const t = tokens[i];
+  const n1 = tokens[i + 1];
+  const n2 = tokens[i + 2];
+  if (t === undefined) return null;
+  if (t === 'today' || t === 'heute') return { day: today, half: null, used: 1 };
+  if (t === 'tonight') return { day: today, half: 'pm', used: 1 };
+  if (t === 'tomorrow' || t === 'tmrw' || t === 'morgen') return { day: addDays(today, 1), half: null, used: 1 };
+  if (t === 'übermorgen' || t === 'uebermorgen') return { day: addDays(today, 2), half: null, used: 1 };
+  if (t in QA_WEEKDAYS) return { day: qaWeekdayOnOrAfter(today, QA_WEEKDAYS[t]), half: null, used: 1 };
+  if (QA_NEXT_WORDS.has(t)) {
+    if (n1 === 'week' || n1 === 'woche') return { day: addDays(mondayOf(today), 7), half: null, used: 2 };
+    if (n1 in QA_WEEKDAYS) return { day: addDays(addDays(mondayOf(today), 7), QA_WEEKDAYS[n1]), half: null, used: 2 };
+    return null;
+  }
+  if ((t === 'this' && n1 === 'weekend') || (t === 'dieses' && n1 === 'wochenende')) {
+    const sat = qaWeekdayOnOrAfter(today, 5);
+    const todayIdx = (new Date(today + 'T12:00:00').getDay() + 6) % 7;
+    return { day: todayIdx === 6 ? today : sat, half: null, used: 2 };
+  }
+  if (t === 'in' && /^\d{1,3}$/.test(n1 || '') && (n2 === 'days' || n2 === 'day' || n2 === 'tagen' || n2 === 'tag')) {
+    return { day: addDays(today, Number(n1)), half: null, used: 3 };
+  }
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (m) { const day = qaValidDay(Number(m[1]), Number(m[2]), Number(m[3])); return day ? { day, half: null, used: 1 } : null; }
+  // 30.11. or 30.11.2026 (never 30.11 alone: "2.5" is a number, not a day)
+  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?$/.exec(t);
+  if (m) {
+    const [ty] = today.split('-').map(Number);
+    let y = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : ty;
+    let day = qaValidDay(y, Number(m[2]), Number(m[1]));
+    // Without a year, a day already past this year is next year's.
+    if (day && !m[3] && day < today) day = qaValidDay(y + 1, Number(m[2]), Number(m[1]));
+    return day ? { day, half: null, used: 1 } : null;
+  }
+  return null;
+}
+
+// A time token placed in a half by the split hour: 15:00, 9:30, 3pm, 11am.
+function qaHalfOfTime(t, splitHour) {
+  let m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  let h = null;
+  if (m && Number(m[1]) <= 23 && Number(m[2]) <= 59) h = Number(m[1]);
+  m = /^(\d{1,2})(?::(\d{2}))?(am|pm)$/.exec(t);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) h = (Number(m[1]) % 12) + (m[3] === 'pm' ? 12 : 0);
+  if (h == null) return null;
+  return h < splitHour ? 'am' : 'pm';
+}
+
+// The half a task goes in when the line names a day but no half: the half we
+// are in when that day is today, the morning on any other day.
+function qaDefaultHalf(day, today, nowHour, splitHour) {
+  return day === today && nowHour >= splitHour ? 'pm' : 'am';
+}
+
+function parseQuickAdd(text, opts) {
+  const o = opts || {};
+  const today = o.today || todayStr();
+  const splitHour = Number.isFinite(o.splitHour) ? o.splitHour : 13;
+  const nowHour = Number.isFinite(o.nowHour) ? o.nowHour : new Date().getHours();
+  const raw = String(text == null ? '' : text).trim().split(/\s+/).filter(Boolean);
+  // Compare lower case, trailing commas and full stops off ("Friday," "morgen.");
+  // a date's own trailing dot ("30.11.") is kept.
+  const norm = raw.map((w) => {
+    const l = w.toLowerCase();
+    return /^\d{1,2}\.\d{1,2}\.(\d{2,4})?$/.test(l) ? l : l.replace(/[,;.!?]+$/, '');
+  });
+  // `!1` keeps its mark: it is the priority, not punctuation.
+  const prioTok = raw.map((w) => w.toLowerCase().replace(/[,;.]+$/, ''));
+  const used = new Array(raw.length).fill(false);
+  const out = { title: '', day: null, half: null, priority: null, due: null };
+  const take = (from, count) => { for (let k = from; k < from + count; k++) used[k] = true; };
+
+  for (let i = 0; i < raw.length; i++) {
+    if (used[i]) continue;
+    const t = norm[i];
+    // priority
+    const pm = /^[p!]([1-4])$/.exec(prioTok[i]);
+    if (pm && out.priority == null) { out.priority = Number(pm[1]); take(i, 1); continue; }
+    // due <day>
+    if (QA_DUE_WORDS.has(t) && out.due == null) {
+      const d = qaDayAt(norm, i + 1, today);
+      if (d) { out.due = d.day; take(i, 1 + d.used); i += d.used; continue; }
+    }
+    // on/am <day>
+    if (QA_ON_WORDS.has(t) && out.day == null) {
+      const d = qaDayAt(norm, i + 1, today);
+      if (d) { out.day = d.day; if (d.half && !out.half) out.half = d.half; take(i, 1 + d.used); i += d.used; continue; }
+    }
+    // <day>
+    if (out.day == null) {
+      const d = qaDayAt(norm, i, today);
+      if (d) { out.day = d.day; if (d.half && !out.half) out.half = d.half; take(i, d.used); i += d.used - 1; continue; }
+    }
+    // half word or time
+    if (out.half == null) {
+      if (t in QA_HALVES) { out.half = QA_HALVES[t]; take(i, 1); continue; }
+      const th = qaHalfOfTime(t, splitHour);
+      if (th) { out.half = th; take(i, 1); continue; }
+    }
+  }
+  out.title = raw.filter((_, k) => !used[k]).join(' ').trim();
+  // A line that is nothing but a date is a task called that, not an empty task.
+  if (!out.title) return { title: raw.join(' '), day: null, half: null, priority: null, due: null };
+  // A half without a day means today's half.
+  if (out.half && !out.day) out.day = today;
+  if (out.day && !out.half) out.half = qaDefaultHalf(out.day, today, nowHour, splitHour);
+  return out;
+}
+
+// What the parser understood, as one line under the field: "Planned
+// tomorrow · afternoon · P2 · Due Fri 4.12." Empty when it read nothing.
+function quickAddSummary(parsed, today) {
+  if (!parsed) return '';
+  const parts = [];
+  const dayWord = (d) => {
+    if (d === today) return 'today';
+    if (d === addDays(today, 1)) return 'tomorrow';
+    const idx = (new Date(d + 'T12:00:00').getDay() + 6) % 7;
+    return `${capitalize(DAY_NAMES[idx].toLowerCase())} ${fmtDayNum(d)}`;
+  };
+  if (parsed.day) parts.push(`Planned ${dayWord(parsed.day)}`);
+  if (parsed.half) parts.push(parsed.half === 'am' ? 'morning' : 'afternoon');
+  if (parsed.priority) parts.push(`P${parsed.priority}`);
+  if (parsed.due) parts.push(`Due ${dayWord(parsed.due)}`);
+  return parts.join(' · ');
+}
+
+// The half we are in now, for "plan it today" from a menu or Left over.
+function currentHalf(splitHour, nowHour) {
+  const h = Number.isFinite(nowHour) ? nowHour : new Date().getHours();
+  return h >= (Number.isFinite(splitHour) ? splitHour : 13) ? 'pm' : 'am';
+}
+
+// Open tasks planned on a day before today: what Todoist calls overdue. The
+// planner keeps them on their old day; the tray lists them under LEFT OVER
+// with one action to bring them all to today. Ghosts are history, not work.
+function leftOverItems(items, today) {
+  return items
+    .filter((i) => i.plannedDay && i.plannedDay < today && !isDone(i) && i.ghost !== true)
+    .sort((a, b) => (a.plannedDay === b.plannedDay
+      ? (a.plannedHalf === b.plannedHalf ? a.plannedOrder - b.plannedOrder : (a.plannedHalf === 'am' ? -1 : 1))
+      : a.plannedDay.localeCompare(b.plannedDay)));
+}
+
+// The days of a week the board shows: Monday to Friday, the weekend when the
+// setting says so, and today always. On a Saturday with weekends hidden the
+// board used to show a week that had no today in it.
+function visibleWeekDays(weekStart, showWeekend, today) {
+  return weekDays(weekStart).filter((d, i) => showWeekend || i < 5 || d === today);
+}
+
+// What the card menu may change on this task. A hand-made task: everything.
+// A synced one: only what goes back to its source (Push edits to source on,
+// a source that takes edits), because the next sync would undo anything
+// else; the due date only when the task is known not to repeat, since moving
+// one occurrence of a series is the source's business. Delete is for a
+// hand-made task only: a synced one is deleted where it lives.
+function cardEditCaps(item, settings) {
+  const manual = item && item.source === MANUAL_SOURCE;
+  const pushes = !!(item && settings && settings.pushEdits && isSyncedSource(item.source) && canPushToSource(item.source));
+  return {
+    title: manual || pushes,
+    priority: manual || pushes,
+    due: manual || (pushes && item.recurring === false),
+    delete: manual,
+  };
+}
+
 // Which of `allItems` a HEALTHY fetch of `source` proves are finished.
 //
 // The guard that matters is the first one: a source only ever reconciles its
@@ -6952,7 +7180,7 @@ class IcorPlannerPlugin extends Plugin {
     this.addCommand({ id: 'open-tray', name: 'Open planner tray', callback: () => this.openTray(true) });
     this.addCommand({ id: 'open-week', name: 'Open this week', callback: () => this.openWeek(isoWeekOf(todayStr())) });
     this.addCommand({ id: 'sync-now', name: 'Sync planner sources now', callback: () => this.syncNow(true) });
-    this.addCommand({ id: 'add-manual-task', name: 'Add a task', callback: () => this.focusAddTask() });
+    this.addCommand({ id: 'add-manual-task', name: 'Add a task', callback: () => new QuickAddModal(this.app, this).open() });
     this.addCommand({ id: 'new-routine', name: 'New routine', callback: () => this.openNewRoutine() });
     this.addCommand({ id: 'new-habit', name: 'New habit', callback: () => this.openNewHabit() });
 
@@ -7515,12 +7743,6 @@ class IcorPlannerPlugin extends Plugin {
   // Reveal the tray on its TASKS tab with the add-a-task field open and
   // focused. One capture surface, reachable from the command palette on
   // desktop and mobile alike, rather than a second modal to design and keep.
-  async focusAddTask() {
-    const leaf = await this.openTray(true);
-    const view = leaf && leaf.view;
-    if (view instanceof PlannerTrayView) view.openComposer();
-  }
-
   /* ---- sync engine -------------------------------------------------------- */
   async ensureFolders() {
     const mk = async (path) => {
@@ -8931,8 +9153,11 @@ class IcorPlannerPlugin extends Plugin {
     if (opts && opts.day) {
       fm.planned_day = opts.day;
       fm.planned_half = opts.half === 'pm' ? 'pm' : 'am';
-      fm.planned_order = Date.now();
+      fm.planned_order = Number.isFinite(opts.order) ? opts.order : Date.now();
     }
+    // Quick add (0.20.0): the priority and the due date the line named.
+    if (opts && Number.isFinite(opts.priority)) fm.priority = clampPriorityRank(opts.priority);
+    if (opts && typeof opts.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.due)) fm.due = opts.due;
     // The id is collision-proof by construction; this loop only guards against
     // a file that already sits at the path for an unrelated reason.
     let path = normalizePath(`${folder}/${safeBasename(clean)} (${fm.external_id}).md`);
@@ -8970,6 +9195,77 @@ class IcorPlannerPlugin extends Plugin {
     // must never find one for it.
     this.emitModelChanged();
     return path;
+  }
+
+  // One typed line to one task (0.20.0): the tray's field, a lane's add row
+  // and the Add a task command all come here. `defaults` is where the line
+  // was typed (a lane's day and half); what the line itself says wins.
+  async addQuickTask(text, defaults) {
+    const parsed = parseQuickAdd(text, { today: todayStr(), splitHour: this.splitHour() });
+    if (!parsed.title) return null;
+    const d = defaults || {};
+    const day = parsed.day || d.day || null;
+    const half = parsed.day ? parsed.half : (d.half || parsed.half);
+    return this.addManualItem(parsed.title, {
+      day, half, priority: parsed.priority == null ? undefined : parsed.priority,
+      due: parsed.due || undefined,
+    });
+  }
+
+  // Bring every left-over task to today, in the half we are in, keeping
+  // their order among themselves.
+  async planAllToday(items) {
+    const today = todayStr();
+    const half = currentHalf(this.splitHour());
+    let order = Date.now();
+    for (const it of items) await this.assignItem(it.path, today, half, order++);
+  }
+
+  // Plan one task on a day from a menu: today in the half we are in,
+  // any other day in the morning, at the end of the lane.
+  async planOn(path, day) {
+    const today = todayStr();
+    await this.assignItem(path, day, day === today ? currentHalf(this.splitHour()) : 'am', Date.now());
+  }
+
+  // The card menu's edits (0.20.0). Each touches one field. A synced task's
+  // edit goes back to its source through the push check, which a fresh
+  // person-made write must reach at once, so the sync stamp goes first.
+  async setItemField(path, field, value) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    if (!['priority', 'due', 'title'].includes(field)) return;
+    this.clearSyncWrite(path);
+    await this.app.fileManager.processFrontMatter(file, (fm) => { fm[field] = value; });
+  }
+
+  // Rename a task. A hand-made task's file follows its title (the id stays
+  // in the name, so two tasks with one title never collide); a synced task
+  // keeps its file name, which the sync owns.
+  async renameItem(path, title) {
+    const clean = String(title == null ? '' : title).trim();
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!clean || !(file instanceof TFile)) return;
+    const item = itemFromFile(this.app, file);
+    if (!item) return;
+    await this.setItemField(path, 'title', clean);
+    if (item.source !== MANUAL_SOURCE) return;
+    const next = normalizePath(`${file.parent ? file.parent.path : ''}/${safeBasename(clean)} (${item.id}).md`);
+    if (next !== file.path && !this.app.vault.getAbstractFileByPath(next)) {
+      try { await this.app.fileManager.renameFile(file, next); } catch { /* the title changed; the name can wait */ }
+    }
+  }
+
+  // Delete a hand-made task: to the trash the vault is set to use, so it can
+  // come back. A synced task is never deleted here (cardEditCaps).
+  async deleteManualItem(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const item = itemFromFile(this.app, file);
+    if (!item || item.source !== MANUAL_SOURCE) return;
+    if (typeof this.app.fileManager.trashFile === 'function') await this.app.fileManager.trashFile(file);
+    else await this.app.vault.trash(file, true);
+    new Notice(`Moved "${item.title}" to the trash.`);
   }
 
   // Open the plugin's own settings tab. Obsidian exposes this on app.setting;
@@ -9447,12 +9743,39 @@ function showCardMenu(plugin, item, view, pos) {
         else new Notice(`No note named ${item.linkedNote} in this vault.`);
       }));
   }
+  // Planning, the way a task app's menu leads with it (0.20.0): today,
+  // tomorrow, next week, then any day of the week on screen, then back.
+  menu.addSeparator();
+  const today = todayStr();
+  menu.addItem((mi) => mi.setTitle('Today').setIcon('calendar-check')
+    .onClick(() => plugin.planOn(item.path, today)));
+  menu.addItem((mi) => mi.setTitle('Tomorrow').setIcon('sunrise')
+    .onClick(() => plugin.planOn(item.path, addDays(today, 1))));
+  menu.addItem((mi) => mi.setTitle('Next week').setIcon('calendar-plus')
+    .onClick(() => plugin.planOn(item.path, addDays(mondayOf(today), 7))));
   menu.addItem((mi) => mi.setTitle('Plan on...')
     .setIcon('calendar').onClick(() => showPlanMenu(plugin, item, view, pos)));
   if (item.plannedDay) {
     menu.addItem((mi) => mi.setTitle('Send back to tray')
       .setIcon('inbox').onClick(() => plugin.unassignItem(item.path)));
   }
+  // What the menu may change on this task: everything on your own, only
+  // what goes back to the source on a synced one (cardEditCaps).
+  const caps = cardEditCaps(item, plugin.settings);
+  if (caps.priority || caps.due || caps.title) menu.addSeparator();
+  if (caps.priority) {
+    menu.addItem((mi) => mi.setTitle(item.priority <= 4 ? `Priority (P${item.priority})...` : 'Priority...')
+      .setIcon('flag').onClick(() => showPriorityMenu(plugin, item, pos)));
+  }
+  if (caps.due) {
+    menu.addItem((mi) => mi.setTitle(item.due ? `Due date (${fmtDayNum(item.due)})...` : 'Due date...')
+      .setIcon('calendar-clock').onClick(() => showDueMenu(plugin, item, pos)));
+  }
+  if (caps.title) {
+    menu.addItem((mi) => mi.setTitle('Rename...')
+      .setIcon('pencil').onClick(() => new RenameTaskModal(plugin.app, plugin, item).open()));
+  }
+  menu.addSeparator();
   if (item.url) {
     menu.addItem((mi) => mi.setTitle(`Open in ${(SOURCES[item.source] || {}).label || item.source}`)
       .setIcon('external-link').onClick(() => window.open(item.url, '_external')));
@@ -9470,6 +9793,45 @@ function showCardMenu(plugin, item, view, pos) {
         if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
       }));
   }
+  if (caps.delete) {
+    menu.addSeparator();
+    menu.addItem((mi) => {
+      mi.setTitle('Delete').setIcon('trash-2').onClick(() => plugin.deleteManualItem(item.path));
+      if (typeof mi.setWarning === 'function') mi.setWarning(true);
+    });
+  }
+  menu.showAtPosition(pos);
+}
+
+// Priority, P1 (top) to P4, or none: the planner's rank 1 to 4 and 5.
+function showPriorityMenu(plugin, item, pos) {
+  const menu = new Menu();
+  for (const p of [1, 2, 3, 4]) {
+    menu.addItem((mi) => mi.setTitle(`P${p}`).setIcon('flag').setChecked(item.priority === p)
+      .onClick(() => plugin.setItemField(item.path, 'priority', p)));
+  }
+  menu.addItem((mi) => mi.setTitle('No priority').setIcon('flag-off').setChecked(item.priority >= 5)
+    .onClick(() => plugin.setItemField(item.path, 'priority', 5)));
+  menu.showAtPosition(pos);
+}
+
+// A due date: a deadline, apart from the day the task is planned on.
+function showDueMenu(plugin, item, pos) {
+  const today = todayStr();
+  const menu = new Menu();
+  const pick = (title, icon, day) => menu.addItem((mi) => mi.setTitle(title).setIcon(icon)
+    .setChecked(item.due === day).onClick(() => plugin.setItemField(item.path, 'due', day)));
+  pick(`Today (${fmtDayNum(today)})`, 'calendar-check', today);
+  pick(`Tomorrow (${fmtDayNum(addDays(today, 1))})`, 'sunrise', addDays(today, 1));
+  const fri = qaWeekdayOnOrAfter(today, 4);
+  pick(`Friday (${fmtDayNum(fri)})`, 'calendar-range', fri);
+  pick(`Next week (${fmtDayNum(addDays(mondayOf(today), 7))})`, 'calendar-plus', addDays(mondayOf(today), 7));
+  menu.addItem((mi) => mi.setTitle('Another day...').setIcon('calendar')
+    .onClick(() => new DueDateModal(plugin.app, plugin, item).open()));
+  if (item.due) {
+    menu.addItem((mi) => mi.setTitle('No due date').setIcon('x')
+      .onClick(() => plugin.setItemField(item.path, 'due', null)));
+  }
   menu.showAtPosition(pos);
 }
 
@@ -9479,10 +9841,10 @@ function showCardMenu(plugin, item, view, pos) {
 function showPlanMenu(plugin, item, view, pos) {
   const weekStart = (view && view.weekStart) || mondayOf(todayStr());
   const today = todayStr();
-  const days = weekDays(weekStart)
-    .filter((d, i) => plugin.settings.showWeekend || i < 5);
+  const days = visibleWeekDays(weekStart, plugin.settings.showWeekend, today);
   const menu = new Menu();
-  days.forEach((day, i) => {
+  days.forEach((day) => {
+    const i = (new Date(day + 'T12:00:00').getDay() + 6) % 7;
     const label = `${DAY_NAMES[i]} ${fmtDayNum(day)}${day === today ? ' (today)' : ''}`;
     for (const half of ['am', 'pm']) {
       menu.addItem((mi) => mi
@@ -10213,15 +10575,9 @@ class PlannerBoardView extends ItemView {
       // A healthy fetch with unresolved zones: one line, not one per event.
       notices.push(`Calendar: ${this.plugin.calendarStatus.warning}`);
     }
-    if (!this.plugin.anySourceConfigured()) {
-      // The SAME sentence the tray leads with, from the same constant. Two
-      // surfaces describing one state in two different sentences is how a
-      // first run starts feeling unfinished, and the old wording said "API
-      // keys" when the calendar takes a URL and the mailbox takes three
-      // fields. The tray beside this carries the two controls; the board
-      // states the fact.
-      notices.push(TRAY_COPY.lead);
-    }
+    // Nothing connected is not a problem to report (0.20.0): the planner
+    // works on its own, and other apps are optional context. The tray's
+    // foot offers them; the board says nothing about it.
     if (notices.length) {
       const bar = el.createDiv({ cls: 'iplan-notices' });
       for (const n of notices) bar.createDiv({ cls: 'iplan-notice', text: n });
@@ -10230,7 +10586,7 @@ class PlannerBoardView extends ItemView {
     /* ---- board ---- */
     const visibleDays = isDay
       ? [this.day]
-      : weekDays(this.weekStart).filter((d, i) => this.plugin.settings.showWeekend || i < 5);
+      : visibleWeekDays(this.weekStart, this.plugin.settings.showWeekend, today);
     const board = el.createDiv({ cls: 'iplan-board' });
     if (isDay) board.addClass('is-day');
     board.style.setProperty('--iplan-day-count', String(visibleDays.length));
@@ -10333,7 +10689,11 @@ class PlannerBoardView extends ItemView {
         }
         const ghosts = ghostsByCell.get(`${day}|${half}`) || [];
         for (const g of ghosts) lane.appendChild(renderCard(this.plugin, g, 'board', this));
-        if (!laneEvents.length && !cell.length && !ghosts.length && !laneRoutines.length) lane.createDiv({ cls: 'iplan-lane-empty', text: half === 'am' ? 'morning' : 'afternoon' });
+        const laneEmpty = !laneEvents.length && !cell.length && !ghosts.length && !laneRoutines.length;
+        if (laneEmpty) lane.createDiv({ cls: 'iplan-lane-empty', text: half === 'am' ? 'morning' : 'afternoon' });
+        // Every lane takes a new task where it is (0.20.0), the way a task
+        // app's day has its own add row.
+        this.renderLaneAdd(lane, day, half, laneEmpty);
 
         wireDropLane(lane, (path, index) => {
           // Same mixed sequence the lane was rendered from, minus the dragged
@@ -10379,6 +10739,62 @@ class PlannerBoardView extends ItemView {
     foot.createSpan({ text: stamp });
     foot.createSpan({ cls: 'iplan-foot-dot', text: ' · ' });
     foot.createSpan({ text: fmtOpenItems(items.filter((i) => !isDone(i)).length) });
+  }
+
+  // The add row at the end of a lane: quiet until the column is hovered (on
+  // an empty lane and on mobile it shows), a field in place when pressed.
+  // Enter creates the task in this lane and keeps the field open for the
+  // next; Escape, or leaving it empty, closes it. The line is read by
+  // parseQuickAdd, so "p1" or "afternoon" still work; a day it names wins
+  // over the lane it was typed in.
+  renderLaneAdd(lane, day, half, laneEmpty) {
+    const key = `${day}|${half}`;
+    const wrap = lane.createDiv({ cls: 'iplan-lane-add' });
+    if (laneEmpty) wrap.addClass('is-empty-lane');
+    const label = `Add a task to ${fmtDayLabel(day)}, ${half === 'am' ? 'morning' : 'afternoon'}`;
+    if (this.laneAddOpen !== key) {
+      const btn = wrap.createEl('button', { cls: 'iplan-lane-add-btn', attr: { type: 'button', 'aria-label': label } });
+      btn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
+      btn.createSpan({ text: 'ADD' });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.laneAddOpen = key;
+        this.laneAddFocus = true;
+        this.render();
+      });
+      return;
+    }
+    const input = wrap.createEl('input', {
+      cls: 'iplan-add-input iplan-lane-add-input',
+      attr: { type: 'text', placeholder: 'Task, then Enter', 'aria-label': label, enterkeyhint: 'done', autocomplete: 'off', spellcheck: 'false' },
+    });
+    input.value = this.laneAddDraft || '';
+    input.addEventListener('input', () => { this.laneAddDraft = input.value; });
+    const close = () => { this.laneAddOpen = null; this.laneAddDraft = ''; this.render(); };
+    input.addEventListener('keydown', async (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      const value = input.value.trim();
+      if (!value) return;
+      input.value = '';
+      this.laneAddDraft = '';
+      this.laneAddFocus = true;
+      await this.plugin.addQuickTask(value, { day, half });
+    });
+    // Deferred for the same reason as the tray's field: blur fires before a
+    // click, and closing at once would eat the click that caused it.
+    input.addEventListener('blur', () => {
+      window.setTimeout(() => {
+        // A field the last render replaced is not a field the person left.
+        if (!input.isConnected) return;
+        if (this.laneAddOpen === key && !(this.laneAddDraft || '').trim() && document.activeElement !== input) close();
+      }, 120);
+    });
+    if (this.laneAddFocus) {
+      this.laneAddFocus = false;
+      window.setTimeout(() => input.focus(), 0);
+    }
   }
 
   wireEvent(chip, ev) {
@@ -10512,8 +10928,10 @@ function trayEffectiveTab(contextIsBoard, activeTab) {
 // the calendar takes a URL and the mailbox takes a host, an address and an app
 // password; "key" was already wrong for two of the four.
 const TRAY_COPY = {
-  lead: 'Nothing is connected yet. Set up your task sources in settings, or add your own tasks by hand.',
-  leadAction: 'Open settings',
+  // 0.20.0: the planner works on its own; other apps are extra context. The
+  // line sits at the foot of the TASKS tab, quiet, never a warning.
+  lead: 'Bring in what you keep in other apps, if you want it here too.',
+  leadAction: 'Connect apps',
   unconfigured: () => 'Not connected.',
   connectAction: 'Connect',
   // secretsInStore (0.9.0) is a whole-vault flag, set the first time ANY
@@ -10528,7 +10946,7 @@ const TRAY_COPY = {
   connectDeviceAction: 'Connect this device',
   unsynced: 'Waiting for the first sync.',
   empty: 'Nothing unscheduled.',
-  manualEmpty: 'Nothing added yet.',
+  manualEmpty: 'Nothing added yet. Type a task above, or use + on a day.',
   errorFallback: 'Unavailable.',
 };
 
@@ -11072,7 +11490,7 @@ class PlannerTrayView extends ItemView {
   }
 
   async commitComposer(value) {
-    const path = await this.plugin.addManualItem(value);
+    const path = await this.plugin.addQuickTask(value);
     if (!path) return false;
     this.composerDraft = '';
     // Keep the field open and focused for a second entry: capture is a burst
@@ -11097,7 +11515,7 @@ class PlannerTrayView extends ItemView {
     const input = wrap.createEl('input', {
       cls: 'iplan-add-input',
       attr: {
-        type: 'text', placeholder: 'What needs doing?',
+        type: 'text', placeholder: 'Call the plumber tomorrow p2',
         'aria-label': 'New task title', enterkeyhint: 'done',
         autocomplete: 'off', spellcheck: 'false',
       },
@@ -11146,22 +11564,27 @@ class PlannerTrayView extends ItemView {
     // 1. The composer. Chrome, first, always, in every connection state.
     this.renderComposer(el);
 
-    // 2. Nothing connected: ONE call to action, in place of the same sentence
-    //    repeated under three section heads. The three heads do not render at
-    //    all here: a head carrying a count of nothing, in a state where nothing
-    //    can arrive, is three zero-count facts. It sits directly under the
-    //    composer because the sentence points at it.
-    if (conn.allCold) {
-      const lead = el.createDiv({ cls: 'iplan-tray-lead' });
-      lead.createDiv({ cls: 'iplan-tray-lead-text', text: TRAY_COPY.lead });
-      const cta = lead.createEl('button', {
-        cls: 'iplan-action', attr: { type: 'button' }, text: TRAY_COPY.leadAction,
+    // 2. Left over (0.20.0): open tasks planned on a day before today, with
+    //    one action that brings them all to today. Todoist's Overdue group,
+    //    in the planner's words: a planned day passing is not a due date.
+    const leftOver = leftOverItems(items, today);
+    if (leftOver.length) {
+      const sec = el.createDiv({ cls: 'iplan-tray-section iplan-leftover' });
+      const head = sec.createDiv({ cls: 'iplan-tray-section-head' });
+      head.createSpan({ text: 'LEFT OVER' });
+      head.createSpan({ cls: 'iplan-tray-count', text: String(leftOver.length) });
+      const all = head.createEl('button', {
+        cls: 'iplan-action iplan-leftover-action', attr: { type: 'button' }, text: 'Plan all today',
       });
-      cta.addEventListener('click', () => this.plugin.openPluginSettings());
+      all.addEventListener('click', (e) => { e.stopPropagation(); this.plugin.planAllToday(leftOver); });
+      for (const it of leftOver) sec.appendChild(renderCard(this.plugin, it, 'tray', this));
     }
 
     /* ---- the week's pinned tasks, on top of the lists ---- */
-    const goals = items.filter((i) => i.weeklyGoal && !isDone(i));
+    // A pinned task left over from an earlier day shows once, under LEFT
+    // OVER, where its action is.
+    const leftOverPaths = new Set(leftOver.map((i) => i.path));
+    const goals = items.filter((i) => i.weeklyGoal && !isDone(i) && !leftOverPaths.has(i.path));
     if (goals.length) {
       const sec = el.createDiv({ cls: 'iplan-tray-section' });
       sec.createDiv({ cls: 'iplan-tray-section-head', text: PINNED_SECTION_HEAD });
@@ -11170,12 +11593,11 @@ class PlannerTrayView extends ItemView {
 
     /* ---- unscheduled, by source ---- */
     const bucketRank = { overdue: 0, today: 1, upcoming: 2, none: 3 };
-    const anyManualEver = items.some((i) => i.source === MANUAL_SOURCE);
     for (const key of TASK_SOURCES) {
-      // MANUAL is dropped until a manual task has existed: an empty section
-      // under a labelled ADD TASK row says nothing the user cannot already see.
-      if (key === MANUAL_SOURCE && !anyManualEver) continue;
-      // In the all-cold state the synced heads are replaced by the lead block.
+      // MY TASKS always shows (0.20.0): with nothing connected it is the
+      // planner's own list, and its empty line says how to fill it. The
+      // synced heads show only once one of them is connected: three heads
+      // of nothing, in a state where nothing can arrive, are noise.
       if (key !== MANUAL_SOURCE && conn.allCold) continue;
 
       const meta = SOURCES[key];
@@ -11228,6 +11650,17 @@ class PlannerTrayView extends ItemView {
         }
       }
       for (const it of list) body.appendChild(renderCard(this.plugin, it, 'tray', this));
+    }
+
+    // 3. Other apps, optional (0.20.0): one quiet line at the foot while
+    //    nothing is connected, never a warning on top.
+    if (conn.allCold) {
+      const lead = el.createDiv({ cls: 'iplan-tray-lead' });
+      lead.createDiv({ cls: 'iplan-tray-lead-text', text: TRAY_COPY.lead });
+      const cta = lead.createEl('button', {
+        cls: 'iplan-action is-quiet', attr: { type: 'button' }, text: TRAY_COPY.leadAction,
+      });
+      cta.addEventListener('click', () => this.plugin.openPluginSettings());
     }
 
     const foot = el.createDiv({ cls: 'iplan-tray-foot' });
@@ -11295,6 +11728,140 @@ class LinkNoteModal extends Modal {
     } catch (e) {
       if (this.errorEl) this.errorEl.setText(`Could not save: ${(e && e.message) || e}`);
     }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+/* ========================================================================== *
+ * Quick add, rename and due date (0.20.0)
+ *
+ * Quick add is the Add a task command: one line from anywhere in the vault,
+ * read by parseQuickAdd, with what it understood shown under the field as
+ * you type. Enter adds it and closes; the notice says where it went.
+ * ========================================================================== */
+
+class QuickAddModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass('iplan-quick-add');
+    markInkPlugin(contentEl, this.plugin.manifest.id);
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
+    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
+    kicker.createSpan({ text: ' ADD A TASK' });
+    const input = contentEl.createEl('input', {
+      cls: 'iplan-add-input iplan-quick-add-input',
+      attr: {
+        type: 'text', placeholder: 'Call the plumber tomorrow afternoon p2',
+        'aria-label': 'New task', 'aria-describedby': 'iplan-quick-add-said',
+        enterkeyhint: 'done', autocomplete: 'off', spellcheck: 'false',
+      },
+    });
+    const said = contentEl.createDiv({ cls: 'iplan-quick-add-said', attr: { id: 'iplan-quick-add-said', 'aria-live': 'polite' } });
+    const hint = 'Say when: today, tomorrow, friday, next week, 15.12. Add morning or afternoon, p1 to p4, or due friday.';
+    const update = () => {
+      const parsed = parseQuickAdd(input.value, { today: todayStr(), splitHour: this.plugin.splitHour() });
+      const text = input.value.trim() ? quickAddSummary(parsed, todayStr()) : '';
+      said.setText(text || (input.value.trim() ? 'Goes to My tasks in the tray.' : hint));
+      said.toggleClass('is-read', !!text);
+    };
+    input.addEventListener('input', update);
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      await this.submit(input.value);
+    });
+    const actions = new Setting(contentEl);
+    actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
+    actions.addButton((b) => b.setButtonText('Add task').setCta().onClick(() => this.submit(input.value)));
+    update();
+    window.setTimeout(() => input.focus(), 0);
+  }
+  async submit(value) {
+    const text = String(value || '').trim();
+    if (!text) return;
+    const today = todayStr();
+    const parsed = parseQuickAdd(text, { today, splitHour: this.plugin.splitHour() });
+    const path = await this.plugin.addQuickTask(text);
+    if (!path) return;
+    this.close();
+    new Notice(parsed.day
+      ? `Added to ${parsed.day === today ? 'today' : fmtDayLabel(parsed.day)}, ${parsed.half === 'pm' ? 'afternoon' : 'morning'}.`
+      : 'Added to My tasks.');
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+class RenameTaskModal extends Modal {
+  constructor(app, plugin, item) {
+    super(app);
+    this.plugin = plugin;
+    this.item = item;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass('iplan-habit-modal');
+    contentEl.addClass('iplan-settings');
+    markInkPlugin(contentEl, this.plugin.manifest.id);
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
+    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
+    kicker.createSpan({ text: ' RENAME' });
+    let value = this.item.title;
+    let input = null;
+    new Setting(contentEl).setName('Task').addText((t) => {
+      input = t.inputEl;
+      t.setValue(value).onChange((v) => { value = v; });
+      t.inputEl.setAttribute('aria-label', 'Task title');
+      t.inputEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        this.submit(value);
+      });
+    });
+    const actions = new Setting(contentEl);
+    actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
+    actions.addButton((b) => b.setButtonText('Save').setCta().onClick(() => this.submit(value)));
+    if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
+  }
+  async submit(value) {
+    if (!String(value || '').trim()) return;
+    await this.plugin.renameItem(this.item.path, value);
+    this.close();
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+class DueDateModal extends Modal {
+  constructor(app, plugin, item) {
+    super(app);
+    this.plugin = plugin;
+    this.item = item;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass('iplan-habit-modal');
+    contentEl.addClass('iplan-settings');
+    markInkPlugin(contentEl, this.plugin.manifest.id);
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
+    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
+    kicker.createSpan({ text: ' DUE DATE' });
+    contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: this.item.title });
+    let value = this.item.due || todayStr();
+    new Setting(contentEl).setName('Due').addText((t) => {
+      t.inputEl.type = 'date';
+      t.inputEl.setAttribute('aria-label', 'Due date');
+      t.setValue(value).onChange((v) => { value = v; });
+    });
+    const actions = new Setting(contentEl);
+    actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
+    actions.addButton((b) => b.setButtonText('Save').setCta().onClick(async () => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+      await this.plugin.setItemField(this.item.path, 'due', value);
+      this.close();
+    }));
   }
   onClose() { this.contentEl.empty(); }
 }
@@ -12406,6 +12973,8 @@ module.exports.__test = {
   trayRevealDecision, trayRevealSpendsTurn,
   sourceConfigured, isSyncedSource, canPushToSource, canCompleteOnSource,
   SYNCED_SOURCES, TASK_SOURCES, MANUAL_SOURCE, FETCHED_SOURCES, CONNECTORS,
+  showCardMenu, showPriorityMenu, showDueMenu,
+  parseQuickAdd, quickAddSummary, currentHalf, leftOverItems, visibleWeekDays, cardEditCaps, qaWeekdayOnOrAfter,
   manualExternalId, manualItemFrontmatter, reconcileStaleIds, scopeAgrees, clickupScopeKey, EMAIL_MAX_ITEMS,
   itemFromFrontmatter, clampPriorityRank, safeBasename,
   syncCompletionPlan, occurrenceAdvanced, reopenDecision, appendOccurrence,

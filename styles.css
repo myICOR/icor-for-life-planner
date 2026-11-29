@@ -9,7 +9,7 @@
  * controls and the calendar swatches resolve the tokens they name.
  * .iplan-next-strip: the strip lives in the sidebar, outside every root
  * above, so it is listed here to read the same aliases. */
-.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings {
+.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add {
   --iplan-marker: var(--ink-marker, #ff5a2d);
   --iplan-paper: var(--ink-paper, var(--text-normal));
   --iplan-dim: var(--ink-paper-dim, var(--text-muted));
@@ -641,7 +641,9 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
  * :is(input[type="text"], ...) well rule at (0,5,1) beats this (0,2,0) rule on
  * background, border, font-family and both focus properties, and the field
  * renders as an --ink-input well. Measured against the shipped theme bytes. */
-.iplan-tray-root input.iplan-add-input {
+.iplan-tray-root input.iplan-add-input,
+.iplan-root input.iplan-add-input,
+.iplan-quick-add input.iplan-add-input {
   all: unset;
   box-sizing: border-box;
   display: block;
@@ -661,7 +663,9 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 }
 /* Full alpha. The full-alpha rule exempts no placeholder; quiet is a token
  * step, never an opacity dial. Do NOT copy micor-search-input's opacity: 0.75. */
-.iplan-tray-root input.iplan-add-input::placeholder {
+.iplan-tray-root input.iplan-add-input::placeholder,
+.iplan-root input.iplan-add-input::placeholder,
+.iplan-quick-add input.iplan-add-input::placeholder {
   color: var(--iplan-faint);
   opacity: 1;
 }
@@ -674,7 +678,11 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
  * pen's rectangle would double-mark a control whose own treatment already
  * carries both. Not to be generalised anywhere else here. */
 .iplan-tray-root input.iplan-add-input:focus,
-.iplan-tray-root input.iplan-add-input:focus-visible {
+.iplan-tray-root input.iplan-add-input:focus-visible,
+.iplan-root input.iplan-add-input:focus,
+.iplan-root input.iplan-add-input:focus-visible,
+.iplan-quick-add input.iplan-add-input:focus,
+.iplan-quick-add input.iplan-add-input:focus-visible {
   border-bottom-color: var(--iplan-marker);
   box-shadow: 0 1px 0 0 var(--iplan-marker);
   outline: none;
@@ -1582,3 +1590,74 @@ ul.iplan-settings-list li { margin: 3px 0; }
   .iplan-week-root .iplan-seg-btn { min-height: 44px; }
   .iplan-week-root input[type="text"] { font-size: 16px; }
 }
+
+/* ======================================================== 2026-11-29 ==== */
+/* The planner on its own (0.20.0): an add row on every lane, LEFT OVER in
+ * the tray, the optional-apps line at the tray's foot, and Quick add. Same
+ * grammar as the tray's ADD TASK: a + glyph and a mono word, quiet at rest,
+ * the underline field when open (its rule above names all three fields).
+ * Tokens only. */
+
+/* lane add row: always there in faint ink, like a task app's "+ Add task" on
+ * every day; the column's hover lifts it to dim, its own hover to paper */
+.iplan-root .iplan-lane-add { margin-top: 2px; }
+.iplan-root button.iplan-lane-add-btn {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-family: var(--iplan-mono);
+  text-transform: uppercase;
+  font-weight: 500;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: var(--iplan-faint);
+  transition: background 120ms var(--iplan-ease), color 120ms var(--iplan-ease);
+}
+.iplan-root .iplan-day:hover button.iplan-lane-add-btn { color: var(--iplan-dim); }
+.iplan-root button.iplan-lane-add-btn:hover { color: var(--iplan-paper); background: var(--iplan-wash); }
+.iplan-root button.iplan-lane-add-btn:focus-visible { outline: 2px solid var(--iplan-marker); outline-offset: 1px; }
+.iplan-root button.iplan-lane-add-btn .iplan-kicker-marker { color: var(--iplan-marker); }
+body.iplan-dragging .iplan-lane-add { visibility: hidden; }
+.iplan-root input.iplan-lane-add-input { padding: 7px 4px; }
+
+/* LEFT OVER: the head carries its one action on the right */
+.iplan-tray-root .iplan-leftover .iplan-tray-section-head { display: flex; align-items: center; gap: 8px; }
+.iplan-tray-root .iplan-leftover button.iplan-leftover-action {
+  margin-left: auto;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  padding: 2px 4px;
+}
+
+/* the optional-apps line sits at the foot now, after the lists */
+.iplan-tray-root .iplan-tray-lead {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--iplan-hairline-subtle);
+}
+
+/* Quick add: the field large, what it understood under it */
+.iplan-quick-add .iplan-kicker { font-size: 10px; color: var(--iplan-dim); margin-bottom: 10px; }
+.iplan-quick-add .iplan-kicker-marker { color: var(--iplan-marker); }
+.iplan-quick-add input.iplan-quick-add-input { font-size: 16px; padding: 10px 2px; }
+.iplan-quick-add-said {
+  min-height: 18px;
+  margin: 8px 2px 4px;
+  font-family: var(--iplan-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--iplan-faint);
+}
+.iplan-quick-add-said.is-read { color: var(--iplan-paper); }
+
+@media (any-pointer: coarse) {
+  .iplan-root button.iplan-lane-add-btn { min-height: 44px; color: var(--iplan-dim); }
+  .iplan-root input.iplan-add-input { min-height: 44px; font-size: 16px; }
+}
+.iplan-quick-add .setting-item { border: none; background: none; padding: 8px 0 0; }

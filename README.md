@@ -23,10 +23,22 @@ and readable without this plugin.
 
 ## Getting started
 
-You do not need an account to start. Open the Planner from its icon in the
-ribbon on the left, add a task by hand in the tray, and drag it onto a day.
+The planner works on its own. You need no account and no other app. Open it
+from its icon in the ribbon on the left and press **+ ADD** on any morning or
+afternoon, or run **Add a task** from the command palette (give it a hotkey).
 
-Connect sources when you want them, one at a time, from the settings page.
+Type the task the way you would say it: "Call the plumber tomorrow afternoon
+p2 due friday" is planned tomorrow afternoon, with priority 2 and a due date
+on Friday. The planner understands today, tomorrow, weekdays, next week, this
+weekend, in 3 days, 15.12., morning and afternoon, times like 3pm, p1 to p4,
+and "due" with a day, in English and German.
+
+Tasks you planned on a day that has passed wait at the top of the tray under
+LEFT OVER, with **Plan all today**. A card's menu plans it today, tomorrow or
+next week, sets its priority and due date, renames it, and deletes your own.
+
+Other apps are optional. Connect them when you want their tasks and events
+here too, one at a time, from the settings page.
 
 ## What you can connect
 

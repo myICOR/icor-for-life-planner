@@ -6,6 +6,21 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.20.0] - 2026-11-29
+
+The planner works on its own. Nothing has to be connected first: your own tasks go straight onto your days, and other apps are optional extra context.
+
+### Added
+- **Add a task on any day.** Every morning and afternoon on the board has an **+ ADD** row. Type, press Enter, and the task is planned right there; the field stays open for the next one.
+- **Quick add reads the line.** "Call the plumber tomorrow afternoon p2 due friday" becomes the task "Call the plumber", planned tomorrow afternoon, priority 2, due Friday. It understands today, tomorrow, weekdays, next week, this weekend, in 3 days, 15.12., morning and afternoon, times like 3pm or 15:00, p1 to p4, and due dates, in English and German. It works in the tray's field, on every lane and in the **Add a task** command, which now opens from anywhere and shows what it understood as you type.
+- **Left over.** Open tasks planned on a day that has passed are listed at the top of the tray, with **Plan all today**.
+- **A fuller card menu.** Today, Tomorrow and Next week at the top; Priority, Due date and Rename; Delete for your own tasks (to the trash, so it can come back). On a synced task, priority, due date and rename show only when Push edits to source is on, since the next sync would undo them otherwise.
+
+### Changed
+- **No more "Nothing is connected yet" warning.** The board says nothing about other apps; the foot of the tray offers them in one quiet line, **Connect apps**.
+- **Your own tasks are "My tasks"** (they were "Manual"). Only the name changes: the folder and `source: manual` stay, so nothing moves.
+- **Today is always on the board.** With weekends hidden, a Saturday or Sunday still gets its column, so the week on screen always has today in it.
+
 ## [0.19.0] - 2026-11-28
 
 ### Changed
