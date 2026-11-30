@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-11-30
+
+The first public release under the PolyForm Shield License 1.0.0 (see `LICENSE`).
+
+ICOR Planner puts your week on one board inside your vault: tasks from Todoist and ClickUp, starred email and your calendars arrive as markdown notes you drag onto a morning or an afternoon, with two-way sync behind explicit toggles. Every task has its own page, routines and habits have pages with a month calendar, and everything stays plain markdown you own. Part of the ICOR for Life suite.
+
+Versions before 1.0.0 were published under earlier licences and stay under them: the MIT License from 0.16.0, and the ICOR for Life Source-Available License (Code) v1.0 before that. Their history is not part of this repository.
+
+### Thanks
+
+Fixes contributed from outside before 1.0.0 are part of this release and keep their MIT notice in `NOTICE-mit.md`:
+
+- Brian Carroll (@brijcarroll): two fixes (#18, #28).
+- Matt Zymet (@zymetm): a fix (#19).
+- @Egger1513: a fix (#58).
