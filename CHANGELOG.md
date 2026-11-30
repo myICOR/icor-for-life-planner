@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.25.1] - 2026-11-30
+
+### Fixed
+- **Rings and edges hold under any theme.** The bundled INKLINE kit is 2.1.1: without the INKLINE theme, the buttons', cards' and segments' rings no longer vanish.
+
 ## [0.25.0] - 2026-11-30
 
 The Planner wears INKLINE's plugin kit: the same buttons, chips, fields and lists as the theme, one orange thing per view.
