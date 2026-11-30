@@ -1843,12 +1843,9 @@ function truncatedWarning(read) {
 // The SHARED fields: the ones that round-trip. Everything else on a note is
 // either source-owned and pulled (url, tags, source_status, list_id,
 // parent_id, recurring) or plan-owned and never sent anywhere
-// (PLAN_OWNED_ITEM_FIELDS). Quinn's Sunsama research (2026-09-17) calls this
-// split the reason their sync is boring and reliable, and the Planner keeps
-// it. `title` joined the set in 0.15.0 on Tom's rule: Sunsama deliberately
-// never writes a title or a description back, so there is no prior art here
-// and none to blame. Subtasks, comments and time tracking stay local, which
-// is where Sunsama stops too.
+// (PLAN_OWNED_ITEM_FIELDS). This split is what keeps the sync boring and
+// reliable, and the Planner keeps it. `title` joined the set in 0.15.0 on
+// Tom's rule. Subtasks, comments and time tracking stay local.
 const TWO_WAY_FIELDS = ['title', 'due', 'priority', 'description'];
 
 // A title is the one shared field a source cannot be handed empty: a blank
@@ -2909,8 +2906,8 @@ async function outlookCalendarFetchFeed(feed, settings, deps) {
 
 
 /* ========================================================================== *
- * Connector: starred email over IMAP (Superhuman = the Gmail/Outlook account
- * underneath; a Superhuman star IS the Gmail star, so IMAP \Flagged reads it).
+ * Connector: starred email over IMAP (a mail client on top of a Gmail/Outlook
+ * account stars the account's own mail, so IMAP \Flagged reads it).
  * Minimal hand-rolled IMAP client: strictly read-only - EXAMINE (not SELECT),
  * UID SEARCH FLAGGED, UID FETCH of header fields only. No STORE, ever.
  * ========================================================================== */
@@ -11451,8 +11448,8 @@ class PlannerTrayView extends ItemView {
     this.renderComposer(el);
 
     // 2. Left over (0.20.0): open tasks planned on a day before today, with
-    //    one action that brings them all to today. Todoist's Overdue group,
-    //    in the planner's words: a planned day passing is not a due date.
+    //    one action that brings them all to today. An overdue group, in
+    //    the planner's words: a planned day passing is not a due date.
     const leftOver = leftOverItems(items, today);
     if (leftOver.length) {
       const sec = el.createDiv({ cls: 'iplan-tray-section iplan-leftover' });
