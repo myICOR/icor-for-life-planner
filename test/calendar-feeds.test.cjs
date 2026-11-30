@@ -263,7 +263,7 @@ test('the modal links to Google only for a Google-shaped address', () => {
   assert.match(c, /class EventDetailModal extends Modal \{[\s\S]*?constructor\(app, ev, feed, inkPluginId\)/);
   assert.ok(!/text: ' GOOGLE CALENDAR' \}\)/.test(c), 'the kicker is no longer a Google literal');
   assert.ok(!/\/r\/day\//.test(c), 'no Google day-view fallback for a non-Google feed');
-  assert.match(c, /text: 'OPEN EVENT LINK'/, 'the event URL is the fallback link');
+  assert.match(c, /text: 'Open event link'/, 'the event URL is the fallback link');
   assert.match(c, /new EventDetailModal\(plugin\.app, ev, calendarFeedFor\(plugin\.withSecrets\(\), ev\)/, 'the chip resolves the feed from the resolved settings by id (the address may live in the secret store)');
   assert.match(c, /chip\.addClass\(`iplan-cal-\$\{clampSwatch\(ev\.feedColor\)\}`\)/, 'the chip wears its lens class');
   assert.match(c, /\$\{ev\.feedName \? ', ' \+ ev\.feedName : ''\}/, 'the aria label speaks the feed name');
@@ -292,11 +292,10 @@ test('design contract: no new hex, colour on the edge only, time and TZ mark in 
   ]) assert.ok(css.includes(line), `missing token line: ${line}`);
   assert.ok(!/--iplan-cal-[0-9]+-soft/.test(css), 'no per-feed wash: one shared wash for every chip');
   assert.ok(!/--iplan-cal-[5-9]/.test(css), 'four lenses, not more');
-  // No new hex: the file carried exactly these five values before this
-  // change (two --ink-marker fallbacks left with the old event tokens).
+  // No hex at all since 0.25.0: every colour is an --iplan-* alias of an
+  // --ik-* token, the kit included.
   const hex = (css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((h) => h.toLowerCase());
-  assert.deepEqual(Array.from(new Set(hex)).sort(), ['#7d9a7f', '#888', '#b5654f', '#c2a35c', '#ff5a2d'], 'a hex value this file never had');
-  assert.ok(hex.length <= 26, `hex literal count grew to ${hex.length}`);
+  assert.deepEqual(hex, [], 'a hex value in the stylesheet');
   // The lens is the edge: one border-left-color rule per lens on the chip,
   // and no lens named as a text colour or a background anywhere.
   for (let n = 1; n <= 4; n++) {
@@ -306,7 +305,7 @@ test('design contract: no new hex, colour on the edge only, time and TZ mark in 
   assert.ok(!/background[^;]*--iplan-cal-/.test(css), 'a lens is never a tint');
   assert.ok(!/color-mix\([^)]*--iplan-cal-/.test(css), 'a lens is never mixed into anything');
   // The time and the TZ? mark sit in the dim ink; the marker is gone from the chip.
-  assert.match(css, /\.iplan-event-time \{ font-size: 9px; color: var\(--iplan-dim\);/);
+  assert.match(css, /\.iplan-event-time \{ font-size: var\(--ik-t-meta, 12px\); color: var\(--iplan-dim\);/);
   const tz = css.slice(css.indexOf('.iplan-event.is-tz-unresolved::after'), css.indexOf('.iplan-event.is-tz-unresolved::after') + 260);
   assert.match(tz, /color: var\(--iplan-dim\);/, 'the TZ? mark is text, so dim ink');
   assert.match(css, /\.iplan-event\.is-tz-unresolved \{ border-left-style: dashed; \}/, 'the dashed edge stays');
@@ -318,13 +317,13 @@ test('design contract: no new hex, colour on the edge only, time and TZ mark in 
   // plugin gains a surface (the week view did, in 0.14.0), and a gate that
   // pins the whole selector goes red on the addition rather than on the
   // omission it exists to catch.
-  const aliasBlock = css.slice(0, css.indexOf('{', css.indexOf('--iplan-marker:') - 400) + 1);
+  const aliasBlock = css.slice(0, css.indexOf('{', css.indexOf('--iplan-paper:') - 400) + 1);
   for (const root of ['.iplan-root', '.iplan-tray-root', '.iplan-settings']) {
     assert.ok(aliasBlock.includes(root), `the token block must reach ${root}`);
   }
-  for (let n = 1; n <= 4; n++) assert.match(css, new RegExp(`\\.iplan-settings-swatches button\\.iplan-swatch-${n} \\{ border-left-color: var\\(--iplan-cal-${n}\\); \\}`));
+  for (let n = 1; n <= 4; n++) assert.match(css, new RegExp(`\\.iplan-settings-swatches\\.ik-seg > button\\.iplan-swatch-${n} \\{ border-left-color: var\\(--iplan-cal-${n}\\); \\}`));
   const c = code();
   assert.match(c, /containerEl\.addClass\('iplan-settings'\)/);
-  assert.match(c, /cls: 'iplan-seg iplan-settings-presets iplan-settings-swatches',\s*\n\s*attr: \{ role: 'radiogroup'/, 'the picker is a radio group on the segmented control');
+  assert.match(c, /cls: 'iplan-seg ik-seg iplan-settings-presets iplan-settings-swatches',\s*\n\s*attr: \{ role: 'radiogroup'/, 'the picker is a radio group on the segmented control');
   assert.match(c, /'aria-checked': on \? 'true' : 'false',\s*\n\s*'aria-label': CALENDAR_SWATCH_NAMES\[c - 1\]/, 'each swatch is checked and named for the screen reader');
 });

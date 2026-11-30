@@ -1230,7 +1230,7 @@ function fmtWeekLabel(weekStart) {
   const end = addDays(weekStart, 6);
   const [sy, sm, sd] = weekStart.split('-').map(Number);
   const [ey, em, ed] = end.split('-').map(Number);
-  const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   if (sm === em) return `${sd} - ${ed} ${months[sm - 1]} ${sy}`;
   if (sy === ey) return `${sd} ${months[sm - 1]} - ${ed} ${months[em - 1]} ${sy}`;
   return `${sd} ${months[sm - 1]} ${sy} - ${ed} ${months[em - 1]} ${ey}`;
@@ -1758,6 +1758,13 @@ function fmtDayLabel(day) {
   const fmt = displayFormats().date;
   const date = fmt ? fmtWithMoment(moment(day, 'YYYY-MM-DD', true), fmt, compact) : compact;
   return `${DAY_NAMES[idx]} ${date}`;
+}
+
+// The day label as the eye reads it (0.25.0): the weekday in sentence case.
+// fmtDayLabel stays as it was for the notes and the notices it writes.
+function fmtDayLabelShown(day) {
+  const label = fmtDayLabel(day);
+  return label.replace(/^([A-Z])([A-Z]+)/, (all, a, b) => a + b.toLowerCase());
 }
 
 // Live pass 2026-08-30: with one task the board footer read "1 OPEN ITEMS",
@@ -5608,7 +5615,7 @@ function renderChecklist(container, model, opts) {
     row.appendChild(label);
     if (r.meta) {
       const chip = document.createElement('span');
-      chip.className = 'iplan-chip';
+      chip.className = 'iplan-chip ik-chip';
       chip.textContent = r.meta;
       row.appendChild(chip);
     }
@@ -6040,7 +6047,7 @@ function routineCardState(occ) {
   return { ghost: !!occ.skipped, done: !occ.skipped && occ.total > 0 && occ.done === occ.total };
 }
 
-function routineKicker(occ) { return `${occ.routine.routineType.toUpperCase()} ROUTINE`; }
+function routineKicker(occ) { return `${capitalize(occ.routine.routineType)} routine`; }
 function routineTimeLabel(occ) { return `${fmtMin(occ.startMin)} - ${fmtMin(occ.endMin)}`; }
 
 // The next body after one step is checked or unchecked. Reads the day's row
@@ -6385,7 +6392,7 @@ function habitRowModel(habit) {
     monthDay: monthly ? (habit.monthDay == null ? null : habit.monthDay) : null,
     noRhythm: !habit.cadence,
     quiet: habit.status !== 'active' || !habit.cadence,
-    statusLabel: habit.cadence ? String(habit.status).toUpperCase() : 'NO RHYTHM YET',
+    statusLabel: habit.cadence ? capitalize(String(habit.status)) : 'No rhythm yet',
   };
 }
 
@@ -7352,7 +7359,7 @@ class IcorPlannerPlugin extends Plugin {
       title.className = 'iplan-next-strip-title';
       title.setAttribute('aria-hidden', 'true');
       const join = document.createElement('span');
-      join.className = 'iplan-next-strip-join';
+      join.className = 'iplan-next-strip-join ik-chip';
       join.setAttribute('aria-hidden', 'true');
       join.textContent = 'Join';
       join.hidden = true;
@@ -9140,6 +9147,19 @@ class IcorPlannerPlugin extends Plugin {
 // underline field renders as a filled well. Measured against the shipped theme
 // bytes 2026-08-30. Reads the manifest, never a literal, so a rename cannot
 // silently unhook it.
+// A modal's footer of Setting buttons on the kit (0.25.0): every button an
+// .ik-btn, the one call to action (.mod-cta) the view's marker, a warning
+// the quiet one with the error ink of the theme.
+function inkFooter(setting) {
+  const root = setting && setting.controlEl;
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  for (const b of root.querySelectorAll('button')) {
+    b.classList.add('ik-btn');
+    if (b.classList.contains('mod-cta')) b.classList.add('ik-btn--marker');
+    else if (!b.classList.contains('mod-warning')) b.classList.add('ik-btn--ghost');
+  }
+}
+
 function markInkPlugin(el, pluginId) {
   if (el && el.dataset && pluginId) el.dataset.inkPlugin = pluginId;
 }
@@ -9162,10 +9182,10 @@ function sourceMarkEl(source) {
 function dueChipText(item, today) {
   if (!item.due) return null;
   const bucket = dueBucketOf(item.due, today);
-  if (bucket === 'today') return 'TODAY';
+  if (bucket === 'today') return 'Today';
   if (bucket === 'overdue') {
     const days = Math.round((new Date(today) - new Date(item.due)) / 86400000);
-    return days === 1 ? '1D OVER' : `${days}D OVER`;
+    return days === 1 ? '1 day over' : `${days} days over`;
   }
   return fmtDayNum(item.due);
 }
@@ -9182,17 +9202,17 @@ function cardChips(item, today, ghost) {
   if (due) {
     out.push({
       kind: 'due', text: due,
-      cls: ghost ? 'iplan-chip' : `iplan-chip iplan-due-${dueBucketOf(item.due, today)}`,
+      cls: ghost ? 'iplan-chip ik-chip' : `iplan-chip ik-chip iplan-due-${dueBucketOf(item.due, today)}`,
     });
   }
-  if (item.priority <= 2) out.push({ kind: 'priority', cls: `iplan-chip iplan-prio-${item.priority}`, text: `P${item.priority}` });
+  if (item.priority <= 2) out.push({ kind: 'priority', cls: `iplan-chip ik-chip iplan-prio-${item.priority}`, text: `P${item.priority}` });
   // The chip says WEEK, not GOAL (ruling 2026-09-15): the star pins a task
   // to the week, and the word "goal" belongs to the My Life note. `kind` and
   // the CSS class keep their names - they are keys, not labels.
-  if (item.weeklyGoal) out.push({ kind: 'goal', cls: 'iplan-chip iplan-goal-chip', text: 'WEEK' });
+  if (item.weeklyGoal) out.push({ kind: 'goal', cls: 'iplan-chip ik-chip iplan-goal-chip', text: 'Week' });
   if (item.recurring === true) {
     out.push({
-      kind: 'repeat', cls: 'iplan-chip iplan-repeat-chip', text: '', icon: 'repeat',
+      kind: 'repeat', cls: 'iplan-chip ik-chip iplan-repeat-chip', text: '', icon: 'repeat',
       label: `Repeats${item.dueString ? `, ${item.dueString}` : ''}`,
     });
   }
@@ -9428,10 +9448,10 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
   const head = document.createElement('div');
   head.className = 'iplan-habits-head';
   const word = document.createElement('span');
-  word.textContent = 'HABITS';
+  word.textContent = 'Habits';
   const count = document.createElement('span');
   count.className = 'iplan-habits-count';
-  const say = (n, m) => { count.textContent = `${n} OF ${m}`; };
+  const say = (n, m) => { count.textContent = `${n} of ${m}`; };
   say(occs.filter((o) => o.checked).length, occs.length);
   head.appendChild(word);
   head.appendChild(count);
@@ -9439,7 +9459,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
   const model = checklistModel({
     rows: occs.map((o) => ({
       id: o.habit.path, label: o.habit.name, checked: o.checked, missed: o.missed, disabled: o.disabled,
-      meta: o.streak > 0 ? `STREAK ${o.streak}` : null,
+      meta: o.streak > 0 ? `Streak ${o.streak}` : null,
     })),
   });
   renderChecklist(block, model, {
@@ -9494,8 +9514,8 @@ function renderRoutineCard(plugin, occ, view) {
   meta.appendChild(time);
   if (state.ghost) {
     const chip = document.createElement('span');
-    chip.className = 'iplan-chip';
-    chip.textContent = 'SKIPPED';
+    chip.className = 'iplan-chip ik-chip';
+    chip.textContent = 'Skipped';
     meta.appendChild(chip);
   }
   const title = document.createElement('div');
@@ -9762,16 +9782,15 @@ class EventDetailModal extends Modal {
     const ev = this.ev;
     contentEl.addClass('iplan-event-modal');
     markInkPlugin(contentEl, this.inkPluginId);
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
     // The kicker names the calendar the event came from.
-    kicker.createSpan({ text: ` ${String((this.feed && this.feed.name) || 'Calendar').toUpperCase()}` });
+    kicker.createSpan({ text: String((this.feed && this.feed.name) || 'Calendar') });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: ev.title });
     const meta = contentEl.createDiv({ cls: 'iplan-event-modal-meta' });
     const dayLabel = (() => {
       const [y, m, d] = ev.day.split('-').map(Number);
       const idx = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
-      return `${DAY_NAMES[idx]} ${fmtDayNum(ev.day)}`;
+      return `${capitalize(DAY_NAMES[idx].toLowerCase())} ${fmtDayNum(ev.day)}`;
     })();
     // Labeled property rows: when / location / conference are first-class
     // fields, never only buried in the description text.
@@ -9785,14 +9804,14 @@ class EventDetailModal extends Modal {
         rowEl.createSpan({ cls: 'iplan-event-modal-row-value', text: value });
       }
     };
-    metaRow('WHEN', ev.allDay && !ev.start
-      ? `${dayLabel} ALL DAY`
+    metaRow('When', ev.allDay && !ev.start
+      ? `${dayLabel}, all day`
       : `${dayLabel} ${fmtTimeHM(ev.start)} - ${fmtTimeHM(ev.end)}`);
-    if (ev.continues) meta.createDiv({ cls: 'iplan-event-modal-when', text: 'CONTINUED FROM AN EARLIER DAY' });
-    if (ev.tzUnresolved) metaRow('TIME ZONE', `${ev.tzUnresolved} (not recognised, shown as written)`);
-    if (ev.location) metaRow('WHERE', ev.location);
+    if (ev.continues) meta.createDiv({ cls: 'iplan-event-modal-when', text: 'Continued from an earlier day' });
+    if (ev.tzUnresolved) metaRow('Time zone', `${ev.tzUnresolved} (not recognised, shown as written)`);
+    if (ev.location) metaRow('Where', ev.location);
     const confUrl = detectConferenceUrl(ev);
-    if (confUrl) metaRow('CONFERENCE', confUrl, confUrl);
+    if (confUrl) metaRow('Conference', confUrl, confUrl);
     const descText = htmlishToText(ev.description);
     if (descText) {
       const desc = contentEl.createDiv({ cls: 'iplan-event-modal-desc' });
@@ -9801,7 +9820,7 @@ class EventDetailModal extends Modal {
     const row = contentEl.createDiv({ cls: 'iplan-event-modal-actions' });
     // JOIN MEETING is the primary action when the event carries a meeting URL.
     if (confUrl) {
-      const btn = row.createEl('button', { cls: 'iplan-event-modal-open is-primary', text: 'JOIN MEETING' });
+      const btn = row.createEl('button', { cls: 'iplan-event-modal-open is-primary ik-btn ik-btn--marker', text: 'Join meeting', attr: { type: 'button' } });
       btn.addEventListener('click', () => window.open(confUrl, '_external'));
     }
     // The edit deep link exists only for a feed whose address is Google's
@@ -9810,14 +9829,14 @@ class EventDetailModal extends Modal {
     // property, when it has one, is the fallback link.
     const gcalUrl = this.feed ? googleCalendarEventUrl(ev, feedUrl(this.feed)) : null;
     if (gcalUrl) {
-      const btn = row.createEl('button', { cls: 'iplan-event-modal-open', text: 'EDIT IN GOOGLE CALENDAR' });
+      const btn = row.createEl('button', { cls: 'iplan-event-modal-open ik-btn', text: 'Edit in Google Calendar', attr: { type: 'button' } });
       btn.addEventListener('click', () => window.open(gcalUrl, '_external'));
     }
     // A URL property on a Google event points back at the event itself; the
     // edit button above already covers it, so only render a second button for
     // genuinely external links (and not for the meeting link again).
     if (ev.url && ev.url !== confUrl && !(gcalUrl && /google\.com\/calendar/i.test(ev.url))) {
-      const btn = row.createEl('button', { cls: `iplan-event-modal-open${gcalUrl ? ' is-secondary' : ''}`, text: 'OPEN EVENT LINK' });
+      const btn = row.createEl('button', { cls: `iplan-event-modal-open ik-btn${gcalUrl ? ' is-secondary ik-btn--ghost' : ''}`, text: 'Open event link', attr: { type: 'button' } });
       btn.addEventListener('click', () => window.open(ev.url, '_external'));
     }
   }
@@ -9842,19 +9861,18 @@ class OutlookSignInModal extends Modal {
     contentEl.addClass('iplan-event-modal');
     contentEl.addClass('iplan-auth-modal');
     markInkPlugin(contentEl, this.plugin.manifest.id);
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' MICROSOFT SIGN-IN' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Microsoft sign-in' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: 'Sign in to Outlook' });
     this.statusEl = contentEl.createDiv({ cls: 'iplan-auth-status', attr: { role: 'status', 'aria-live': 'polite' } });
     this.setStatus('Your browser opened Microsoft\'s sign-in page. Sign in there and approve the permissions; you will be brought back here.', false);
     this.bodyEl = contentEl.createDiv({ cls: 'iplan-auth-body' });
     const row = contentEl.createDiv({ cls: 'iplan-event-modal-actions' });
-    const again = row.createEl('button', { cls: 'iplan-event-modal-open is-primary', text: 'OPEN THE SIGN-IN PAGE AGAIN', attr: { type: 'button' } });
+    const again = row.createEl('button', { cls: 'iplan-event-modal-open is-primary ik-btn ik-btn--marker', text: 'Open the sign-in page again', attr: { type: 'button' } });
     again.addEventListener('click', () => window.open(this.url, '_external'));
-    const code = row.createEl('button', { cls: 'iplan-event-modal-open', text: 'USE A CODE INSTEAD', attr: { type: 'button' } });
+    const code = row.createEl('button', { cls: 'iplan-event-modal-open ik-btn', text: 'Use a code instead', attr: { type: 'button' } });
     code.addEventListener('click', () => { code.disabled = true; this.plugin.outlookDeviceSignIn(); });
-    const cancel = row.createEl('button', { cls: 'iplan-event-modal-open is-secondary', text: 'CANCEL', attr: { type: 'button' } });
+    const cancel = row.createEl('button', { cls: 'iplan-event-modal-open is-secondary ik-btn ik-btn--ghost', text: 'Cancel', attr: { type: 'button' } });
     cancel.addEventListener('click', () => this.close());
     again.focus();
   }
@@ -9875,7 +9893,7 @@ class OutlookSignInModal extends Modal {
       cls: 'iplan-auth-code', text: dc.userCode,
       attr: { 'aria-label': `Device code ${String(dc.userCode).split('').join(' ')}` },
     });
-    const copy = this.bodyEl.createEl('button', { cls: 'iplan-event-modal-open', text: 'COPY CODE', attr: { type: 'button' } });
+    const copy = this.bodyEl.createEl('button', { cls: 'iplan-event-modal-open ik-btn ik-btn--sm', text: 'Copy code', attr: { type: 'button' } });
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(dc.userCode);
@@ -9905,7 +9923,7 @@ class OutlookSignInModal extends Modal {
 function weekdayToggleRow(container, get, set, groupLabel, opts) {
   const o = opts || {};
   const group = container.createDiv({
-    cls: 'iplan-seg iplan-settings-presets iplan-weekdays',
+    cls: 'iplan-seg ik-seg iplan-settings-presets iplan-weekdays',
     attr: { role: 'group', 'aria-label': groupLabel },
   });
   if (o.disabled) group.setAttribute('aria-disabled', 'true');
@@ -9972,9 +9990,8 @@ class NewRoutineModal extends Modal {
       start: defaults.morning.start, end: defaults.morning.end,
       weekdays: routineWeekdaysDefaultOf(this.plugin.settings), steps: '',
     };
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' NEW ROUTINE' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'New routine' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: 'A block of steps, at a time of day.' });
     let nameInput = null;
     new Setting(contentEl).setName('Name').addText((t) => {
@@ -10025,6 +10042,7 @@ class NewRoutineModal extends Modal {
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText('Create').setCta().onClick(() => this.submit(state, error, b)));
+    inkFooter(actions);
     if (nameInput) window.setTimeout(() => nameInput.focus(), 0);
   }
   async submit(state, errorEl, btn) {
@@ -10066,9 +10084,8 @@ class NewHabitModal extends Modal {
       name: '', cadence: 'daily', cadenceDays: ['mon', 'wed', 'fri'], monthDay: '1',
       startedOn: todayStr(),
     };
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' NEW HABIT' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'New habit' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: 'One yes or no per day.' });
     let nameInput = null;
     new Setting(contentEl).setName('Name').addText((t) => {
@@ -10118,6 +10135,7 @@ class NewHabitModal extends Modal {
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText('Create').setCta().onClick(() => this.submit(state, error, b)));
+    inkFooter(actions);
     showFor(state.cadence);
     if (nameInput) window.setTimeout(() => nameInput.focus(), 0);
   }
@@ -10154,9 +10172,8 @@ class RenameHabitModal extends Modal {
     const state = { name: this.habit.name };
     let error = null;
     let btn = null;
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' RENAME HABIT' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Rename habit' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: this.habit.name });
     let input = null;
     new Setting(contentEl)
@@ -10176,6 +10193,7 @@ class RenameHabitModal extends Modal {
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
     actions.addButton((b) => { btn = b; b.setButtonText('Rename').setCta().onClick(() => this.submit(state, error, b)); });
+    inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
   async submit(state, errorEl, btn) {
@@ -10208,7 +10226,7 @@ function noonLine(settings) {
   el.className = s.lunchEnabled ? 'iplan-noon is-lunch' : 'iplan-noon';
   el.setAttribute('role', 'separator');
   const label = document.createElement('span');
-  label.className = 'iplan-split-time';
+  label.className = 'iplan-split-time ik-chip';
   label.textContent = noonLineText(s);
   el.setAttribute('aria-label', s.lunchEnabled
     ? `Lunch, ${s.lunchStart || '12:30'} to ${s.lunchEnd || '13:30'}`
@@ -10220,6 +10238,17 @@ function noonLineText(s) {
   return s && s.lunchEnabled
     ? `${s.lunchStart || '12:30'} - ${s.lunchEnd || '13:30'} LUNCH`
     : ((s && s.splitTime) || '13:00');
+}
+
+// The board's Add task key: a bare N, outside any field or open modal.
+function boardAddKey(e) {
+  if (!e || e.defaultPrevented || e.isComposing || e.repeat) return false;
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key !== 'n' && e.key !== 'N') return false;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return false;
+  if (typeof document !== 'undefined' && document.querySelector && document.querySelector('.modal-container')) return false;
+  return true;
 }
 
 class PlannerBoardView extends ItemView {
@@ -10241,6 +10270,15 @@ class PlannerBoardView extends ItemView {
     this.contentEl.addClass('iplan-root');
     markInkPlugin(this.contentEl, this.plugin.manifest.id);
     this.render();
+    // N opens Quick add while the board is the active view (0.25.0): the key
+    // the masthead's Add task shows. Never while typing, never with a
+    // modifier, so no Obsidian hotkey and no field loses a keystroke.
+    this.registerDomEvent(document, 'keydown', (e) => {
+      if (!boardAddKey(e)) return;
+      if (this.app.workspace.getActiveViewOfType(PlannerBoardView) !== this) return;
+      e.preventDefault();
+      new QuickAddModal(this.app, this.plugin).open();
+    });
     // Minute tick keeps the now-rail honest.
     this.registerInterval(window.setInterval(() => this.updateNowRail(), 60000));
     if (this.plugin.anySourceConfigured() && !this.plugin.lastSyncAt && !this.plugin.syncing) {
@@ -10287,12 +10325,11 @@ class PlannerBoardView extends ItemView {
 
     /* ---- masthead ---- */
     const head = el.createDiv({ cls: 'iplan-masthead' });
-    const kicker = head.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' ICOR PLANNER' });
+    const kicker = head.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'ICOR Planner' });
     const titleRow = head.createDiv({ cls: 'iplan-title-row' });
     titleRow.createEl('h1', {
-      cls: 'iplan-title',
+      cls: 'iplan-title ik-title',
       text: isDay
         ? fmtDayTitle(this.day, today)
         : (this.weekStart === mondayOf(today) ? 'This Week.' : 'The Week.'),
@@ -10300,29 +10337,29 @@ class PlannerBoardView extends ItemView {
 
     const nav = titleRow.createDiv({ cls: 'iplan-nav' });
     // WEEK | DAY segment switch
-    const seg = nav.createDiv({ cls: 'iplan-seg' });
+    const seg = nav.createDiv({ cls: 'iplan-seg ik-seg' });
     const mkSeg = (label, mode) => {
-      const b = seg.createEl('button', { cls: 'iplan-seg-btn', text: label });
+      const b = seg.createEl('button', { cls: 'iplan-seg-btn', text: label, attr: { type: 'button', 'aria-pressed': String(this.mode === mode) } });
       if (this.mode === mode) b.addClass('is-active');
       b.addEventListener('click', () => this.setMode(mode));
     };
-    mkSeg('WEEK', 'week');
-    mkSeg('DAY', 'day');
+    mkSeg('Week', 'week');
+    mkSeg('Day', 'day');
     const mkNavBtn = (icon, label, fn) => {
-      const b = nav.createEl('button', { cls: 'iplan-nav-btn', attr: { 'aria-label': label } });
+      const b = nav.createEl('button', { cls: 'iplan-nav-btn ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
       b.addEventListener('click', fn);
       return b;
     };
     if (isDay) {
       mkNavBtn('chevron-left', 'Previous day', () => this.setDay(addDays(this.day, -1)));
-      const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today', text: 'TODAY' });
+      const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today ik-btn ik-btn--sm ik-btn--ghost', text: 'Today', attr: { type: 'button' } });
       todayBtn.addEventListener('click', () => this.setDay(todayStr()));
       mkNavBtn('chevron-right', 'Next day', () => this.setDay(addDays(this.day, 1)));
-      nav.createSpan({ cls: 'iplan-week-label', text: fmtDayLabel(this.day) });
+      nav.createSpan({ cls: 'iplan-week-label', text: fmtDayLabelShown(this.day) });
     } else {
       mkNavBtn('chevron-left', 'Previous week', () => this.setWeek(addDays(this.weekStart, -7)));
-      const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today', text: 'TODAY' });
+      const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today ik-btn ik-btn--sm ik-btn--ghost', text: 'Today', attr: { type: 'button' } });
       todayBtn.addEventListener('click', () => this.setWeek(mondayOf(todayStr())));
       mkNavBtn('chevron-right', 'Next week', () => this.setWeek(addDays(this.weekStart, 7)));
       nav.createSpan({ cls: 'iplan-week-label', text: fmtWeekLabel(this.weekStart) });
@@ -10331,10 +10368,19 @@ class PlannerBoardView extends ItemView {
     // daily highlights of that week, one click from the board it plans.
     mkNavBtn('list-checks', 'Open the week note',
       () => this.plugin.openWeek(isoWeekOf(isDay ? this.day : this.weekStart)));
-    const syncBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-sync-btn', attr: { 'aria-label': 'Sync now' } });
+    const syncBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-sync-btn ik-icon-btn', attr: { type: 'button', 'aria-label': 'Sync now' } });
     setIcon(syncBtn, 'refresh-cw');
     if (this.plugin.syncing) syncBtn.addClass('is-syncing');
     syncBtn.addEventListener('click', () => this.plugin.syncNow(true));
+    // The board's one marker (0.25.0): Add task, with its key. N on the
+    // board opens the same Quick add (PlannerBoardView's scope).
+    const addBtn = nav.createEl('button', {
+      cls: 'iplan-add-task ik-btn ik-btn--sm ik-btn--marker',
+      attr: { type: 'button', 'aria-keyshortcuts': 'N', 'aria-label': 'Add a task (N)' },
+    });
+    addBtn.createSpan({ text: 'Add task' });
+    addBtn.createSpan({ cls: 'ik-key', text: 'N', attr: { 'aria-hidden': 'true' } });
+    addBtn.addEventListener('click', () => new QuickAddModal(this.app, this.plugin).open());
 
     /* ---- source status line (only when something needs saying) ---- */
     const notices = [];
@@ -10429,11 +10475,12 @@ class PlannerBoardView extends ItemView {
       // Two cards a day (0.24.0): the morning, with the day's head, and the
       // afternoon, the board's ground between them where the lunch line runs.
       const amPart = col.createDiv({ cls: 'iplan-day-part is-am' });
+      amPart.addClass('ik-card');
       let pmPart = null;
       const colHead = amPart.createDiv({ cls: 'iplan-day-head' });
-      colHead.createSpan({ cls: 'iplan-day-name', text: DAY_NAMES[dayIdx] });
+      colHead.createSpan({ cls: 'iplan-day-name', text: capitalize(DAY_NAMES[dayIdx].toLowerCase()) });
       colHead.createSpan({ cls: 'iplan-day-date', text: fmtDayNum(day) });
-      if (day === today) colHead.createSpan({ cls: 'iplan-day-now', text: 'NOW' });
+      if (day === today) colHead.createSpan({ cls: 'iplan-day-now ik-chip', text: 'Today' });
 
       const allDay = allDayByDay.get(day) || [];
       if (allDay.length) {
@@ -10514,7 +10561,8 @@ class PlannerBoardView extends ItemView {
         cd.className = 'iplan-countdown';
         const track = document.createElement('div');
         track.className = 'iplan-countdown-track';
-        const fill = document.createElement('div');
+        track.classList.add('ik-meter');
+        const fill = document.createElement('i');
         fill.className = 'iplan-countdown-fill';
         track.appendChild(fill);
         const cdLabel = document.createElement('span');
@@ -10573,7 +10621,7 @@ class PlannerBoardView extends ItemView {
         b.className = 'iplan-habits is-empty';
         const h = document.createElement('div');
         h.className = 'iplan-habits-head';
-        h.textContent = 'NO HABITS';
+        h.textContent = 'No habits';
         b.appendChild(h);
         return b;
       })();
@@ -10617,9 +10665,9 @@ class PlannerBoardView extends ItemView {
     if (laneEmpty) wrap.addClass('is-empty-lane');
     const label = `Add a task to ${fmtDayLabel(day)}, ${half === 'am' ? 'morning' : 'afternoon'}`;
     if (this.laneAddOpen !== key) {
-      const btn = wrap.createEl('button', { cls: 'iplan-lane-add-btn', attr: { type: 'button', 'aria-label': label } });
-      btn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
-      btn.createSpan({ text: 'ADD' });
+      const btn = wrap.createEl('button', { cls: 'iplan-lane-add-btn ik-btn ik-btn--sm ik-btn--ghost', attr: { type: 'button', 'aria-label': label } });
+      setIcon(btn.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
+      btn.createSpan({ text: 'Add' });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.laneAddOpen = key;
@@ -10628,7 +10676,7 @@ class PlannerBoardView extends ItemView {
       });
       return;
     }
-    const input = wrap.createEl('input', {
+    const input = wrap.createDiv({ cls: 'ik-field iplan-add-field' }).createEl('input', {
       cls: 'iplan-add-input iplan-lane-add-input',
       attr: { type: 'text', placeholder: 'Task, then Enter', 'aria-label': label, enterkeyhint: 'done', autocomplete: 'off', spellcheck: 'false' },
     });
@@ -10689,7 +10737,7 @@ class PlannerBoardView extends ItemView {
       if (seg) {
         this._countdown.wrap.dataset.seg = seg.name.toLowerCase();
         this._countdown.fill.style.width = `${Math.round(seg.pct * 100)}%`;
-        this._countdown.label.textContent = `${seg.name} \u00b7 ${fmtLeft(seg.leftMin)}`;
+        this._countdown.label.textContent = `${capitalize(seg.name.toLowerCase())} \u00b7 ${fmtLeft(seg.leftMin)}`;
       }
     }
   }
@@ -10738,18 +10786,18 @@ function trayVisibleTabs(contextIsBoard) {
 // this panel "your tasks"); the id stays 'sync' so nothing persisted or
 // wired to it needs a migration.
 function trayTabLabel(tab) {
-  if (tab === 'sync') return 'TASKS';
+  if (tab === 'sync') return 'Tasks';
   // 'goals' renders as PINNED since 0.14.0: the tab lists tasks pinned to the
   // week, and "Goal" is the My Life note's word (ruling 2026-09-15). The id
   // stays 'goals' so nothing persisted or wired to it needs a migration, the
   // same reason 'sync' still renders as TASKS.
-  if (tab === 'goals') return 'PINNED';
-  return tab.toUpperCase();
+  if (tab === 'goals') return 'Pinned';
+  return capitalize(tab);
 }
 
 // The tray section head, and the whole surface's name for the starred task.
-const PINNED_SECTION_HEAD = 'PINNED THIS WEEK';
-// The spoken name of a tab (the label is uppercase for the eye only).
+const PINNED_SECTION_HEAD = 'Pinned this week';
+// The spoken name of a tab.
 function trayTabName(tab) {
   const l = trayTabLabel(tab);
   return l.charAt(0) + l.slice(1).toLowerCase();
@@ -11029,13 +11077,10 @@ class PlannerTrayView extends ItemView {
     this.index = buildItemIndex(items);
 
     const head = el.createDiv({ cls: 'iplan-tray-head' });
-    const kicker = head.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' YOUR TASKS ' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ` ${trayTabLabel(this.activeTab)}` });
+    const kicker = head.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: `Your tasks \u00b7 ${trayTabLabel(this.activeTab)}` });
     // The sync button stays visible on every tab: it syncs everything.
-    const syncBtn = head.createEl('button', { cls: 'iplan-nav-btn iplan-sync-btn', attr: { 'aria-label': 'Sync now' } });
+    const syncBtn = head.createEl('button', { cls: 'iplan-nav-btn iplan-sync-btn ik-icon-btn', attr: { type: 'button', 'aria-label': 'Sync now' } });
     setIcon(syncBtn, 'refresh-cw');
     if (this.plugin.syncing) syncBtn.addClass('is-syncing');
     syncBtn.addEventListener('click', () => this.plugin.syncNow(true));
@@ -11045,7 +11090,7 @@ class PlannerTrayView extends ItemView {
     // and the stylesheet shows the glyph alone below 300px of tray width;
     // the spoken name is the aria-label either way.
     const tabsRow = el.createDiv({ cls: 'iplan-tray-tabs' });
-    const seg = tabsRow.createDiv({ cls: 'iplan-seg', attr: { role: 'tablist', 'aria-label': 'Tray panel' } });
+    const seg = tabsRow.createDiv({ cls: 'iplan-seg ik-seg', attr: { role: 'tablist', 'aria-label': 'Tray panel' } });
     for (const tab of trayVisibleTabs(this.contextIsBoard)) {
       const b = seg.createEl('button', {
         cls: 'iplan-seg-btn',
@@ -11085,12 +11130,12 @@ class PlannerTrayView extends ItemView {
     const abandoned = all.filter((h) => h.status === 'abandoned');
     const legacy = s.habitsEnabled === false ? [] : (this.plugin.legacyHabits || []);
     const sec = el.createDiv({ cls: 'iplan-tray-section' });
-    const head = sec.createDiv({ cls: 'iplan-tray-section-head' });
-    head.createSpan({ text: 'HABITS' });
+    const head = sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head' });
+    head.createSpan({ text: 'Habits' });
     const tools = head.createDiv({ cls: 'iplan-habits-tools' });
-    const newBtn = tools.createEl('button', { cls: 'iplan-action is-quiet', attr: { type: 'button', 'aria-label': 'New habit' } });
-    newBtn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
-    newBtn.createSpan({ text: 'NEW' });
+    const newBtn = tools.createEl('button', { cls: 'iplan-action is-quiet ik-btn ik-btn--sm ik-btn--ghost', attr: { type: 'button', 'aria-label': 'New habit' } });
+    setIcon(newBtn.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
+    newBtn.createSpan({ text: 'New' });
     newBtn.addEventListener('click', () => this.plugin.openNewHabit());
     const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
     if (s.habitsEnabled === false) {
@@ -11101,7 +11146,7 @@ class PlannerTrayView extends ItemView {
     if (legacy.length) {
       const note = body.createDiv({ cls: 'iplan-tray-note is-unconfigured iplan-habits-move' });
       note.createSpan({ text: `${legacy.length} habit${legacy.length === 1 ? '' : 's'} still in ${this.plugin.habitsFolder()}. Your habits live in My Life now.` });
-      const move = note.createEl('button', { cls: 'iplan-action', text: 'Move to My Life', attr: { type: 'button' } });
+      const move = note.createEl('button', { cls: 'iplan-action ik-btn ik-btn--sm', text: 'Move to My Life', attr: { type: 'button' } });
       move.addEventListener('click', async () => { move.disabled = true; await this.plugin.moveLegacyHabits(); });
     }
     if (!live.length) {
@@ -11116,7 +11161,7 @@ class PlannerTrayView extends ItemView {
         cls: 'iplan-habits-archived-head',
         attr: { type: 'button', 'aria-expanded': this._archivedOpen ? 'true' : 'false' },
       });
-      ahead.createSpan({ text: 'ABANDONED' });
+      ahead.createSpan({ text: 'Abandoned' });
       ahead.createSpan({ cls: 'iplan-tray-count', text: String(abandoned.length) });
       ahead.addEventListener('click', () => {
         this._archivedOpen = !this._archivedOpen;
@@ -11127,7 +11172,7 @@ class PlannerTrayView extends ItemView {
       for (const h of abandoned) abody.appendChild(this.renderHabitRow(h));
     }
     const foot = el.createDiv({ cls: 'iplan-tray-foot' });
-    foot.createSpan({ text: `A HABIT IS YOUR MY LIFE NOTE: ITS RHYTHM IS SET HERE. CHECK-INS GO TO ${this.plugin.habitsFolder().toUpperCase()}/.` });
+    foot.createSpan({ text: `A habit is your My Life note: its rhythm is set here. Check-ins go to ${this.plugin.habitsFolder()}/.` });
   }
 
   // One row: the name (a button that opens the note), the status chip, the
@@ -11146,9 +11191,9 @@ class PlannerTrayView extends ItemView {
       attr: { type: 'button', 'aria-label': `Open ${h.name}` },
     });
     name.addEventListener('click', () => this.openHabitNote(h.path));
-    top.createSpan({ cls: 'iplan-chip', text: m.statusLabel });
+    top.createSpan({ cls: 'iplan-chip ik-chip', text: m.statusLabel });
     const menuBtn = top.createEl('button', {
-      cls: 'iplan-nav-btn iplan-habit-menu-btn',
+      cls: 'iplan-nav-btn iplan-habit-menu-btn ik-icon-btn',
       attr: { type: 'button', 'aria-label': `Menu for ${h.name}`, 'aria-haspopup': 'menu' },
     });
     setIcon(menuBtn, 'more-horizontal');
@@ -11244,7 +11289,7 @@ class PlannerTrayView extends ItemView {
 
     const dayHead = el.createDiv({ cls: 'iplan-tray-agenda-head' });
     dayHead.createSpan({ cls: 'iplan-tray-agenda-title', text: fmtDayTitle(today, today) });
-    dayHead.createSpan({ cls: 'iplan-week-label', text: fmtDayLabel(today) });
+    dayHead.createSpan({ cls: 'iplan-week-label', text: fmtDayLabelShown(today) });
 
     if (model.allDay.length) {
       const band = el.createDiv({ cls: 'iplan-tray-allday' });
@@ -11258,7 +11303,7 @@ class PlannerTrayView extends ItemView {
 
     for (const half of ['am', 'pm']) {
       const sec = el.createDiv({ cls: 'iplan-tray-section' });
-      sec.createDiv({ cls: 'iplan-tray-section-head', text: half === 'am' ? 'MORNING' : 'AFTERNOON' });
+      sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head', text: half === 'am' ? 'Morning' : 'Afternoon' });
       const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
       const seq = model[half];
       if (!seq.length) {
@@ -11290,7 +11335,7 @@ class PlannerTrayView extends ItemView {
   renderGoals(el, items) {
     const goals = items.filter((i) => i.weeklyGoal && !isDone(i));
     const sec = el.createDiv({ cls: 'iplan-tray-section' });
-    sec.createDiv({ cls: 'iplan-tray-section-head', text: PINNED_SECTION_HEAD });
+    sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head', text: PINNED_SECTION_HEAD });
     const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
     if (!goals.length) {
       body.createDiv({ cls: 'iplan-tray-note', text: 'Nothing pinned to this week yet. Pin one from a card’s menu.' });
@@ -11335,15 +11380,15 @@ class PlannerTrayView extends ItemView {
     const wrap = el.createDiv({ cls: 'iplan-tray-add' });
     if (!this.composerOpen) {
       const btn = wrap.createEl('button', {
-        cls: 'iplan-action is-quiet',
+        cls: 'iplan-action is-quiet ik-btn ik-btn--sm',
         attr: { type: 'button', 'aria-label': 'Add a task' },
       });
-      btn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
-      btn.createSpan({ text: 'ADD TASK' });
+      setIcon(btn.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
+      btn.createSpan({ text: 'Add task' });
       btn.addEventListener('click', () => this.openComposer());
       return;
     }
-    const input = wrap.createEl('input', {
+    const input = wrap.createDiv({ cls: 'ik-field iplan-add-field' }).createEl('input', {
       cls: 'iplan-add-input',
       attr: {
         type: 'text', placeholder: 'Call the plumber tomorrow p2',
@@ -11401,11 +11446,11 @@ class PlannerTrayView extends ItemView {
     const leftOver = leftOverItems(items, today);
     if (leftOver.length) {
       const sec = el.createDiv({ cls: 'iplan-tray-section iplan-leftover' });
-      const head = sec.createDiv({ cls: 'iplan-tray-section-head' });
-      head.createSpan({ text: 'LEFT OVER' });
+      const head = sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head' });
+      head.createSpan({ text: 'Left over' });
       head.createSpan({ cls: 'iplan-tray-count', text: String(leftOver.length) });
       const all = head.createEl('button', {
-        cls: 'iplan-action iplan-leftover-action', attr: { type: 'button' }, text: 'Plan all today',
+        cls: 'iplan-action iplan-leftover-action ik-btn ik-btn--sm', attr: { type: 'button' }, text: 'Plan all today',
       });
       all.addEventListener('click', (e) => { e.stopPropagation(); this.plugin.planAllToday(leftOver); });
       for (const it of leftOver) sec.appendChild(renderCard(this.plugin, it, 'tray', this));
@@ -11418,7 +11463,7 @@ class PlannerTrayView extends ItemView {
     const goals = items.filter((i) => i.weeklyGoal && !isDone(i) && !leftOverPaths.has(i.path));
     if (goals.length) {
       const sec = el.createDiv({ cls: 'iplan-tray-section' });
-      sec.createDiv({ cls: 'iplan-tray-section-head', text: PINNED_SECTION_HEAD });
+      sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head', text: PINNED_SECTION_HEAD });
       for (const g of goals) sec.appendChild(renderCard(this.plugin, g, 'tray', this));
     }
 
@@ -11444,9 +11489,9 @@ class PlannerTrayView extends ItemView {
         });
 
       const sec = el.createDiv({ cls: 'iplan-tray-section' });
-      const headRow = sec.createDiv({ cls: 'iplan-tray-section-head is-clickable' });
+      const headRow = sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head is-clickable' });
       headRow.appendChild(sourceMarkEl(key));
-      headRow.createSpan({ text: ` ${meta.label.toUpperCase()}` });
+      headRow.createSpan({ text: meta.label });
       headRow.createSpan({ cls: 'iplan-tray-count', text: String(list.length) });
       const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
       if (this.collapsed[key]) sec.addClass('is-collapsed');
@@ -11464,7 +11509,7 @@ class PlannerTrayView extends ItemView {
         const note = body.createDiv({ cls: 'iplan-tray-note is-unconfigured' });
         note.createSpan({ text: state.text });
         const connect = note.createEl('button', {
-          cls: 'iplan-action',
+          cls: 'iplan-action ik-btn ik-btn--sm',
           attr: { type: 'button', 'aria-label': `Connect ${meta.label}` },
           text: state.kind === 'unconfigured-device' ? TRAY_COPY.connectDeviceAction : TRAY_COPY.connectAction,
         });
@@ -11489,13 +11534,13 @@ class PlannerTrayView extends ItemView {
       const lead = el.createDiv({ cls: 'iplan-tray-lead' });
       lead.createDiv({ cls: 'iplan-tray-lead-text', text: TRAY_COPY.lead });
       const cta = lead.createEl('button', {
-        cls: 'iplan-action is-quiet', attr: { type: 'button' }, text: TRAY_COPY.leadAction,
+        cls: 'iplan-action is-quiet ik-btn ik-btn--sm ik-btn--ghost', attr: { type: 'button' }, text: TRAY_COPY.leadAction,
       });
       cta.addEventListener('click', () => this.plugin.openPluginSettings());
     }
 
     const foot = el.createDiv({ cls: 'iplan-tray-foot' });
-    foot.createSpan({ text: 'DRAG A CARD ONTO THE WEEK. DROP IT BACK HERE TO UNSCHEDULE.' });
+    foot.createSpan({ text: 'Drag a card onto the week. Drop it back here to unschedule.' });
   }
 }
 
@@ -11526,9 +11571,8 @@ class LinkNoteModal extends Modal {
     // the editor and pressing Save.
     const state = { name: this.item.linkedNoteTarget || '' };
     let input = null;
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' LINK A NOTE' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Link a note' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: this.item.title });
     new Setting(contentEl)
       .setName('Linked note')
@@ -11549,6 +11593,7 @@ class LinkNoteModal extends Modal {
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText('Clear').onClick(() => this.submit('')));
     actions.addButton((b) => b.setButtonText('Save').setCta().onClick(() => this.submit(state.name)));
+    inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
   async submit(raw) {
@@ -11702,10 +11747,10 @@ class TaskDetail {
     this.item = item;
     if (!item) {
       const gone = host.createDiv({ cls: 'iplan-task-gone' });
-      gone.createDiv({ cls: 'iplan-kicker', text: 'TASK' });
+      gone.createDiv({ cls: 'iplan-kicker ik-meta', text: 'Task' });
       gone.createDiv({ text: 'This task is no longer here. It was deleted, or moved out of the planner.' });
       if (this.ctx.close) {
-        const b = gone.createEl('button', { text: 'Close' });
+        const b = gone.createEl('button', { cls: 'ik-btn', text: 'Close' });
         b.addEventListener('click', () => this.ctx.close());
       }
       return;
@@ -11731,7 +11776,7 @@ class TaskDetail {
     }
     const tools = bar.createDiv({ cls: 'iplan-task-tools' });
     const tool = (icon, label, fn) => {
-      const b = tools.createEl('button', { cls: 'iplan-task-tool clickable-icon', attr: { type: 'button', 'aria-label': label } });
+      const b = tools.createEl('button', { cls: 'iplan-task-tool ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
       b.addEventListener('click', (e) => { e.preventDefault(); fn(b); });
       return b;
@@ -11753,7 +11798,7 @@ class TaskDetail {
     check.addEventListener('click', () => plugin.toggleDoneLocal(this.path));
     if (caps.title) {
       const title = head.createEl('textarea', {
-        cls: 'iplan-task-title iplan-task-title-input',
+        cls: 'iplan-task-title ik-title iplan-task-title-input',
         attr: { rows: '1', 'aria-label': 'Task name', spellcheck: 'true' },
       });
       title.value = item.title;
@@ -11772,7 +11817,7 @@ class TaskDetail {
         else { title.value = item.title; fit(); }
       });
     } else {
-      head.createEl('h2', { cls: 'iplan-task-title', text: item.title });
+      head.createEl('h2', { cls: 'iplan-task-title ik-title', text: item.title });
     }
 
     const desc = main.createDiv({ cls: 'iplan-task-desc' });
@@ -11782,7 +11827,7 @@ class TaskDetail {
     if (kids.length) {
       const subs = main.createDiv({ cls: 'iplan-task-subs' });
       const c = subtaskCounter(item, index);
-      const sh = subs.createDiv({ cls: 'iplan-task-section-head' });
+      const sh = subs.createDiv({ cls: 'iplan-task-section-head ik-section-head' });
       sh.createSpan({ text: 'Subtasks' });
       sh.createSpan({ cls: 'iplan-task-section-count', text: `${c.done} of ${c.total}` });
       for (const k of kids) {
@@ -11809,7 +11854,7 @@ class TaskDetail {
       else setIcon(ic, r.icon);
       if (r.chips) {
         const chips = value.createSpan({ cls: 'iplan-task-chips' });
-        for (const t of r.chips) chips.createSpan({ cls: 'iplan-chip', text: t });
+        for (const t of r.chips) chips.createSpan({ cls: 'iplan-chip ik-chip', text: t });
       } else {
         value.createSpan({ cls: 'iplan-task-prop-text', text: r.text });
       }
@@ -11817,7 +11862,7 @@ class TaskDetail {
       if (r.key === 'source') value.createSpan({ cls: 'iplan-task-prop-go', text: 'Open' });
       value.addEventListener('click', () => this.act(r.action, item, value, menuView));
       if (r.key === 'linked' && item.linkedNote) {
-        const open = row.createEl('button', { cls: 'iplan-task-prop-open clickable-icon', attr: { type: 'button', 'aria-label': `Open ${item.linkedNote}` } });
+        const open = row.createEl('button', { cls: 'iplan-task-prop-open ik-icon-btn', attr: { type: 'button', 'aria-label': `Open ${item.linkedNote}` } });
         setIcon(open, 'arrow-up-right');
         open.addEventListener('click', () => {
           const f = linkedFileOf(this.app, item.linkedNoteTarget, item.path);
@@ -12170,7 +12215,7 @@ function renderMonthCalendar(el, o) {
   const cal = el.createDiv({ cls: 'iplan-cal' });
   const head = cal.createDiv({ cls: 'iplan-cal-head' });
   const nav = (icon, label, month) => {
-    const b = head.createEl('button', { cls: 'iplan-cal-nav clickable-icon', attr: { type: 'button', 'aria-label': label } });
+    const b = head.createEl('button', { cls: 'iplan-cal-nav ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
     setIcon(b, icon);
     b.addEventListener('click', () => o.onMonth(month));
     return b;
@@ -12179,7 +12224,7 @@ function renderMonthCalendar(el, o) {
   head.createDiv({ cls: 'iplan-cal-title', text: fmtMonthTitle(o.month) });
   nav('chevron-right', 'Next month', addMonths(o.month, 1));
   if (o.month !== monthOf(o.today)) {
-    const back = head.createEl('button', { cls: 'iplan-cal-today', text: 'Today', attr: { type: 'button' } });
+    const back = head.createEl('button', { cls: 'iplan-cal-today ik-btn ik-btn--sm ik-btn--ghost', text: 'Today', attr: { type: 'button' } });
     back.addEventListener('click', () => o.onMonth(monthOf(o.today), o.today));
   }
   const grid = cal.createDiv({ cls: 'iplan-cal-grid', attr: { role: 'grid', 'aria-label': fmtMonthTitle(o.month) } });
@@ -12226,7 +12271,7 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText) {
   crumb.createSpan({ text: crumbText });
   const tools = bar.createDiv({ cls: 'iplan-task-tools' });
   const tool = (icon, label, fn) => {
-    const b = tools.createEl('button', { cls: 'iplan-task-tool clickable-icon', attr: { type: 'button', 'aria-label': label } });
+    const b = tools.createEl('button', { cls: 'iplan-task-tool ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
     setIcon(b, icon);
     b.addEventListener('click', (e) => { e.preventDefault(); fn(b); });
     return b;
@@ -12253,7 +12298,7 @@ function pageProp(side, key, label, icon, text, opts) {
   setIcon(ic, icon);
   if (o.chips) {
     const chips = value.createSpan({ cls: 'iplan-task-chips' });
-    for (const t of o.chips) chips.createSpan({ cls: 'iplan-chip', text: t });
+    for (const t of o.chips) chips.createSpan({ cls: 'iplan-chip ik-chip', text: t });
   } else {
     value.createSpan({ cls: 'iplan-task-prop-text', text });
   }
@@ -12310,10 +12355,10 @@ class NotePage {
   gone(what) {
     this.host.empty();
     const g = this.host.createDiv({ cls: 'iplan-task-gone' });
-    g.createDiv({ cls: 'iplan-kicker', text: what.toUpperCase() });
+    g.createDiv({ cls: 'iplan-kicker ik-meta', text: capitalize(what) });
     g.createDiv({ text: `This ${what} is no longer here. It was deleted, or moved out of the planner.` });
     if (this.ctx.close) {
-      const b = g.createEl('button', { text: 'Close' });
+      const b = g.createEl('button', { cls: 'ik-btn', text: 'Close' });
       b.addEventListener('click', () => this.ctx.close());
     }
   }
@@ -12327,12 +12372,12 @@ class NotePage {
     return { file, text, fm };
   }
   dayHead(main, extra) {
-    const head = main.createDiv({ cls: 'iplan-task-section-head iplan-page-dayhead' });
+    const head = main.createDiv({ cls: 'iplan-task-section-head ik-section-head iplan-page-dayhead' });
     const word = this.selected === this.today ? 'Today' : taskDayText(this.selected, this.today);
     head.createSpan({ text: word });
     if (extra) head.createSpan({ cls: 'iplan-task-section-count', text: extra });
     if (this.selected !== this.today) {
-      const back = head.createEl('button', { cls: 'iplan-cal-today', text: 'Back to today', attr: { type: 'button' } });
+      const back = head.createEl('button', { cls: 'iplan-cal-today ik-btn ik-btn--sm ik-btn--ghost', text: 'Back to today', attr: { type: 'button' } });
       back.addEventListener('click', () => this.pick(this.today));
     }
     return head;
@@ -12391,7 +12436,7 @@ class RoutineDetail extends NotePage {
     if (ahead) daySec.createDiv({ cls: 'iplan-page-hint', text: 'A day still ahead: its steps can be ticked when it comes.' });
 
     const hist = f.main.createDiv({ cls: 'iplan-page-section' });
-    const hh = hist.createDiv({ cls: 'iplan-task-section-head' });
+    const hh = hist.createDiv({ cls: 'iplan-task-section-head ik-section-head' });
     hh.createSpan({ text: 'History' });
     const stats = monthStatsOf(this.month, today, (d) => routineDayState(routine, d, today));
     hh.createSpan({ cls: 'iplan-task-section-count', text: monthStatsText(stats) });
@@ -12464,7 +12509,7 @@ class HabitLogDetail extends NotePage {
     });
 
     const hist = f.main.createDiv({ cls: 'iplan-page-section' });
-    const hh = hist.createDiv({ cls: 'iplan-task-section-head' });
+    const hh = hist.createDiv({ cls: 'iplan-task-section-head ik-section-head' });
     hh.createSpan({ text: 'History' });
     const stats = monthStatsOf(this.month, today, (d) => habitDayState(habit, d, today));
     hh.createSpan({ cls: 'iplan-task-section-count', text: monthStatsText(stats) });
@@ -12534,10 +12579,9 @@ class QuickAddModal extends Modal {
     const { contentEl } = this;
     contentEl.addClass('iplan-quick-add');
     markInkPlugin(contentEl, this.plugin.manifest.id);
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' ADD A TASK' });
-    const input = contentEl.createEl('input', {
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Add a task' });
+    const input = contentEl.createDiv({ cls: 'ik-field iplan-add-field' }).createEl('input', {
       cls: 'iplan-add-input iplan-quick-add-input',
       attr: {
         type: 'text', placeholder: 'Call the plumber tomorrow afternoon p2',
@@ -12561,7 +12605,11 @@ class QuickAddModal extends Modal {
     });
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
-    actions.addButton((b) => b.setButtonText('Add task').setCta().onClick(() => this.submit(input.value)));
+    actions.addButton((b) => {
+      b.setButtonText('Add task').setCta().onClick(() => this.submit(input.value));
+      b.buttonEl.createSpan({ cls: 'ik-key', text: '\u21b5', attr: { 'aria-hidden': 'true' } });
+    });
+    inkFooter(actions);
     update();
     window.setTimeout(() => input.focus(), 0);
   }
@@ -12591,9 +12639,8 @@ class RenameTaskModal extends Modal {
     contentEl.addClass('iplan-habit-modal');
     contentEl.addClass('iplan-settings');
     markInkPlugin(contentEl, this.plugin.manifest.id);
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' RENAME' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Rename' });
     let value = this.item.title;
     let input = null;
     new Setting(contentEl).setName('Task').addText((t) => {
@@ -12609,6 +12656,7 @@ class RenameTaskModal extends Modal {
     const actions = new Setting(contentEl);
     actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText('Save').setCta().onClick(() => this.submit(value)));
+    inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
   async submit(value) {
@@ -12630,9 +12678,8 @@ class DueDateModal extends Modal {
     contentEl.addClass('iplan-habit-modal');
     contentEl.addClass('iplan-settings');
     markInkPlugin(contentEl, this.plugin.manifest.id);
-    const kicker = contentEl.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' DUE DATE' });
+    const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'Due date' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: this.item.title });
     let value = this.item.due || todayStr();
     new Setting(contentEl).setName('Due').addText((t) => {
@@ -12647,6 +12694,7 @@ class DueDateModal extends Modal {
       await this.plugin.setItemField(this.item.path, 'due', value);
       this.close();
     }));
+    inkFooter(actions);
   }
   onClose() { this.contentEl.empty(); }
 }
@@ -12723,22 +12771,21 @@ class PlannerWeekView extends ItemView {
 
     /* ---- masthead ---- */
     const head = el.createDiv({ cls: 'iplan-masthead' });
-    const kicker = head.createDiv({ cls: 'iplan-kicker' });
-    kicker.createSpan({ cls: 'iplan-kicker-marker', text: '/' });
-    kicker.createSpan({ text: ' ICOR PLANNER' });
+    const kicker = head.createDiv({ cls: 'iplan-kicker ik-meta' });
+    kicker.createSpan({ text: 'ICOR Planner' });
     const titleRow = head.createDiv({ cls: 'iplan-title-row' });
     titleRow.createEl('h1', {
-      cls: 'iplan-title',
+      cls: 'iplan-title ik-title',
       text: this.week === isoWeekOf(today) ? 'This Week.' : 'The Week.',
     });
     const nav = titleRow.createDiv({ cls: 'iplan-nav' });
     const mkNavBtn = (icon, label, fn) => {
-      const b = nav.createEl('button', { cls: 'iplan-nav-btn', attr: { 'aria-label': label } });
+      const b = nav.createEl('button', { cls: 'iplan-nav-btn ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
       b.addEventListener('click', fn);
     };
     mkNavBtn('chevron-left', 'Previous week', () => this.setWeek(isoWeekOf(addDays(monday || today, -7))));
-    const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today', text: 'TODAY' });
+    const todayBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-nav-today ik-btn ik-btn--sm ik-btn--ghost', text: 'Today', attr: { type: 'button' } });
     todayBtn.addEventListener('click', () => this.setWeek(isoWeekOf(today)));
     mkNavBtn('chevron-right', 'Next week', () => this.setWeek(isoWeekOf(addDays(monday || today, 7))));
     nav.createSpan({ cls: 'iplan-week-label', text: this.week });
@@ -12750,8 +12797,8 @@ class PlannerWeekView extends ItemView {
   /* ---- the weekly priorities ---- */
   renderPriorities(el) {
     const sec = el.createDiv({ cls: 'iplan-week-section' });
-    const headRow = sec.createDiv({ cls: 'iplan-tray-section-head' });
-    headRow.setText('WEEKLY PRIORITIES');
+    const headRow = sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head' });
+    headRow.setText('Weekly priorities');
     const items = this.model ? this.model.priorities : [];
     sec.createDiv({
       cls: 'iplan-week-progress',
@@ -12784,14 +12831,14 @@ class PlannerWeekView extends ItemView {
     const wrap = sec.createDiv({ cls: 'iplan-tray-add' });
     if (!this.adding) {
       const btn = wrap.createEl('button', {
-        cls: 'iplan-action is-quiet', attr: { type: 'button', 'aria-label': 'Add a priority' },
+        cls: 'iplan-action is-quiet ik-btn ik-btn--sm', attr: { type: 'button', 'aria-label': 'Add a priority' },
       });
-      btn.createSpan({ cls: 'iplan-kicker-marker', text: '+' });
-      btn.createSpan({ text: 'ADD PRIORITY' });
+      setIcon(btn.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
+      btn.createSpan({ text: 'Add priority' });
       btn.addEventListener('click', () => { this.adding = true; this.render(); });
       return;
     }
-    const input = wrap.createEl('input', {
+    const input = wrap.createDiv({ cls: 'ik-field iplan-add-field' }).createEl('input', {
       cls: 'iplan-tray-add-input',
       attr: { type: 'text', placeholder: 'One outcome for this week', 'aria-label': 'New weekly priority' },
     });
@@ -12813,7 +12860,7 @@ class PlannerWeekView extends ItemView {
   /* ---- the daily highlights ---- */
   renderHighlights(el, days, today) {
     const sec = el.createDiv({ cls: 'iplan-week-section' });
-    sec.createDiv({ cls: 'iplan-tray-section-head', text: 'DAILY HIGHLIGHTS' });
+    sec.createDiv({ cls: 'iplan-tray-section-head ik-section-head', text: 'Daily highlights' });
     const rows = new Map();
     for (const h of (this.model ? this.model.highlights : [])) rows.set(h.date, h);
     const body = sec.createDiv({ cls: 'iplan-week-list' });
@@ -12821,7 +12868,7 @@ class PlannerWeekView extends ItemView {
       const row = rows.get(day) || { date: day, text: '', done: '' };
       const line = body.createDiv({ cls: 'iplan-week-row' });
       if (day === today) line.addClass('is-today');
-      line.createSpan({ cls: 'iplan-week-day', text: fmtDayLabel(day) });
+      line.createSpan({ cls: 'iplan-week-day', text: fmtDayLabelShown(day) });
       if (day === today) this.renderTodayHighlight(line, row);
       else this.renderPastHighlight(line, row);
     }
@@ -12834,7 +12881,7 @@ class PlannerWeekView extends ItemView {
     });
     if (!row.text) label.addClass('is-empty');
     const state = markerState(row.done);
-    if (row.text) line.createSpan({ cls: `iplan-chip iplan-week-${state}`, text: state.toUpperCase() });
+    if (row.text) line.createSpan({ cls: `iplan-chip ik-chip iplan-week-${state}`, text: capitalize(state) });
   }
 
   renderTodayHighlight(line, row) {
@@ -12862,8 +12909,9 @@ class PlannerWeekView extends ItemView {
       commit();
     });
     const state = markerState(row.done);
+    const marks = line.createDiv({ cls: 'iplan-seg ik-seg', attr: { role: 'group', 'aria-label': 'How the highlight went' } });
     const mark = (marker, label) => {
-      const b = line.createEl('button', { cls: 'iplan-seg-btn', text: label, attr: { type: 'button' } });
+      const b = marks.createEl('button', { cls: 'iplan-seg-btn', text: label, attr: { type: 'button' } });
       if (markerState(marker) === state) b.addClass('is-active');
       b.setAttribute('aria-pressed', markerState(marker) === state ? 'true' : 'false');
       b.addEventListener('click', () => {
@@ -12871,9 +12919,9 @@ class PlannerWeekView extends ItemView {
         void this.plugin.markHighlight(this.week, row.date, marker);
       });
     };
-    mark('Y', 'DONE');
-    mark('N', 'NOT DONE');
-    mark('_', 'PENDING');
+    mark('Y', 'Done');
+    mark('N', 'Not done');
+    mark('_', 'Pending');
   }
 }
 
@@ -13147,13 +13195,13 @@ class IcorPlannerSettingTab extends PluginSettingTab {
       const presetSetting = new Setting(containerEl)
         .setName('Provider')
         .setDesc('Fills the host and the connection settings for a known provider. Any other IMAP host works too: type it below.');
-      const presetGroup = presetSetting.controlEl.createDiv({ cls: 'iplan-seg iplan-settings-presets', attr: { role: 'radiogroup', 'aria-label': 'Email provider preset' } });
+      const presetGroup = presetSetting.controlEl.createDiv({ cls: 'iplan-seg ik-seg iplan-settings-presets', attr: { role: 'radiogroup', 'aria-label': 'Email provider preset' } });
       const activePreset = imapActivePreset(this.plugin.settings);
       const presetButtons = [];
       for (const preset of IMAP_PRESETS) {
         const on = preset.id === activePreset;
         const btn = presetGroup.createEl('button', {
-          cls: `iplan-seg-btn${on ? ' is-active' : ''}`, text: preset.label,
+          cls: `iplan-seg-btn${on ? ' is-active is-sel' : ''}`, text: preset.label,
           attr: { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on || (!activePreset && preset === IMAP_PRESETS[0]) ? '0' : '-1', 'data-preset': preset.id },
         });
         btn.addEventListener('click', async () => {
@@ -13390,14 +13438,14 @@ class IcorPlannerSettingTab extends PluginSettingTab {
           'https://... or webcal://...', `iCal address of calendar ${i + 1} (kept secret)`);
       }
       const group = row.controlEl.createDiv({
-        cls: 'iplan-seg iplan-settings-presets iplan-settings-swatches',
+        cls: 'iplan-seg ik-seg iplan-settings-presets iplan-settings-swatches',
         attr: { role: 'radiogroup', 'aria-label': `Colour of calendar ${i + 1}` },
       });
       const swatchButtons = [];
       for (let c = 1; c <= CALENDAR_SWATCHES; c++) {
         const on = clampSwatch(feed.color) === c;
         const btn = group.createEl('button', {
-          cls: `iplan-seg-btn iplan-swatch iplan-swatch-${c}${on ? ' is-active' : ''}`, text: String(c),
+          cls: `iplan-seg-btn iplan-swatch iplan-swatch-${c}${on ? ' is-active is-sel' : ''}`, text: String(c),
           attr: {
             type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false',
             'aria-label': CALENDAR_SWATCH_NAMES[c - 1], tabindex: on ? '0' : '-1',

@@ -201,7 +201,8 @@ test('the settings tab wires the probe and the presets accessibly', () => {
   assert.match(code, /imapPresetFields\(preset\)/, 'a chip applies the preset through the pure mapper');
   assert.equal((code.match(/= imapPreflight\(opts, user, pass\)/g) || []).length, 2, 'the probe and the sync share one preflight');
   const css = fs.readFileSync(require('node:path').join(require('node:path').dirname(T.__mainPath), 'styles.css'), 'utf8');
-  assert.match(css, /\.iplan-settings-presets button\.iplan-seg-btn/, 'the chips ride the segmented-control rules');
+  assert.match(code, /cls: 'iplan-seg ik-seg iplan-settings-presets'/, 'the chips are the kit\'s segmented control');
+  assert.match(css, /\.ik-seg\.ik-seg > button/, 'which the bundled kit draws');
   assert.match(css, /\.setting-item-description\.is-ok \{ color: var\(--iplan-success\); \}/, 'the ok colour is a token');
   assert.match(css, /\.setting-item-description\.is-failed \{ color: var\(--iplan-overdue\); \}/, 'the failed colour is a token');
 });

@@ -73,23 +73,24 @@ test('the 2026-08-30 controls are stated at (0,2,0) and ride tokens only', () =>
     assert.ok(block.includes(`.iplan-tray-root ${sel}`), `${sel} must be stated under .iplan-tray-root`);
   }
 
-  // The two new aliases are declared on the token block, not invented inline.
+  // The two aliases are declared on the token block, not invented inline,
+  // and alias the kit's tokens (0.25.0).
   for (const alias of ['--iplan-line-rest', '--iplan-hairline-subtle']) {
-    assert.match(css, new RegExp(`${alias}: var\\(--ink-`), `${alias} must alias an --ink-* token`);
+    assert.match(css, new RegExp(`${alias}: var\\(--ik-`), `${alias} must alias an --ik-* token`);
   }
 });
 
-test('the focus ring is switched off in exactly one place, with its replacement', () => {
-  // A local ring switch-off is allowed only where the replacement carries two channels.
-  // If outline:none ever spreads, this goes red and someone has to justify it.
-  // Declarations only. The prose above the rule says "outline:none" too, and a
-  // gate that counts its own explanation is not counting the code.
-  const offs = css.match(/^\s*outline:\s*none\s*;/gm) || [];
-  assert.equal(offs.length, 1, `outline:none appears ${offs.length} times; exactly one is sanctioned`);
-  const i = css.indexOf('outline: none');
-  const around = css.slice(i - 400, i + 40);
-  assert.match(around, /border-bottom-color: var\(--iplan-marker\)/, 'channel 1: hue on the border');
-  assert.match(around, /box-shadow: 0 1px 0 0 var\(--iplan-marker\)/, 'channel 2: a stroke that was not there at rest');
+test('the Planner switches no focus ring off; the kit\'s field carries its own two channels', () => {
+  // 0.25.0: the add-task field is the kit's well. Its input is the one place
+  // a ring is off, inside the kit, because the well around it changes two
+  // channels on focus (a stronger edge and a halo). The Planner's own rules
+  // switch nothing off, and every control of its own gets the keyboard ring.
+  // Declarations only: the prose may say "outline:none" too.
+  const own = fs.readFileSync(path.join(root, 'src', 'planner.css'), 'utf8');
+  const offs = own.match(/^\s*outline:\s*none\s*;/gm) || [];
+  assert.equal(offs.length, 0, `outline:none appears ${offs.length} times in src/planner.css`);
+  assert.match(css, /\.ik-field\.ik-field:focus-within \{ box-shadow: inset 0 0 0 1px var\(--ik-border-2[^;]*, 0 0 0 3px var\(--ik-fill/, 'the kit field: edge and halo');
+  assert.match(own, /:focus-visible \{\n  outline: 1\.5px solid var\(--ik-marker, var\(--interactive-accent\)\);\n  outline-offset: 2px;/, 'the keyboard ring on every Planner control');
 });
 
 test('touch targets are expanded on coarse pointers, not on hover', () => {

@@ -63,9 +63,9 @@ test('THE RULING: the starred item keeps its key and loses the word', () => {
   assert.match(main, /weeklyGoal: fm\.weekly_goal === true/, 'the frontmatter key is still weekly_goal');
   assert.match(main, /'weekly_goal: false'/, 'a new synced note still writes the key');
   // The labels are the ruling's.
-  assert.equal(T.PINNED_SECTION_HEAD, 'PINNED THIS WEEK');
-  assert.equal(T.trayTabLabel('goals'), 'PINNED');
-  assert.match(main, /text: 'WEEK' \}\);/, 'the chip says WEEK');
+  assert.equal(T.PINNED_SECTION_HEAD, 'Pinned this week');
+  assert.equal(T.trayTabLabel('goals'), 'Pinned');
+  assert.match(main, /text: 'Week' \}\);/, 'the chip says Week');
   assert.match(main, /'Unpin from this week' : 'Pin to this week'/, 'the menu pins and unpins');
   assert.ok(!/'WEEKLY GOALS'/.test(main), 'no surface says WEEKLY GOALS any more');
   assert.ok(!/Mark as weekly goal/.test(main), 'no surface offers to mark a weekly goal');

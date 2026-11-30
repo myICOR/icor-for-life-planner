@@ -219,10 +219,11 @@ test('the stylesheet carries the strip on the token aliases and no raw hex, and 
   assert.match(block, /min-height: 32px/);
   assert.match(block, /background: var\(--iplan-surface\)/);
   assert.match(block, /border-bottom: 1px solid var\(--iplan-hairline\)/);
-  assert.match(block, /\.iplan-next-strip\.is-urgent \.iplan-next-strip-count \{ color: var\(--iplan-marker\)/,
-    'the marker is state ink on the countdown only');
+  assert.match(block, /\.iplan-next-strip\.is-urgent \.iplan-next-strip-count \{ color: var\(--iplan-paper\); font-weight: 600; \}/,
+    'inside fifteen minutes the countdown takes the full ink and weight');
+  assert.doesNotMatch(block.replace(/[^{}]*:focus-visible[^{}]*\{[^}]*\}/g, ''), /--ik-marker|--iplan-marker/, 'the strip carries no marker but the keyboard ring');
   assert.match(block, /text-overflow: ellipsis/);
-  const aliasBlock = css.slice(0, css.indexOf('{', css.indexOf('--iplan-marker:') - 400) + 1);
+  const aliasBlock = css.slice(0, css.indexOf('{', css.indexOf('--iplan-paper:') - 400) + 1);
   assert.ok(aliasBlock.includes('.iplan-next-strip'),
     'the strip must be in the alias block or every --iplan-* it names is unset');
   assert.doesNotMatch(css, /iplan-next-badge/, 'the ribbon badge rules are still shipped');
