@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.25.2] - 2026-11-30
+
+### Fixed
+- **Task titles without their file's tail.** Where the Planner shows a title from a task's file name (a note without a `title`, a task page's tab), the source and id the name ends in ("(manual-mw54f4lc-67f0aa)", "(todoist-…)") are left off.
+
 ## [0.25.1] - 2026-11-30
 
 ### Fixed

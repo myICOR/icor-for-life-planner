@@ -119,3 +119,14 @@ test('SOURCE: the week is one grid; the lunch line crosses it once', () => {
   assert.match(c, /\.iplan-noon \{[^}]*grid-column: 1 \/ -1;/);
   assert.match(c, /\.iplan-day > \.iplan-split, \.iplan-day > \.iplan-lunch \{[^}]*visibility: hidden;/);
 });
+
+test('a title read from a file name loses the source and id the file name carries (0.25.2)', () => {
+  assert.equal(T.titleFromBasename('Order printer toner (manual-mw54f4lc-67f0aa)'), 'Order printer toner');
+  assert.equal(T.titleFromBasename('Call the plumber (todoist-8812345678)'), 'Call the plumber');
+  assert.equal(T.titleFromBasename('Call the plumber (todoist-8812345678)-2'), 'Call the plumber');
+  assert.equal(T.titleFromBasename('Budget (draft)'), 'Budget (draft)', 'a bracket of the person\'s own stays');
+  assert.equal(T.titleFromBasename('(manual-abc)'), '(manual-abc)', 'never an empty title');
+  const src = main();
+  assert.match(src, /title: fm\.title != null \? String\(fm\.title\) : titleFromBasename\(basename\),/);
+  assert.match(src, /else if \(file instanceof TFile\) this\.title = titleFromBasename\(file\.basename\);/);
+});
