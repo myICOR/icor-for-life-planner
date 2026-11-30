@@ -42,13 +42,15 @@
   padding: 0 14px;
   border: 0;
   border-radius: var(--ik-r-btn, 10px);
-  font: 500 var(--ik-t-ui, 13.5px)/1 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-ui, 13.5px);
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   color: var(--ik-text, var(--text-normal));
   background: var(--ik-surface-2, var(--interactive-normal));
   box-shadow: var(--ik-edge, 0 0 transparent), 0 0 0 1px var(--ik-border, var(--background-modifier-border));
   cursor: var(--cursor, pointer);
-  user-select: none;
   transition: background-color var(--ik-quick, 140ms ease), box-shadow var(--ik-quick, 140ms ease), transform 120ms ease;
 }
 .ik-btn.ik-btn:hover { background: var(--ik-surface-3, var(--interactive-hover)); }
@@ -97,7 +99,10 @@
   height: 20px;
   padding: 0 5px;
   border-radius: var(--ik-r-key, 5px);
-  font: 500 11px/1 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
   color: var(--ik-text-2, var(--text-muted));
   background: var(--ik-fill, var(--background-modifier-hover));
   box-shadow: inset 0 -1px 0 var(--ik-border-2, var(--background-modifier-border)), inset 0 0 0 0.5px var(--ik-border, var(--background-modifier-border));
@@ -112,7 +117,10 @@
   height: 22px;
   padding: 0 8px;
   border-radius: var(--ik-r-chip, 6px);
-  font: 500 var(--ik-t-meta, 12px)/1 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-meta, 12px);
+  font-weight: 500;
+  line-height: 1;
   color: var(--ik-text-2, var(--text-muted));
   background: var(--ik-fill, var(--background-modifier-hover));
   white-space: nowrap;
@@ -140,7 +148,10 @@
   padding: 0 12px;
   border: 0;
   border-radius: var(--ik-r-row, 8px);
-  font: 500 var(--ik-t-ui, 13.5px)/1 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-ui, 13.5px);
+  font-weight: 500;
+  line-height: 1;
   color: var(--ik-text-2, var(--text-muted));
   background: transparent;
   box-shadow: none;
@@ -179,7 +190,10 @@
   box-shadow: none;
   outline: none;
   color: var(--ik-text, var(--text-normal));
-  font: 400 var(--ik-t-ui, 13.5px)/1 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-ui, 13.5px);
+  font-weight: 400;
+  line-height: 1;
 }
 .ik-field.ik-field > input::placeholder { color: var(--ik-text-3, var(--text-faint)); }
 .ik-field.ik-field svg { width: 16px; height: 16px; flex: none; stroke-width: 1.5; }
@@ -192,8 +206,10 @@
   background: var(--ik-fill, var(--background-modifier-form-field));
   box-shadow: inset 0 0 0 1px var(--ik-border, var(--background-modifier-border));
   color: var(--ik-text, var(--text-normal));
-  font: 400 var(--ik-t-read, 15px)/1.55 var(--ik-font-body, var(--font-interface));
-  resize: vertical;
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-read, 15px);
+  font-weight: 400;
+  line-height: 1.55;
   outline: none;
 }
 .ik-textarea.ik-textarea:focus { box-shadow: inset 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-focus)); }
@@ -207,7 +223,10 @@
   padding: 0 10px;
   border-radius: var(--ik-r-row, 8px);
   color: var(--ik-text, var(--text-normal));
-  font: 400 var(--ik-t-ui, 13.5px)/1.3 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-ui, 13.5px);
+  font-weight: 400;
+  line-height: 1.3;
   transition: background-color var(--ik-quick, 140ms ease);
 }
 .ik-row--tall { min-height: var(--ik-row-tall, 56px); }
@@ -247,14 +266,17 @@
   justify-content: space-between;
   gap: 12px;
   margin: 0 0 8px;
-  font: 600 var(--ik-t-section, 13px)/20px var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-section, 13px);
+  font-weight: 600;
+  line-height: 20px;
   color: var(--ik-text, var(--text-normal));
   letter-spacing: 0;
   text-transform: none;
 }
 .ik-section-head > :last-child:not(:first-child) { font-weight: 500; font-size: var(--ik-t-meta, 12px); color: var(--ik-text-2, var(--text-muted)); font-variant-numeric: tabular-nums; }
-.ik-title { margin: 0; font: 600 var(--ik-t-title, 22px)/28px var(--ik-font-display, var(--font-interface)); letter-spacing: -0.02em; color: var(--ik-text, var(--text-normal)); }
-.ik-meta { font: 400 var(--ik-t-meta, 12px)/16px var(--ik-font-body, var(--font-interface)); color: var(--ik-text-2, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.ik-title { margin: 0; font-family: var(--ik-font-display, var(--font-interface)), sans-serif; font-size: var(--ik-t-title, 22px); font-weight: 600; line-height: 28px; letter-spacing: -0.02em; color: var(--ik-text, var(--text-normal)); }
+.ik-meta { font-family: var(--ik-font-body, var(--font-interface)), sans-serif; font-size: var(--ik-t-meta, 12px); font-weight: 400; line-height: 16px; color: var(--ik-text-2, var(--text-muted)); font-variant-numeric: tabular-nums; }
 .ik-num { font-variant-numeric: tabular-nums; }
 
 /* ---------- the action bar: status left, the main action and its key right */
@@ -279,7 +301,10 @@
   padding: 40px 20px;
   text-align: center;
   color: var(--ik-text-2, var(--text-muted));
-  font: 400 var(--ik-t-ui, 13.5px)/1.45 var(--ik-font-body, var(--font-interface));
+  font-family: var(--ik-font-body, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-ui, 13.5px);
+  font-weight: 400;
+  line-height: 1.45;
 }
 .ik-empty__icon { color: var(--ik-text-3, var(--text-faint)); margin-bottom: 4px; }
 .ik-empty__icon svg { width: 20px; height: 20px; stroke-width: 1.5; }
@@ -373,7 +398,7 @@
   /* the third priority on the task page's check and flag: a theme hue */
   --iplan-prio-3: var(--ink-hue-cyan, var(--color-blue));
   --iplan-card-radius: var(--ik-r-btn, 10px);
-  font-family: var(--iplan-body);
+  font-family: var(--iplan-body), sans-serif;
 }
 
 .iplan-root {
@@ -462,7 +487,6 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
   padding: 1px;
   align-items: stretch;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 0;
 }
@@ -1260,7 +1284,6 @@ ul.iplan-settings-list li { margin: 3px 0; }
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
 }
@@ -1435,7 +1458,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 }
 .iplan-auth-modal code.iplan-auth-code {
   display: block;
-  font-family: var(--ik-font-code, var(--font-monospace));
+  font-family: var(--ik-font-code, var(--font-monospace)), monospace;
   font-size: var(--ik-t-title, 22px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.14em;
@@ -1444,7 +1467,6 @@ ul.iplan-settings-list li { margin: 3px 0; }
   border-radius: var(--ik-r-btn, 10px);
   background: var(--iplan-wash);
   box-shadow: inset 0 0 0 1px var(--iplan-hairline);
-  user-select: all;
 }
 /* The calendar row of the Outlook calendar: the account stands where the
  * address field would be. */
@@ -1784,11 +1806,13 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   flex: 1 1 auto;
   display: block;
   width: 100%;
-  resize: none;
   overflow: hidden;
   white-space: pre-wrap;
-  word-break: break-word;
-  font: 600 var(--ik-t-title, 22px)/28px var(--ik-font-display, var(--font-interface));
+  overflow-wrap: break-word;
+  font-family: var(--ik-font-display, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-title, 22px);
+  font-weight: 600;
+  line-height: 28px;
   letter-spacing: -0.02em;
   color: var(--iplan-paper);
   border-radius: var(--ik-r-row, 8px);
@@ -2015,14 +2039,12 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-habits.is-empty .iplan-habits-head { color: var(--iplan-faint); }
 
 /* === 0.25.0: reduced motion ============================================= *
- * Nothing in the Planner moves when the person asks for less motion: no
- * spinning sync icon, no stale pulse, no turning chevrons, no transitions. */
+ * Nothing in the Planner moves when the person asks for less motion: every
+ * transition here rides --iplan-quick, which drops to nothing, and the two
+ * loops (the sync icon, the stale pulse) stop. The kit stops its own. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add),
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *,
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *::before,
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+  .iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root,
+  .iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal { --iplan-quick: 0s; }
+  button.iplan-sync-btn.is-syncing svg, .iplan-event.is-stale { animation: none; }
+  .iplan-root .iplan-countdown .ik-meter > i { transition: none; }
 }

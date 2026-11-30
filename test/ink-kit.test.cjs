@@ -30,8 +30,8 @@ const styles = read('styles.css');
 const main = read('main.js');
 const rules = own.replace(/\/\*[\s\S]*?\*\//g, '');   // declarations only, the prose out
 
-// The kit as copied from icor-for-life-inkline kit/ik-kit.css (INKLINE 2.1.1).
-const KIT_SHA256 = '99f0577d5fa85267c7a996321ba6f0ffc93675a6b6096c656b818c30db5dcd0b';
+// The kit as copied from icor-for-life-inkline kit/ik-kit.css (INKLINE 2.1.2).
+const KIT_SHA256 = '15ede9ed6a14b6b721dcfc7330949af941f41acb6dffa80d224efc8ab22da49f';
 
 test('styles.css is the kit first, then the Planner: npm run build is fresh', () => {
   const { stylesFrom } = require('../scripts/build-styles.cjs');
@@ -54,6 +54,12 @@ test('no raw colour in the Planner\'s rules: every colour is an --ik-* token', (
     const [, name, value] = m;
     assert.ok(/var\(--(ik|ink|iplan)-|color-mix\(in srgb, var\(--iplan-/.test(value), `${name} is not an alias: ${value}`);
   }
+});
+
+test('the directory scanner\'s CSS rules: no font shorthand with a variable, no user-select, no resize, no !important', () => {
+  assert.doesNotMatch(rules, /\bfont:\s*[^;]*var\(/, 'a font shorthand with a variable');
+  assert.doesNotMatch(styles.replace(/\/\*[\s\S]*?\*\//g, ''), /\buser-select\s*:|\bresize\s*:|!important/, 'user-select, resize or !important in the shipped stylesheet');
+  assert.match(read('package.json'), /"lint": "eslint styles\.css"/, 'npm run lint runs the scanner\'s CSS rules on the built stylesheet');
 });
 
 test('font sizes stay on the scale', () => {
@@ -79,7 +85,8 @@ test('font sizes stay on the scale', () => {
 });
 
 test('no mono labels, no uppercase, no tracking on a label', () => {
-  assert.doesNotMatch(rules, /--ink-font-mono|--iplan-mono|(?<![-\w])monospace/, 'a mono face (the device code uses --ik-font-code)');
+  // the device code is a code, not a label: its rule alone takes the code face
+  assert.doesNotMatch(rules.replace(/code\.iplan-auth-code \{[^}]*\}/, ''), /--ink-font-mono|--iplan-mono|(?<![-\w])monospace/, 'a mono face on a label');
   assert.doesNotMatch(rules, /text-transform:\s*uppercase/, 'an uppercase label');
   for (const m of rules.matchAll(/letter-spacing:\s*([\d.]+)em/g)) {
     const em = Number(m[1]);
@@ -133,8 +140,10 @@ test('reduced motion stops everything in the Planner', () => {
   assert.ok(at > 0, 'the reduced-motion block is findable');
   const block = own.slice(at);
   assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{/);
-  assert.match(block, /animation: none !important;/);
-  assert.match(block, /transition: none !important;/);
+  assert.match(block, /\{ --iplan-quick: 0s; \}/, 'every transition rides --iplan-quick, which drops to nothing');
+  assert.match(block, /button\.iplan-sync-btn\.is-syncing svg, \.iplan-event\.is-stale \{ animation: none; \}/, 'the two loops stop');
+  const loose = [...rules.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1]).filter((v) => v !== 'none' && !/^([a-z-]+ var\(--iplan-quick\)(, )?)+$/.test(v));
+  assert.deepEqual(loose, [], 'a transition that does not ride --iplan-quick');
 });
 
 test('times, dates and counts take tabular figures', () => {

@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.25.3] - 2026-11-30
+
+### Changed
+- **A stylesheet the plugin directory accepts.** The bundled INKLINE kit is 2.1.2, and the Planner's own rules follow the community directory's CSS checks: fonts written out in full with a generic family last, no `user-select`, `resize` or `!important`, nothing beyond the widely available baseline. Reduced motion now works through the Planner's one motion setting instead of overriding every rule. `npm run lint` runs the directory's CSS rules on the built `styles.css`.
+
 ## [0.25.2] - 2026-11-30
 
 ### Fixed
