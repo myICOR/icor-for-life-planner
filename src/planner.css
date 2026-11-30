@@ -57,7 +57,7 @@
   /* the third priority on the task page's check and flag: a theme hue */
   --iplan-prio-3: var(--ink-hue-cyan, var(--color-blue));
   --iplan-card-radius: var(--ik-r-btn, 10px);
-  font-family: var(--iplan-body);
+  font-family: var(--iplan-body), sans-serif;
 }
 
 .iplan-root {
@@ -146,7 +146,6 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
   padding: 1px;
   align-items: stretch;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 0;
 }
@@ -944,7 +943,6 @@ ul.iplan-settings-list li { margin: 3px 0; }
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
 }
@@ -1119,7 +1117,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 }
 .iplan-auth-modal code.iplan-auth-code {
   display: block;
-  font-family: var(--ik-font-code, var(--font-monospace));
+  font-family: var(--ik-font-code, var(--font-monospace)), monospace;
   font-size: var(--ik-t-title, 22px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.14em;
@@ -1128,7 +1126,6 @@ ul.iplan-settings-list li { margin: 3px 0; }
   border-radius: var(--ik-r-btn, 10px);
   background: var(--iplan-wash);
   box-shadow: inset 0 0 0 1px var(--iplan-hairline);
-  user-select: all;
 }
 /* The calendar row of the Outlook calendar: the account stands where the
  * address field would be. */
@@ -1468,11 +1465,13 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   flex: 1 1 auto;
   display: block;
   width: 100%;
-  resize: none;
   overflow: hidden;
   white-space: pre-wrap;
-  word-break: break-word;
-  font: 600 var(--ik-t-title, 22px)/28px var(--ik-font-display, var(--font-interface));
+  overflow-wrap: break-word;
+  font-family: var(--ik-font-display, var(--font-interface)), sans-serif;
+  font-size: var(--ik-t-title, 22px);
+  font-weight: 600;
+  line-height: 28px;
   letter-spacing: -0.02em;
   color: var(--iplan-paper);
   border-radius: var(--ik-r-row, 8px);
@@ -1699,14 +1698,12 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-habits.is-empty .iplan-habits-head { color: var(--iplan-faint); }
 
 /* === 0.25.0: reduced motion ============================================= *
- * Nothing in the Planner moves when the person asks for less motion: no
- * spinning sync icon, no stale pulse, no turning chevrons, no transitions. */
+ * Nothing in the Planner moves when the person asks for less motion: every
+ * transition here rides --iplan-quick, which drops to nothing, and the two
+ * loops (the sync icon, the stale pulse) stop. The kit stops its own. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add),
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *,
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *::before,
-  :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add) *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+  .iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root,
+  .iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal { --iplan-quick: 0s; }
+  button.iplan-sync-btn.is-syncing svg, .iplan-event.is-stale { animation: none; }
+  .iplan-root .iplan-countdown .ik-meter > i { transition: none; }
 }
