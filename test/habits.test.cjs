@@ -163,7 +163,7 @@ test('a habit with no cadence has no rhythm yet: listed, never on a day', () => 
   const m = T.habitRowModel(h);
   assert.equal(m.noRhythm, true);
   assert.equal(m.quiet, true);
-  assert.equal(m.statusLabel, 'NO RHYTHM YET');
+  assert.equal(m.statusLabel, 'No rhythm yet');
 });
 
 test('cadence: weekday is read as weekdays; unknown and adhoc are weekly; archived is abandoned', () => {
@@ -353,19 +353,19 @@ test('the HABITS tab: a fourth tab beside the board only; the row model', () => 
   assert.equal(T.trayEffectiveTab(false, 'habits'), 'agenda', 'a habits pick collapses off the board');
   assert.equal(T.trayEffectiveTab(true, 'habits'), 'habits');
   assert.equal(T.trayDefaultTab(true), 'sync', 'HABITS is never a default');
-  assert.equal(T.trayTabLabel('habits'), 'HABITS');
+  assert.equal(T.trayTabLabel('habits'), 'Habits');
   assert.equal(T.trayTabName('habits'), 'Habits');
   assert.equal(T.trayTabName('sync'), 'Tasks');
   // the row: the toggles are live for weekly only, implied and inert for
   // daily and weekdays, gone for monthly (a day field instead)
   const row = (fm) => T.habitRowModel(habit(fm, ''));
-  assert.deepEqual(row({ cadence: 'weekly', cadence_days: ['mon', 'fri'] }), { weekdays: ['mon', 'fri'], weekdaysEditable: true, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' });
-  assert.deepEqual(row({ cadence: 'daily' }), { weekdays: T.WEEKDAY_CODES, weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' });
-  assert.deepEqual(row({ cadence: 'weekdays', status: 'paused' }), { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'], weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: true, statusLabel: 'PAUSED' });
-  assert.deepEqual(row({ cadence: 'monthly', month_day: 12, status: 'abandoned' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: 12, noRhythm: false, quiet: true, statusLabel: 'ABANDONED' });
+  assert.deepEqual(row({ cadence: 'weekly', cadence_days: ['mon', 'fri'] }), { weekdays: ['mon', 'fri'], weekdaysEditable: true, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'Active' });
+  assert.deepEqual(row({ cadence: 'daily' }), { weekdays: T.WEEKDAY_CODES, weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'Active' });
+  assert.deepEqual(row({ cadence: 'weekdays', status: 'paused' }), { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'], weekdaysEditable: false, monthDayField: false, monthDay: null, noRhythm: false, quiet: true, statusLabel: 'Paused' });
+  assert.deepEqual(row({ cadence: 'monthly', month_day: 12, status: 'abandoned' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: 12, noRhythm: false, quiet: true, statusLabel: 'Abandoned' });
   // no day in the note (2026-09-07): the field is drawn and shows EMPTY,
   // never a 1 the note did not say; the board still reads the 1st
-  assert.deepEqual(row({ cadence: 'monthly' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'ACTIVE' }, 'no day shows the field empty');
+  assert.deepEqual(row({ cadence: 'monthly' }), { weekdays: [], weekdaysEditable: false, monthDayField: true, monthDay: null, noRhythm: false, quiet: false, statusLabel: 'Active' }, 'no day shows the field empty');
   assert.equal(T.habitLandsOn(habit({ cadence: 'monthly' }, ''), '2026-11-01'), true, 'and is read as the 1st');
 });
 
@@ -405,7 +405,7 @@ test('SOURCE: the habit notes ride the folder\'s one boundary; the check-in is b
   assert.ok(/renderChecklist\(block, model, \{/.test(block), 'the rows are the shared checklist');
   assert.ok(/progress: false,/.test(block), 'the head carries the count, not a second footer');
   assert.ok(/onToggle: \(id, next\) => plugin\.toggleHabit\(String\(id\), day, next\),/.test(block));
-  assert.ok(/meta: o\.streak > 0 \? `STREAK \$\{o\.streak\}` : null,/.test(block), 'the streak chip');
+  assert.ok(/meta: o\.streak > 0 \? `Streak \$\{o\.streak\}` : null,/.test(block), 'the streak chip');
   // the tab: aria-label, the collapsible glyph, the tab wired
   const tray = main.slice(main.indexOf('class PlannerTrayView'), main.indexOf('class IcorPlannerSettingTab'));
   assert.ok(/'aria-label': trayTabName\(tab\)/.test(tray), 'every tab is named for the reader');

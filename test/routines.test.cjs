@@ -180,7 +180,7 @@ test('a skipped day is a ghost, a full day is done, an empty routine is neither'
 
 test('the kicker names the type and the time, never a colour', () => {
   const occ = T.routineOccurrence(routine(), '2026-09-07', '13:00');
-  assert.equal(T.routineKicker(occ), 'MORNING ROUTINE');
+  assert.equal(T.routineKicker(occ), 'Morning routine');
   assert.equal(T.routineTimeLabel(occ), '06:30 - 07:30');
 });
 

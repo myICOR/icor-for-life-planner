@@ -6,6 +6,17 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.25.0] - 2026-11-30
+
+The Planner wears INKLINE's plugin kit: the same buttons, chips, fields and lists as the theme, one orange thing per view.
+
+### Changed
+- **One orange thing per view.** The board's one marker is **Add task** in the masthead, with its key: press N on the board to add a task. An event's is **Join meeting**; a dialog's is its main button, with ↵ on Quick add. Today, the drop line, the now line, selected segments, the kickers and the countdown no longer use the marker: today's column has a stronger edge and its date in full weight, the drop line is the text ink, the day's progress bar is the Output light.
+- **The kit's controls.** Buttons, icon buttons, the Week | Day switch and the tray's tabs, chips, the add-task fields, section heads, the page title and the day's progress bar are INKLINE's (bundled in the plugin, so it looks the same under any theme). A chosen segment is lifted, never orange. The task page's title is the 22 px page title.
+- **Readable labels.** No label under 12 px and no small capitals in a monospaced face any more: labels are in the body face and in sentence case (Week, Day, Today, Habits, Pinned this week, Join meeting), and times, dates and counts use figures of one width so a ticking countdown does not move.
+- **Cards.** The morning and afternoon cards, the task cards, the habits row and the month calendar are INKLINE cards: stepped surfaces with a lit top edge and a ring; hover is a fill. A task pinned to the week keeps its Week chip and no longer tints its card. The lunch band is a plain fill.
+- **Less motion.** With reduced motion on, nothing in the Planner moves: no spinning sync icon, no pulsing stale events, no transitions.
+
 ## [0.24.1] - 2026-11-30
 
 ### Fixed

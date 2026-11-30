@@ -200,14 +200,14 @@ test('a recurring item renders the repeat chip', () => {
   const repeat = chips[3];
   assert.equal(repeat.icon, 'repeat');
   assert.equal(repeat.label, 'Repeats, every monday');
-  assert.equal(repeat.cls, 'iplan-chip iplan-repeat-chip');
+  assert.equal(repeat.cls, 'iplan-chip ik-chip iplan-repeat-chip');
   assert.equal(T.cardChips(item({ id: 'r', recurring: true }), today)[0].label, 'Repeats', 'no phrase: the word alone');
   // unknown recurrence (ClickUp, an old note) shows no chip; false neither
   assert.deepEqual(T.cardChips(item({ id: 'u', recurring: null }), today), []);
   assert.deepEqual(T.cardChips(item({ id: 'f', recurring: false }), today), []);
   // a ghost's due is the date, neutrally, and it can still say it repeats
   const ghost = T.cardChips(item({ id: 'g', recurring: true, due: '2026-08-31' }), today, true);
-  assert.deepEqual(ghost.map((c) => [c.kind, c.cls, c.text]), [['due', 'iplan-chip', T.fmtDayNum('2026-08-31')], ['repeat', 'iplan-chip iplan-repeat-chip', '']]);
+  assert.deepEqual(ghost.map((c) => [c.kind, c.cls, c.text]), [['due', 'iplan-chip ik-chip', T.fmtDayNum('2026-08-31')], ['repeat', 'iplan-chip ik-chip iplan-repeat-chip', '']]);
   const main = fs.readFileSync(T.__mainPath, 'utf8');
   const card = main.slice(main.indexOf('function renderCard('), main.indexOf('function renderSubtaskRow('));
   assert.ok(/for \(const c of cardChips\(item, today, ghost\)\)/.test(card), 'the card draws the chips it is given');
@@ -252,7 +252,7 @@ test('SOURCE: the subtask rows keep the plugin\'s ink and its touch target', () 
   const block = css.slice(start);
   assert.match(block, /\.iplan-card-parent \{[^}]*color: var\(--iplan-faint\)/, 'the kicker is the quiet ink');
   assert.match(block, /button\.iplan-card-sub-toggle \{[^}]*color: var\(--iplan-dim\)/);
-  assert.match(block, /button\.iplan-card-sub-toggle:focus-visible \{[^}]*var\(--iplan-marker\)/, 'focus is the marker stroke');
+  assert.match(css, /:focus-visible \{\n  outline: 1\.5px solid var\(--ik-marker/, 'focus is the keyboard ring, the one marker besides the primary action');
   assert.match(block, /\.iplan-sr-only \{/, 'the spoken prefix has its rule');
   assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{\s*\n\s*\.iplan-card-sub-chevron \{ transition: none; \}/, 'the chevron turn respects reduced motion');
   const coarse = block.slice(block.indexOf('@media (any-pointer: coarse)'));

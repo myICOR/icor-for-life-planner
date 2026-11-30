@@ -43,6 +43,9 @@ open the pull request.
   readable in one pass gets merged; one that mixes concerns gets bounced
   with a `too-big` label.
 - Add or update tests for the behaviour you change.
+- Styles live in `src/planner.css`. `styles.css` is built: run
+  `npm run build` after a style change and commit both. The INKLINE kit in
+  `vendor/ik-kit.css` is the theme's file: never edit it here.
 - Run the gate locally and paste its output into the pull request:
   `npm test`.
 - Do not bump the version. Leave `manifest.json`, `package.json` and

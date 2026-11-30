@@ -382,7 +382,7 @@ test('SOURCE: the tab sets the rhythm in place, offers the move, and has no dele
   }
   assert.ok(!/setTitle\('Delete'\)|deleteHabit|armHabitDelete/.test(tab), 'the habit is the person\'s note: no delete here');
   assert.ok(!/window\.confirm|confirm\(/.test(main), 'no browser dialog');
-  assert.ok(/ahead\.createSpan\(\{ text: 'ABANDONED' \}\);/.test(tab));
+  assert.ok(/ahead\.createSpan\(\{ text: 'Abandoned' \}\);/.test(tab));
   const modals = main.slice(main.indexOf('class NewHabitModal'), main.indexOf('class PlannerBoardView'));
   assert.ok((modals.match(/'aria-live': 'polite'/g) || []).length >= 2, 'every modal has a live region');
   assert.ok(/classList\.toggle\('is-hidden', c !== 'weekly'\)/.test(modals));
