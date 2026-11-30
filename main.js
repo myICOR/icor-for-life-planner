@@ -1638,6 +1638,16 @@ function noteIdPart(id) {
   return `${safeBasename(s.slice(-16))}-${Math.abs(hashStr(s)).toString(36)}`;
 }
 
+// A task note's file name ends in its source and id, "Order toner (manual-mw54f4lc-67f0aa)"
+// (createItemFile, with "-2" when the name was taken). Shown as a title, that
+// tail is noise: the title without it (0.25.2).
+function titleFromBasename(basename) {
+  const b = String(basename == null ? '' : basename);
+  const sources = Object.keys(CONNECTORS).join('|');
+  const out = b.replace(new RegExp(`\\s*\\((?:${sources})-[^()]+\\)(?:-\\d+)?$`), '').trim();
+  return out || b;
+}
+
 function safeBasename(title) {
   const cleaned = String(title || 'untitled')
     .replace(/[\\/:*?"<>|#^[\]{}]/g, ' ')
@@ -4690,7 +4700,7 @@ function itemFromFrontmatter(fm, path, basename) {
     path,
     source: String(fm.source),
     id: String(fm.external_id),
-    title: fm.title != null ? String(fm.title) : basename,
+    title: fm.title != null ? String(fm.title) : titleFromBasename(basename),
     status: fm.status === 'done' ? 'done' : 'open',
     due: fm.due ? String(fm.due).slice(0, 10) : null,
     priority,
@@ -12012,7 +12022,7 @@ class PlannerTaskView extends ItemView {
       const file = this.app.vault.getAbstractFileByPath(this.path);
       const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
       if (item) this.title = item.title;
-      else if (file instanceof TFile) this.title = file.basename;
+      else if (file instanceof TFile) this.title = titleFromBasename(file.basename);
       this.mount();
     }
     return super.setState(state, result);
@@ -13823,7 +13833,7 @@ module.exports.__test = {
   highlightCellText, highlightRowFor, weekHighlights, weekHighlightAfterSet, weekHighlightAfterMark,
   isPlannerWeekFrontmatter, weekFromNote, weekTemplate, weekPriorityProgress,
   // the plan-owned half of a planner item (0.14.0)
-  PLAN_OWNED_ITEM_FIELDS, normalizeLinkedNote, PINNED_SECTION_HEAD,
+  PLAN_OWNED_ITEM_FIELDS, normalizeLinkedNote, PINNED_SECTION_HEAD, titleFromBasename,
   ROUTINE_TYPE, ROUTINE_TYPES, ROUTINE_LOG_SENTINEL, ROUTINE_LOG_SECTION, WEEKDAY_CODES, LANE_KIND_RANK,
   dayCode, normalizeWeekdays, routineTypeOf, normalizeHM, routineDefaultsOf, routineWeekdaysDefaultOf,
   routineSteps, parseRoutineNote, routineRowState, routineHalf, routineOccurrence, routineOccurrences,
