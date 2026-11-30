@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.12.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.24.1] - 2026-11-30
+
+### Fixed
+- **The next-event strip no longer jumps to the top of the window.** When a vault opened with another left-sidebar tab in front (AI Chat's Bots, Search), Obsidian had not loaded the file explorer yet, and the strip fell back to the top of the sidebar, over the macOS window buttons. It now waits for the file explorer and appears above the logo when its tab is shown. In a vault without a file explorer it sits under the sidebar's tabs, never above them.
+
 ## [0.24.0] - 2026-11-29
 
 A day has a morning and an afternoon, and the week keeps its shape at any width.
