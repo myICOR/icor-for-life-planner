@@ -139,14 +139,28 @@ test('the strip mounts before the file explorer\'s .nav-header, above the painte
   assert.equal(at.before, header, 'before .nav-header, never inside it: a ::before cannot be preceded by a child');
 });
 
-test('without a file explorer it falls back to the top of the left split', () => {
-  const first = node({}, { id: 'tab-headers' });
-  const tabs = node({}, { firstElementChild: first });
+test('without a file explorer it falls back to the left split, below its tab headers, never above them', () => {
+  const leaves = node({}, { id: 'tab-container' });
+  const tabs = node({ ':scope > .workspace-tab-container': leaves }, { firstElementChild: node({}, { id: 'tab-headers' }) });
   const root = node({ [T.NEXT_STRIP_SPLIT_HOST]: tabs });
   const at = T.nextStripMountPoint(root);
   assert.equal(at.place, 'split');
   assert.equal(at.parent, tabs);
-  assert.equal(at.before, first);
+  assert.equal(at.before, leaves, 'before the leaves, after the headers: the header row is the macOS title bar');
+});
+
+test('a file explorer Obsidian has not loaded yet (another tab in front) is waited for, not replaced', () => {
+  // A deferred leaf: the tab header names the explorer, the leaf content
+  // does not yet (data-type="undefined"), so the logo host is missing.
+  const leaves = node({}, { id: 'tab-container' });
+  const tabs = node({ ':scope > .workspace-tab-container': leaves });
+  const root = node({ [T.NEXT_STRIP_EXPLORER_TAB]: node({}), [T.NEXT_STRIP_SPLIT_HOST]: tabs });
+  assert.equal(T.nextStripMountPoint(root), null);
+});
+
+test('a left split without its tab container is nowhere to mount', () => {
+  const root = node({ [T.NEXT_STRIP_SPLIT_HOST]: node({}) });
+  assert.equal(T.nextStripMountPoint(root), null);
 });
 
 test('with neither host there is nowhere to mount, and that is a null, not a throw', () => {
@@ -157,6 +171,11 @@ test('with neither host there is nowhere to mount, and that is a null, not a thr
 test('the logo host is the file explorer leaf and the fallback is the left split', () => {
   assert.equal(T.NEXT_STRIP_LOGO_HOST, '.workspace-leaf-content[data-type="file-explorer"]');
   assert.match(T.NEXT_STRIP_SPLIT_HOST, /^\.workspace-split\.mod-left-split /);
+  assert.equal(T.NEXT_STRIP_EXPLORER_TAB, '.workspace-tab-header[data-type="file-explorer"]');
+});
+
+test('SOURCE: with nowhere to mount, the strip leaves the window instead of staying where it was', () => {
+  assert.match(main, /if \(!at\) \{ if \(el\.isConnected\) el\.remove\(\); return; \}/);
 });
 
 /* ------------------------------------------------------ the source scan */

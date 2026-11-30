@@ -4586,9 +4586,21 @@ function nextBadgeModel(events, items, now) {
 // tops the file tree). The leaf content exists on desktop and on the phone
 // drawer alike, which is why the strip no longer refuses mobile.
 //
-// WITHOUT A FILE EXPLORER (core plugin off), the top of the left split's
-// tab group, above the tab headers, so the strip still shows.
+// A FILE EXPLORER STILL ASLEEP. Obsidian defers a sidebar leaf until its tab
+// is first shown: a vault that opens with another tab in front (AI Chat's
+// Bots, Search) has the explorer's tab header, data-type "file-explorer",
+// but an empty leaf content whose data-type is "undefined". The strip waits
+// for it (null); the left split's observer mounts it the moment the leaf
+// loads. Before 0.24.1 this case fell through to the fallback below, which
+// then sat above the tab headers, at the very top of the window, over the
+// macOS traffic lights.
+//
+// WITHOUT A FILE EXPLORER (core plugin off), the left split's active tab
+// group, BELOW its tab headers and above the leaf, so the strip still shows
+// and stays inside the sidebar. Never above the headers: on macOS that row
+// is the window's title bar, where the traffic lights sit.
 const NEXT_STRIP_LOGO_HOST = '.workspace-leaf-content[data-type="file-explorer"]';
+const NEXT_STRIP_EXPLORER_TAB = '.workspace-tab-header[data-type="file-explorer"]';
 const NEXT_STRIP_SPLIT_HOST = '.workspace-split.mod-left-split .workspace-tabs';
 function nextStripMountPoint(root) {
   const q = (el, sel) => (el && typeof el.querySelector === 'function') ? el.querySelector(sel) : null;
@@ -4597,8 +4609,10 @@ function nextStripMountPoint(root) {
     const header = q(explorer, '.nav-header');
     return { place: 'logo', parent: explorer, before: header || explorer.firstElementChild || null };
   }
+  if (q(root, NEXT_STRIP_EXPLORER_TAB)) return null;
   const tabs = q(root, NEXT_STRIP_SPLIT_HOST);
-  if (tabs) return { place: 'split', parent: tabs, before: tabs.firstElementChild || null };
+  const leaves = q(tabs, ':scope > .workspace-tab-container');
+  if (tabs && leaves) return { place: 'split', parent: tabs, before: leaves };
   return null;
 }
 
@@ -7378,7 +7392,9 @@ class IcorPlannerPlugin extends Plugin {
     const el = this._badgeEl;
     if (!el) return;
     const at = nextStripMountPoint(document);
-    if (!at) return;
+    // Nowhere it belongs yet (the explorer is still asleep): out of the
+    // window rather than anywhere else. The observer brings it back.
+    if (!at) { if (el.isConnected) el.remove(); return; }
     // When the strip is already the first child, the point names the strip
     // itself as "before"; read past it, or the move would send it to the end.
     const before = at.before === el ? el.nextElementSibling : at.before;
@@ -13723,7 +13739,7 @@ module.exports.__test = {
   serializeCalendarDefs, reviveCalendarDefs,
   buildCalendarCacheContent, parseCalendarCacheContent, parseCalendarCache, groupDefsByFeed, adoptCacheDefs,
   detectConferenceUrl, nextBadgeModel, fmtNextCountdown, routineTimedEntries, nextStripMountPoint,
-  NEXT_URGENT_MS, NEXT_SECONDS_MS, NEXT_STRIP_LOGO_HOST, NEXT_STRIP_SPLIT_HOST,
+  NEXT_URGENT_MS, NEXT_SECONDS_MS, NEXT_STRIP_LOGO_HOST, NEXT_STRIP_EXPLORER_TAB, NEXT_STRIP_SPLIT_HOST,
   PLANNER_RIBBON_ICON, PLANNER_RIBBON_LABEL,
   CONFERENCE_URL_PATTERNS,
   plannerPaths, normalizePlannerFolder, detectPlannerFolder, followHabitsImportFolder, plannerFolderChangePlan, gitignoreLineFor, collectItems,
