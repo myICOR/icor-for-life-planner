@@ -30,8 +30,8 @@ const styles = read('styles.css');
 const main = read('main.js');
 const rules = own.replace(/\/\*[\s\S]*?\*\//g, '');   // declarations only, the prose out
 
-// The kit as copied from icor-for-life-inkline kit/ik-kit.css (INKLINE 2.1.0).
-const KIT_SHA256 = '6003df16433c432948c977f740eb675039846063035fb68b038b740d3eaab49d';
+// The kit as copied from icor-for-life-inkline kit/ik-kit.css (INKLINE 2.1.1).
+const KIT_SHA256 = '99f0577d5fa85267c7a996321ba6f0ffc93675a6b6096c656b818c30db5dcd0b';
 
 test('styles.css is the kit first, then the Planner: npm run build is fresh', () => {
   const { stylesFrom } = require('../scripts/build-styles.cjs');
@@ -94,6 +94,8 @@ test('the marker marks the keyboard ring only; the view\'s one action is the kit
     .map((m) => m[1].trim());
   assert.deepEqual(users.filter((sel) => !/:focus-visible/.test(sel)), [], 'the marker outside the keyboard ring');
   assert.doesNotMatch(own, /--iplan-marker:/, 'no private marker token');
+  // a fallback of none inside a shadow list voids the whole shadow without the theme
+  assert.doesNotMatch(rules, /var\(--[a-z0-9-]+,\s*none\)\s*,|,\s*var\(--[a-z0-9-]+,\s*none\)/, 'none as a fallback inside a shadow list');
 });
 
 test('one marker per view', () => {

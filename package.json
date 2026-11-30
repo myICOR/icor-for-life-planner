@@ -1,6 +1,6 @@
 {
   "name": "icor-for-life-planner",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "private": true,
   "description": "Headless gates and the stylesheet build for the ICOR for Life - Planner plugin. main.js has no build step; `npm run build` writes styles.css from the INKLINE kit (vendor/ik-kit.css) and src/planner.css.",
   "scripts": {

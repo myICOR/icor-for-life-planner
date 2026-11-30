@@ -46,7 +46,7 @@
   white-space: nowrap;
   color: var(--ik-text, var(--text-normal));
   background: var(--ik-surface-2, var(--interactive-normal));
-  box-shadow: var(--ik-edge, none), 0 0 0 1px var(--ik-border, var(--background-modifier-border));
+  box-shadow: var(--ik-edge, 0 0 transparent), 0 0 0 1px var(--ik-border, var(--background-modifier-border));
   cursor: var(--cursor, pointer);
   user-select: none;
   transition: background-color var(--ik-quick, 140ms ease), box-shadow var(--ik-quick, 140ms ease), transform 120ms ease;
@@ -152,7 +152,7 @@
 .ik-seg.ik-seg > [aria-pressed="true"], .ik-seg.ik-seg > [aria-selected="true"], .ik-seg.ik-seg > [aria-current], .ik-seg.ik-seg > .is-sel {
   color: var(--ik-text, var(--text-normal));
   background: var(--ik-surface-3, var(--background-primary));
-  box-shadow: var(--ik-edge, none), 0 1px 2px rgba(9, 10, 12, 0.2);
+  box-shadow: var(--ik-edge, 0 0 transparent), 0 1px 2px rgba(9, 10, 12, 0.2);
 }
 
 /* ---------- fields: a well; focus is a strong neutral edge ------------- */
@@ -213,7 +213,7 @@
 .ik-row--tall { min-height: var(--ik-row-tall, 56px); }
 .ik-row--dense { min-height: 32px; gap: 8px; }
 .ik-row:is(a, button, [tabindex]):hover, .ik-row.is-clickable:hover { background: var(--ik-fill, var(--background-modifier-hover)); cursor: var(--cursor, pointer); }
-.ik-row.is-sel, .ik-row[aria-selected="true"], .ik-row[aria-current] { background: var(--ik-fill-2, var(--background-modifier-active-hover)); box-shadow: var(--ik-edge, none); }
+.ik-row.is-sel, .ik-row[aria-selected="true"], .ik-row[aria-current] { background: var(--ik-fill-2, var(--background-modifier-active-hover)); box-shadow: var(--ik-edge, 0 0 transparent); }
 .ik-row__icon { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--ik-text-2, var(--icon-color)); }
 .ik-row__icon svg { width: 16px; height: 16px; stroke-width: 1.5; }
 .ik-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
@@ -225,10 +225,10 @@
 .ik-card {
   border-radius: var(--ik-r-card, 14px);
   background: var(--ik-surface, var(--background-primary-alt));
-  box-shadow: var(--ik-edge, none), 0 0 0 1px var(--ik-border, var(--background-modifier-border));
+  box-shadow: var(--ik-edge, 0 0 transparent), 0 0 0 1px var(--ik-border, var(--background-modifier-border));
   transition: background-color var(--ik-quick, 140ms ease), box-shadow var(--ik-quick, 140ms ease);
 }
-.ik-card.is-clickable:hover, a.ik-card:hover, button.ik-card:hover { background: var(--ik-surface-2, var(--background-secondary-alt)); box-shadow: var(--ik-edge, none), 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-hover)); cursor: var(--cursor, pointer); }
+.ik-card.is-clickable:hover, a.ik-card:hover, button.ik-card:hover { background: var(--ik-surface-2, var(--background-secondary-alt)); box-shadow: var(--ik-edge, 0 0 transparent), 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-hover)); cursor: var(--cursor, pointer); }
 .ik-panel {
   border-radius: var(--ik-r-panel, 18px);
   background: var(--ik-surface, var(--background-primary-alt));
