@@ -210,6 +210,10 @@ const AGENDA_SEGMENT_LABELS = Object.freeze({ today: 'Today', sync: 'My tasks', 
 const AGENDA_ICON = 'calendar-clock';
 
 class PlannerTrayView extends ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;

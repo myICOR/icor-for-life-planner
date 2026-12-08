@@ -13,6 +13,10 @@ import { inkFooter, markInkPlugin } from './cards.js';
  * ========================================================================== */
 
 class LinkNoteModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item, onDone) {
     super(app);
     this.plugin = plugin;

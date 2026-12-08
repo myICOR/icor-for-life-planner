@@ -164,6 +164,7 @@ class IcorPlannerPlugin extends Plugin {
     if (backend === 'env-file') await this.envStore.load();
     this.secrets = this.vaultFor(backend);
     const adopted = adoptSettings(loaded, this.secrets);
+    /** @type {import('./core/structure.js').PlannerSettings} */
     this.settings = adopted.settings;
     this.settings.secretsBackend = backend;
     this.settings.envFilePath = envPath;
@@ -2770,7 +2771,7 @@ class IcorPlannerPlugin extends Plugin {
     if (!this._namedAfter) this._namedAfter = new Set();
     if (this._namedAfter.has(key)) return;
     this._namedAfter.add(key);
-    setTimeout(() => this._namedAfter.delete(key), 2000);
+    window.setTimeout(() => this._namedAfter.delete(key), 2000);
     try {
       await this.app.fileManager.processFrontMatter(file, (fm) => {
         const t = typeOf(fm);

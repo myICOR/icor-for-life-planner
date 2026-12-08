@@ -333,6 +333,7 @@ function adoptSettings(loaded, vault) {
   // A backend that takes a value only through put() (the env file) leaves
   // it in place here; the write-back that follows moves it settled.
   const pending = !!(vault && vault.available() && !vault.immediate && settingsHoldSecrets(migrated));
+  /** @type {import('./structure.js').PlannerSettings} */
   const settings = Object.assign({}, DEFAULT_SETTINGS, migrated, pushEditsKept(raw));
   return { settings, changed: migrated !== raw || secrets.changed || pending, moved: secrets.moved, pending };
 }

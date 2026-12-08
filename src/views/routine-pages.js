@@ -297,6 +297,9 @@ function pageProp(side, key, label, icon, text, opts) {
 // A page that reads its note and re-renders when the note changes: the
 // part the routine page and the habit page share with each other.
 class NotePage {
+  /**
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;

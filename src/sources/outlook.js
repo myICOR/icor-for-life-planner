@@ -91,9 +91,9 @@ function goneError(label) {
 function isGoneError(e) {
   return !!e && e.gone === true;
 }
-const sleepOf = (deps) => (deps && deps.sleep) || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+const sleepOf = (deps) => (deps && deps.sleep) || ((ms) => new Promise((resolve) => window.setTimeout(resolve, ms)));
 const nowOf = (deps) => (deps && deps.now) || (() => Date.now());
-const cryptoOf = (deps) => (deps && deps.crypto) || globalThis.crypto;
+const cryptoOf = (deps) => (deps && deps.crypto) || crypto;
 
 /* ---- PKCE, the state nonce, the authorize URL ---- */
 function base64url(bytes) {

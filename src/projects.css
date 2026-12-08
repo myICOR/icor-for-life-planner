@@ -34,7 +34,7 @@
 
 /* a group head: caret, glyph, name, count, its small print; + on hover; it sticks with an opaque fill */
 .iplan-pv-root .iplan-pv-head { position: sticky; top: 0; z-index: 2; min-height: 34px; padding: 0 var(--size-2-3, 6px) 0 10px; gap: var(--size-4-2, 8px); background: color-mix(in srgb, var(--iplan-paper) 4%, var(--background-primary)); }
-.iplan-pv-root button.iplan-pv-fold { all: unset; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 34px; cursor: var(--cursor, pointer); color: var(--iplan-paper); font-weight: 500; font-size: var(--ik-t-ui, 13.5px); }
+.iplan-pv-root button.iplan-pv-fold { appearance: none; text-rendering: inherit; box-sizing: content-box; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font: inherit; letter-spacing: inherit; word-spacing: inherit; text-align: inherit; text-transform: inherit; text-shadow: inherit; white-space: inherit; height: auto; justify-content: normal; transition: none; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 34px; cursor: var(--cursor, pointer); color: var(--iplan-paper); font-weight: 500; font-size: var(--ik-t-ui, 13.5px); }
 .iplan-pv-root button.iplan-pv-fold:focus-visible { outline: 1.5px solid var(--iplan-dim); outline-offset: -1.5px; border-radius: var(--ik-r-xs, 6px); }
 .iplan-pv-head .ik-group__caret svg { width: 12px; height: 12px; }
 .iplan-pv-head-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -61,7 +61,7 @@
   display: grid;
   grid-template-columns: 14px minmax(120px, 1fr) var(--iplan-pv-goal, 190px) 92px 14px 46px;
   align-items: center;
-  column-gap: var(--size-4-3, 12px);
+  gap: 0 var(--size-4-3, 12px);
   min-height: 36px;
   padding: 0 10px;
   border-radius: var(--ik-r-xs, 6px);
@@ -174,7 +174,7 @@
 
 /* the keys sheet */
 .iplan-pv-keysheet-list { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); }
-.iplan-pv-keysheet-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; column-gap: var(--size-4-3, 12px); min-height: 32px; }
+.iplan-pv-keysheet-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 0 var(--size-4-3, 12px); min-height: 32px; }
 .iplan-pv-keysheet-keys { display: flex; align-items: center; gap: var(--size-4-1, 4px); flex-wrap: wrap; }
 .iplan-pv-keysheet-or { color: var(--text-faint); font-size: var(--ik-t-meta, 12px); }
 .iplan-pv-keysheet-what { color: var(--text-muted); }

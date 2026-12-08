@@ -1,9 +1,30 @@
 "use strict";
+var __create = Object.create;
 var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 
 // src/icor-kit/index.ts
 var icor_kit_exports = {};
@@ -173,6 +194,7 @@ __export(icor_kit_exports, {
   navSessionsOrdered: () => navSessionsOrdered,
   navSessionsShown: () => navSessionsShown,
   navStateOfAll: () => navStateOfAll,
+  newEl: () => newEl,
   newerKit: () => newerKit,
   nounOfTemporary: () => nounOfTemporary,
   nudgeOf: () => nudgeOf,
@@ -1675,6 +1697,11 @@ var ob = () => {
 };
 var docOf = (el) => el.doc ?? el.ownerDocument;
 var winOf = (el) => el.win ?? docOf(el).defaultView;
+function newEl(near, tag) {
+  const doc = typeof near.createElement === "function" ? near : docOf(near);
+  const win = doc.win ?? doc.defaultView;
+  return typeof win?.createEl === "function" ? win.createEl(tag) : doc.createElement(tag);
+}
 var QUIET_DEBUG = false;
 function kitDebug(on) {
   QUIET_DEBUG = on;
@@ -1685,7 +1712,7 @@ function kitQuiet(e) {
 var seq = 0;
 var uid = (what) => `ik-set-${what}-${++seq}`;
 function mk(parent, tag, cls, text) {
-  const e = docOf(parent).createElement(tag);
+  const e = newEl(parent, tag);
   if (cls) e.className = cls;
   if (text !== void 0) e.textContent = text;
   parent.appendChild(e);
@@ -2033,7 +2060,7 @@ function confirmInPlace(button, o) {
   button.addEventListener("click", () => {
     const parent = button.parentElement;
     if (!parent) return;
-    const box = docOf(button).createElement("span");
+    const box = newEl(button, "span");
     box.className = "ik-set-confirm";
     box.setAttribute("role", "group");
     parent.insertBefore(box, button);
@@ -2509,6 +2536,7 @@ function hotkeyField(host, o) {
     msg.textContent = "";
     const who = value && !recording ? o.conflict?.(value) : null;
     field.classList.toggle("is-bad", !!who);
+    root.classList.toggle("is-bad", !!who);
     if (who) msg.textContent = `${chordCaps(value, mac)} is taken by ${who}. Pick another.`;
     else if (!value && !recording && o.suggest) {
       const s = o.suggest;
@@ -2583,7 +2611,10 @@ function list(host, o) {
     if (it.icon) icon(mk(r, "span", "ik-set-list__icon"), it.icon).setAttribute("aria-hidden", "true");
     const main = mk(r, "div", "ik-set-list__main");
     mk(main, "span", "ik-set-list__name", it.name);
-    if (it.sub) mk(main, "span", "ik-set-list__sub", it.sub);
+    if (it.sub) {
+      mk(main, "span", "ik-set-list__sub", it.sub);
+      r.classList.add("has-sub");
+    }
     if (it.status) mk(r, "span", "ik-set-list__status", it.status);
     if (it.menu?.length) {
       const m = mk(r, "button", "ik-icon-btn ik-set-list__menu");
@@ -2858,10 +2889,10 @@ function segmentedControl(parent, spec) {
   const role = spec.role ?? "tablist";
   const itemRole = role === "tablist" ? "tab" : "radio";
   const on = role === "tablist" ? "aria-selected" : "aria-checked";
-  const el = doc.createElement("div");
+  const el = newEl(doc, "div");
   el.className = ["ik-seg", spec.icons ? "ik-seg--icons" : "", spec.size === "sm" ? "ik-seg--sm" : "", spec.fill ? "ik-seg--fill" : "", spec.scroll ? "ik-seg--scroll" : "", spec.cls ?? ""].filter(Boolean).join(" ");
   el.setAttribute("role", role);
-  const nameEl = doc.createElement("span");
+  const nameEl = newEl(doc, "span");
   nameEl.id = `ik-seg-${++segUid}`;
   nameEl.hidden = true;
   nameEl.textContent = spec.label;
@@ -2872,25 +2903,25 @@ function segmentedControl(parent, spec) {
   let value = spec.value;
   const buttons = [];
   for (const o of spec.options) {
-    const b = doc.createElement("button");
+    const b = newEl(doc, "button");
     b.type = "button";
     const iconOnly = !!(spec.icons || o.iconOnly) && !!o.icon;
     b.className = ["ik-seg__opt", iconOnly ? "ik-seg__opt--icon" : "", o.cls ?? ""].filter(Boolean).join(" ");
     b.setAttribute("role", itemRole);
     b.dataset.value = o.value;
     if (o.icon) {
-      const i = doc.createElement("span");
+      const i = newEl(doc, "span");
       i.className = "ik-seg__icon";
       i.setAttribute("aria-hidden", "true");
       b.appendChild(i);
       drawIcon(i, o.icon);
     }
-    const l = doc.createElement("span");
+    const l = newEl(doc, "span");
     l.className = "ik-seg__label";
     l.textContent = o.label;
     b.appendChild(l);
     if (o.count !== void 0 && o.count !== "") {
-      const c = doc.createElement("span");
+      const c = newEl(doc, "span");
       c.className = "ik-seg__count";
       c.textContent = String(o.count);
       b.appendChild(c);
@@ -3136,7 +3167,7 @@ function stepIndex(i, n, key) {
   return i;
 }
 function hintsFor(dataHints, head, mac, max = 3) {
-  if (dataHints) return dataHints.split(";").map((h) => h.split(":")).filter((p) => p.length === 2).map((p) => [p[0], p[1]]).slice(0, max);
+  if (dataHints) return dataHints.split(";").map((h) => h.split(":")).filter((p) => p.length === 2).map(([k = "", v = ""]) => [k, v]).slice(0, max);
   void mac;
   if (head) return [["↑↓", "move"], ["←→", "fold"], ["esc", "back"]];
   return [["↑↓", "move"], [".", "menu"], ["esc", "back"]];
@@ -3206,7 +3237,7 @@ function setContextAutoOpen(app, on) {
   fire("icor-context:setting", { autoOpen: on });
 }
 function mk2(parent, tag, cls, text) {
-  const e = docOf(parent).createElement(tag);
+  const e = newEl(parent, tag);
   if (cls) e.className = cls;
   if (text !== void 0) e.textContent = text;
   parent.appendChild(e);
@@ -3304,12 +3335,12 @@ function matchClickKey(cands, key) {
   if (exact) return exact.el;
   if (key.row !== null) {
     const sameRow = cands.filter((c) => c.key.row === key.row && c.key.cls === key.cls);
-    return sameRow.length === 1 ? sameRow[0].el : null;
+    return sameRow.length === 1 ? sameRow[0]?.el ?? null : null;
   }
   const loose2 = cands.filter((c) => c.key.row === null && c.key.cls === key.cls);
   const worded = loose2.filter((c) => c.key.text === key.text);
-  if (worded.length) return worded[0].el;
-  return loose2.length === 1 ? loose2[0].el : null;
+  if (worded.length) return worded[0]?.el ?? null;
+  return loose2.length === 1 ? loose2[0]?.el ?? null : null;
 }
 var CLICK_CARRY_MS = 3e3;
 function contextHostWith(plugin, vault) {
@@ -3402,7 +3433,6 @@ function startHost(plugin, vault, reg, ItemView2) {
   };
   const build = (view) => {
     const c = view.contentEl;
-    c.empty?.();
     c.textContent = "";
     c.classList.add("icor-context-host");
     const root = mk2(c, "section", "icor-context");
@@ -3570,7 +3600,7 @@ function startHost(plugin, vault, reg, ItemView2) {
       sec.id = `icor-context-panel-${front.id}`;
       sec.setAttribute("aria-label", front.label);
     }
-    const tree = doc.createElement("div");
+    const tree = newEl(doc, "div");
     tree.className = "icor-context__tree";
     tree.setAttribute("role", "tree");
     tree.setAttribute("aria-label", front.label);
@@ -3680,7 +3710,7 @@ function startHost(plugin, vault, reg, ItemView2) {
       return;
     }
     const doc = docOf(root);
-    const sec = doc.createElement("div");
+    const sec = newEl(doc, "div");
     sec.className = "ids-section";
     sec.dataset.icorSection = entry.id;
     sec.dataset.owner = entry.owner;
@@ -3827,14 +3857,16 @@ function startHost(plugin, vault, reg, ItemView2) {
     if (!list2.length) return;
     if (!list2.some((i) => i.tabIndex === 0)) {
       for (const i of list2) i.tabIndex = -1;
-      list2[0].tabIndex = 0;
+      const first2 = list2[0];
+      if (first2) first2.tabIndex = 0;
     }
   };
   const focusItem = (root, el, quiet = false) => {
     if (!el) return;
     for (const i of root.querySelectorAll('[role="treeitem"][tabindex="0"]')) if (i !== el) i.tabIndex = -1;
     el.tabIndex = 0;
-    el.focus({ preventScroll: true, focusVisible: !quiet });
+    const how = { preventScroll: true, focusVisible: !quiet };
+    el.focus(how);
     el.scrollIntoView?.({ block: "nearest" });
   };
   const landing = (root) => {
@@ -4352,7 +4384,7 @@ function outranks(v, owner, cur) {
   return rank(owner) < rank(cur.owner);
 }
 function mk3(parent, tag, cls, text) {
-  const e = docOf(parent).createElement(tag);
+  const e = newEl(parent, tag);
   if (cls) e.className = cls;
   if (text !== void 0) e.textContent = text;
   parent.appendChild(e);
@@ -4829,8 +4861,8 @@ function imageLinkOf(value) {
   if (!s) return null;
   const wiki = /^!?\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]$/.exec(s);
   const md = /^!?\[[^\]]*\]\(<?([^)>]+)>?\)$/.exec(s);
-  if (wiki) s = wiki[1].trim();
-  else if (md) s = asWritten(md[1].trim());
+  if (wiki) s = (wiki[1] ?? "").trim();
+  else if (md) s = asWritten((md[1] ?? "").trim());
   if (/^[a-z]+:\/\//i.test(s)) return null;
   const ext = /\.([a-z0-9]+)$/i.exec(s)?.[1]?.toLowerCase();
   return ext && AVATAR_EXTENSIONS.includes(ext) ? s : null;
@@ -5081,7 +5113,7 @@ function slugify(title, maxWords = 6, maxLength = 60) {
     if (out.length && out.join("-").length + 1 + w.length > maxLength) break;
     out.push(w);
   }
-  while (out.length > 1 && SMALL_WORDS.has(out[out.length - 1])) out.pop();
+  while (out.length > 1 && SMALL_WORDS.has(out.at(-1) ?? "")) out.pop();
   return out.join("-");
 }
 function safeName(title) {
@@ -5179,7 +5211,7 @@ function nudgeOf(type, spec, fm, started, label = (_f, to) => to) {
   if (!started || !spec) return null;
   if (MUST_CONNECT.includes(type)) {
     const have = CONNECT_FIELDS.filter((f) => spec.links?.[f]);
-    if (have.length && have.every((f) => emptyValue(fm[f]))) return { field: have[0], text: "Connect it to a project, Key Element or topic" };
+    if (have.length && have.every((f) => emptyValue(fm[f]))) return { field: have[0] ?? "", text: "Connect it to a project, Key Element or topic" };
   }
   for (const f of spec.required ?? []) {
     if (NOT_ASKED.has(f) || !emptyValue(fm[f]) || optionalNow(spec, f, fm)) continue;
@@ -5391,7 +5423,7 @@ function freshNotes(host, opts) {
     const sizer = root.querySelector(".cm-sizer") ?? root.querySelector(".view-content");
     let hints = null;
     if (sizer) {
-      const box = doc.createElement("div");
+      const box = newEl(doc, "div");
       box.className = "ik-fresh-hints";
       const text = sizer.querySelector(":scope > .cm-contentContainer");
       if (text) text.insertAdjacentElement("afterend", box);
@@ -5459,11 +5491,11 @@ function freshNotes(host, opts) {
 ${body}`;
       });
       exists?.remove();
-      exists = doc.createElement("div");
+      exists = newEl(doc, "div");
       exists.className = "ik-fresh-exists";
       const what = o.noun ?? "note";
       exists.textContent = `A ${what} called ${other.basename} exists · `;
-      const k = doc.createElement("span");
+      const k = newEl(doc, "span");
       k.className = "ik-key ik-key--quiet";
       k.textContent = "⌘↵";
       exists.appendChild(k);
@@ -5711,7 +5743,7 @@ function crc32(bytes) {
     }
   }
   let c = 4294967295;
-  for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ c >>> 8;
+  for (const b of bytes) c = (CRC[(c ^ b) & 255] ?? 0) ^ c >>> 8;
   return (c ^ 4294967295) >>> 0;
 }
 var utf8 = (s) => new TextEncoder().encode(s);
@@ -6385,7 +6417,7 @@ var UpdateGuardImpl = class {
       const m = new Modal2(this.plugin.app);
       const el = m.contentEl, doc = docOf(el);
       const mk4 = (parent, tag, cls, text) => {
-        const e = doc.createElement(tag);
+        const e = newEl(doc, tag);
         if (cls) e.className = cls;
         if (text !== void 0) e.textContent = text;
         parent.appendChild(e);
@@ -6501,7 +6533,7 @@ var UpdateGuardImpl = class {
           continue;
         }
         if (had) continue;
-        const b = docOf(actions).createElement("button");
+        const b = newEl(actions, "button");
         b.type = "button";
         b.className = "ik-guard-badge";
         b.textContent = "Update waiting: review";
@@ -6526,12 +6558,14 @@ var UpdateGuardImpl = class {
     if (!this.waiting) {
       const a = this.undoable;
       if (!a) return;
-      const latest2 = a.changes[a.changes.length - 1];
+      const latest2 = a.changes.at(-1);
+      if (!latest2) return;
       const undo = banner(page, { text: `${guardHeading(this.name, latest2)}. If it does not suit you, you can put your notes back as they were.`, icon: "history", action: { label: "Undo this update's changes to my notes", run: () => this.openUndo() } });
       undo.classList.add("ik-set-banner--quiet", "ik-guard-line", "ik-guard-line--undo");
       return;
     }
-    const latest = this.pending[this.pending.length - 1];
+    const latest = this.pending.at(-1);
+    if (!latest) return;
     const line = banner(page, { text: `Update waiting: ${guardHeading(this.name, latest)}. It works as before until you review it.`, icon: "info", action: { label: "Review", run: () => this.open({ user: true }) } });
     line.classList.add("ik-set-banner--quiet", "ik-guard-line");
   }
@@ -6575,7 +6609,8 @@ var UpdateGuardImpl = class {
         if (this.openNow) return;
         this.openNow = true;
       }
-      if (!this.waiting) {
+      const latest = this.pending.at(-1);
+      if (!latest) {
         this.openNow = false;
         return;
       }
@@ -6587,7 +6622,7 @@ var UpdateGuardImpl = class {
       }
       await new Promise((done) => {
         const m = new Modal2(this.plugin.app);
-        const first2 = this.drawNotice(m, done);
+        const first2 = this.drawNotice(m, latest, done);
         m.open();
         first2.focus();
       });
@@ -6596,11 +6631,10 @@ var UpdateGuardImpl = class {
       throw e;
     }
   }
-  drawNotice(m, done) {
-    const latest = this.pending[this.pending.length - 1];
+  drawNotice(m, latest, done) {
     const el = m.contentEl, doc = docOf(el);
     const mk4 = (parent, tag, cls, text) => {
-      const e = doc.createElement(tag);
+      const e = newEl(doc, tag);
       if (cls) e.className = cls;
       if (text !== void 0) e.textContent = text;
       parent.appendChild(e);
@@ -6723,7 +6757,7 @@ registerHeaderHook((page, pluginId) => {
 });
 
 // src/icor-kit/index.ts
-var kitVersion = "1.14.0";
+var kitVersion = "1.15.0";
 var SCHEMA_PATH = "_System/schema.json";
 var DAILY_TYPE = "scratchpad";
 var LEGACY_FOLDERS = {
@@ -7049,7 +7083,7 @@ function typeBadgeLook(schema, type, size = 28) {
 function typeBadge(el, o) {
   const schema = o.schema ?? (o.app ? schemaOf(o.app) : defaultSchema());
   const look = typeBadgeLook(schema, o.type, o.size ?? 28);
-  const b = docOf(el).createElement("span");
+  const b = newEl(el, "span");
   const cls = ["ik-badge", `ik-badge--${look.size}`];
   if (!look.ink) cls.push("is-neutral");
   if (o.state === "lit" || o.state === "quiet") cls.push(`is-${o.state}`);
@@ -7078,7 +7112,7 @@ function objectAvatar(el, o) {
   const src = shape ? avatarSrc(o.app, o.file) : null;
   if (!shape || !src) return badge();
   const doc = docOf(el);
-  const box = doc.createElement("span");
+  const box = newEl(doc, "span");
   box.className = ["ik-avatar", `is-${shape}`, o.cls ?? ""].filter(Boolean).join(" ");
   box.style.setProperty("--ik-avatar-size", `${size}px`);
   if (shape === "square") box.style.setProperty("--ik-avatar-radius", `${avatarRadius(size)}px`);
@@ -7089,13 +7123,13 @@ function objectAvatar(el, o) {
     box.setAttribute("role", "img");
     box.setAttribute("aria-label", name);
   }
-  const img = doc.createElement("img");
+  const img = newEl(doc, "img");
   img.alt = "";
   img.draggable = false;
   img.decoding = "async";
   img.src = src;
   img.addEventListener("error", () => {
-    const holder = doc.createElement("span");
+    const holder = newEl(doc, "span");
     box.replaceWith(holder);
     const b = typeBadge(holder, { type, size, schema, state: o.state, label: o.label === false ? false : void 0, cls: o.cls });
     holder.replaceWith(b);
@@ -7106,28 +7140,9 @@ function objectAvatar(el, o) {
 }
 
 // src/obsidian.js
-var {
-  Plugin,
-  ItemView,
-  PluginSettingTab,
-  Setting,
-  Notice,
-  TFile,
-  TFolder,
-  requestUrl,
-  setIcon,
-  normalizePath,
-  Menu,
-  Platform,
-  moment,
-  Component,
-  MarkdownRenderer,
-  setTooltip,
-  prepareFuzzySearch,
-  Scope
-} = require("obsidian");
+var import_obsidian = require("obsidian");
 var OPEN_MODALS = /* @__PURE__ */ new Set();
-var trackedModal = (Base) => class extends Base {
+var Modal = class extends import_obsidian.Modal {
   open() {
     OPEN_MODALS.add(this);
     return super.open();
@@ -7141,13 +7156,25 @@ var trackedModal = (Base) => class extends Base {
     if (super.onClose) return super.onClose();
   }
 };
-var Modal = trackedModal(require("obsidian").Modal);
-var FuzzySuggestModal = trackedModal(require("obsidian").FuzzySuggestModal);
+var FuzzySuggestModal = class extends import_obsidian.FuzzySuggestModal {
+  open() {
+    OPEN_MODALS.add(this);
+    return super.open();
+  }
+  close() {
+    OPEN_MODALS.delete(this);
+    return super.close();
+  }
+  onClose() {
+    OPEN_MODALS.delete(this);
+    if (super.onClose) return super.onClose();
+  }
+};
 function closeOpenModals() {
   for (const m of [...OPEN_MODALS]) {
     try {
       m.close();
-    } catch (e) {
+    } catch {
     }
   }
   OPEN_MODALS.clear();
@@ -7477,7 +7504,7 @@ function displayFormats() {
   let f = null;
   try {
     f = displayFormatSource ? displayFormatSource() : null;
-  } catch (e) {
+  } catch {
     f = null;
   }
   return {
@@ -7503,7 +7530,7 @@ function resolveDisplayFormats(settings, app) {
   return { date: own(s.dateFormat) || t.date, time: own(s.timeFormat) || t.time };
 }
 function fmtWithMoment(m, fmt, compact) {
-  if (!fmt || !moment || !m) return compact;
+  if (!fmt || !import_obsidian.moment || !m) return compact;
   const valid = typeof m.isValid === "function" ? m.isValid() : true;
   const out = valid ? String(m.format(fmt) || "") : "";
   return out && out !== "Invalid date" ? out : compact;
@@ -7518,7 +7545,7 @@ function fmtDayNum(dayStr) {
   const [, m, d] = dayStr.split("-").map(Number);
   const compact = compactDayText(m, d);
   const fmt = displayFormats().date;
-  return fmt ? fmtWithMoment(moment(dayStr, "YYYY-MM-DD", true), fmt, compact) : compact;
+  return fmt ? fmtWithMoment((0, import_obsidian.moment)(dayStr, "YYYY-MM-DD", true), fmt, compact) : compact;
 }
 function fmtDayNumNear(dayStr, today) {
   const y = Number(String(dayStr || "").slice(0, 4));
@@ -7529,13 +7556,13 @@ function fmtDayNumNear(dayStr, today) {
   const fmt = displayFormats().date;
   if (!fmt) return compact;
   const withYear = /Y/.test(fmt.replace(/\[[^\]]*\]/g, "")) ? fmt : `${fmt} YYYY`;
-  return fmtWithMoment(moment(dayStr, "YYYY-MM-DD", true), withYear, compact);
+  return fmtWithMoment((0, import_obsidian.moment)(dayStr, "YYYY-MM-DD", true), withYear, compact);
 }
 function fmtTimeHM(iso) {
   const d = new Date(iso);
   const compact = compactTimeText(d);
   const fmt = displayFormats().time;
-  return fmt ? fmtWithMoment(moment(d), fmt, compact) : compact;
+  return fmt ? fmtWithMoment((0, import_obsidian.moment)(d), fmt, compact) : compact;
 }
 function eventLaneOrder(ev) {
   const d = new Date(ev.start);
@@ -7925,7 +7952,7 @@ function fmtDayLabel(day) {
   const idx = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
   const compact = compactDayText(m, d, y);
   const fmt = displayFormats().date;
-  const date = fmt ? fmtWithMoment(moment(day, "YYYY-MM-DD", true), fmt, compact) : compact;
+  const date = fmt ? fmtWithMoment((0, import_obsidian.moment)(day, "YYYY-MM-DD", true), fmt, compact) : compact;
   return `${DAY_NAMES2[idx]} ${date}`;
 }
 function fmtDayLabelShown(day) {
@@ -8039,7 +8066,7 @@ var OUTLOOK_REVOKE_URLS = {
   work: "https://myaccount.microsoft.com/",
   personal: "https://account.live.com/consent/Manage"
 };
-var requestUrlOf = (deps) => deps && deps.requestUrl || requestUrl;
+var requestUrlOf = (deps) => deps && deps.requestUrl || import_obsidian.requestUrl;
 function goneError(label) {
   const e = new Error(`${label} HTTP 404`);
   e.gone = true;
@@ -8048,9 +8075,9 @@ function goneError(label) {
 function isGoneError(e) {
   return !!e && e.gone === true;
 }
-var sleepOf = (deps) => deps && deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+var sleepOf = (deps) => deps && deps.sleep || ((ms) => new Promise((resolve) => window.setTimeout(resolve, ms)));
 var nowOf = (deps) => deps && deps.now || (() => Date.now());
-var cryptoOf = (deps) => deps && deps.crypto || globalThis.crypto;
+var cryptoOf = (deps) => deps && deps.crypto || crypto;
 function base64url(bytes) {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -9017,7 +9044,7 @@ async function calendarFetchFeed(feed) {
     return degraded("calendar", "misconfigured", "Calendar URL must be https:// (or webcal://).");
   }
   try {
-    const res = await requestUrl({ url: raw, method: "GET", throw: false, headers: { Accept: "text/calendar" } });
+    const res = await (0, import_obsidian.requestUrl)({ url: raw, method: "GET", throw: false, headers: { Accept: "text/calendar" } });
     if (res.status < 200 || res.status >= 300) {
       return degraded("calendar", "unreachable", `Calendar feed returned HTTP ${res.status}.`);
     }
@@ -9828,7 +9855,7 @@ function renderChecklist(container, model, opts) {
           if (v === false) revert();
         }, (err) => {
           revert();
-          new Notice(`Planner: could not save the check (${err && err.message || "unknown error"}).`);
+          new import_obsidian.Notice(`Planner: could not save the check (${err && err.message || "unknown error"}).`);
         });
       } else if (result === false) {
         revert();
@@ -10281,6 +10308,9 @@ var EventDetailModal = class extends Modal {
   // `feed` is the settings entry the event came from ({ id, name, url }),
   // or null for an event with no feed identity. The URL is read here for
   // ONE purpose: deciding whether a Google edit link can be built.
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, ev, feed, inkPluginId) {
     super(app);
     this.ev = ev;
@@ -10345,6 +10375,10 @@ var EventDetailModal = class extends Modal {
   }
 };
 var OutlookSignInModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
@@ -10467,6 +10501,10 @@ function weekdayToggleRow(container, get, set, groupLabel, opts) {
   return group2;
 }
 var RenameHabitModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, habit, onDone) {
     super(app);
     this.plugin = plugin;
@@ -10485,7 +10523,7 @@ var RenameHabitModal = class extends Modal {
     kicker.createSpan({ text: "Rename habit" });
     contentEl.createEl("h2", { cls: "iplan-event-modal-title", text: this.habit.name });
     let input = null;
-    new Setting(contentEl).setName("Name").setDesc("Your habit note is renamed with it; links to it follow.").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Name").setDesc("Your habit note is renamed with it; links to it follow.").addText((t) => {
       input = t.inputEl;
       t.setValue(state.name).onChange((v) => {
         state.name = v;
@@ -10498,7 +10536,7 @@ var RenameHabitModal = class extends Modal {
       });
     });
     error = contentEl.createDiv({ cls: "iplan-routine-modal-error", attr: { "aria-live": "polite" } });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => {
       btn2 = b;
@@ -11095,7 +11133,11 @@ function openFocusMap(app, range) {
 }
 
 // src/views/week-view.js
-var PlannerWeekView = class extends ItemView {
+var PlannerWeekView = class extends import_obsidian.ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -11169,7 +11211,7 @@ var PlannerWeekView = class extends ItemView {
     const nav = head.createDiv({ cls: "iplan-toolbar" }).createDiv({ cls: "iplan-nav" });
     const mkNavBtn = (icon3, label, fn) => {
       const b = nav.createEl("button", { cls: "iplan-nav-btn ik-icon-btn", attr: { type: "button", "aria-label": label } });
-      setIcon(b, icon3);
+      (0, import_obsidian.setIcon)(b, icon3);
       b.addEventListener("click", fn);
     };
     mkNavBtn("chevron-left", "Previous week", () => this.setWeek(isoWeekOf(addDays(monday || today, -7))));
@@ -11190,8 +11232,8 @@ var PlannerWeekView = class extends ItemView {
     const sec = parent.createDiv({ cls: "iplan-week-section" });
     const head = sec.createDiv({ cls: "iplan-week-group ik-group" });
     const fold = head.createEl("button", { cls: "iplan-group-fold", attr: { type: "button", "aria-expanded": String(!folded), "aria-label": `${folded ? "Show" : "Fold"} ${opts.name}` } });
-    setIcon(fold.createSpan({ cls: "iplan-group-caret", attr: { "aria-hidden": "true" } }), folded ? "chevron-right" : "chevron-down");
-    if (opts.icon) setIcon(fold.createSpan({ cls: `iplan-group-icon${opts.iconCls ? ` ${opts.iconCls}` : ""}`, attr: { "aria-hidden": "true" } }), opts.icon);
+    (0, import_obsidian.setIcon)(fold.createSpan({ cls: "iplan-group-caret", attr: { "aria-hidden": "true" } }), folded ? "chevron-right" : "chevron-down");
+    if (opts.icon) (0, import_obsidian.setIcon)(fold.createSpan({ cls: `iplan-group-icon${opts.iconCls ? ` ${opts.iconCls}` : ""}`, attr: { "aria-hidden": "true" } }), opts.icon);
     fold.createSpan({ cls: "iplan-group-name", text: opts.name });
     fold.createSpan({ cls: "ct", text: opts.count });
     fold.addEventListener("click", () => {
@@ -11201,12 +11243,12 @@ var PlannerWeekView = class extends ItemView {
     });
     if (opts.note) {
       const n = head.createSpan({ cls: "iplan-group-note", attr: { title: opts.noteTitle || "" } });
-      setIcon(n.createSpan({ cls: "iplan-group-note-icon", attr: { "aria-hidden": "true" } }), "circle-alert");
+      (0, import_obsidian.setIcon)(n.createSpan({ cls: "iplan-group-note-icon", attr: { "aria-hidden": "true" } }), "circle-alert");
       n.createSpan({ text: opts.note });
     }
     if (opts.add) {
       const b = head.createEl("button", { cls: "iplan-group-add ik-icon-btn", attr: { type: "button", "aria-label": opts.addLabel } });
-      setIcon(b, "plus");
+      (0, import_obsidian.setIcon)(b, "plus");
       b.addEventListener("click", opts.add);
     }
     return folded ? null : sec.createDiv({ cls: "iplan-week-list" });
@@ -11261,7 +11303,7 @@ var PlannerWeekView = class extends ItemView {
     meta.createSpan({ cls: "iplan-week-day ik-chip", text: g.plannedDay ? weekRowDayText(g.plannedDay) : "No day yet" });
     const part = item ? this.plugin.partOfItem(item) : null;
     const where = part ? meta.createSpan({ cls: "iplan-week-part" }) : meta.createEl("button", { cls: "iplan-week-part is-unlinked", attr: { type: "button", title: "A Weekly Goal moves a project or a habit.", "aria-label": `Link ${g.title} to a project or habit` } });
-    setIcon(where.createSpan({ cls: "iplan-week-part-icon", attr: { "aria-hidden": "true" } }), part ? part.kind === "habit" ? "repeat" : "folder" : "link");
+    (0, import_obsidian.setIcon)(where.createSpan({ cls: "iplan-week-part-icon", attr: { "aria-hidden": "true" } }), part ? part.kind === "habit" ? "repeat" : "folder" : "link");
     where.createSpan({ cls: "iplan-week-part-name", text: part ? part.name : "Link a project or habit" });
     if (!part) where.addEventListener("click", () => this.plugin.promptLink(g.path));
   }
@@ -11284,7 +11326,7 @@ var PlannerWeekView = class extends ItemView {
       const old = rows.get(day);
       if (goal) {
         const star = line.createSpan({ cls: "iplan-week-hl-star", attr: { role: "img", "aria-label": "Highlight" } });
-        setIcon(star, "star");
+        (0, import_obsidian.setIcon)(star, "star");
         const label = line.createEl("button", { cls: "iplan-week-row-label", text: goal.title, attr: { type: "button" } });
         label.addEventListener("click", () => this.plugin.openTask(goal.path));
         if (goal.done) label.addClass("is-done");
@@ -11295,7 +11337,7 @@ var PlannerWeekView = class extends ItemView {
       }
       if (!goal && highlightEditable(day, today)) {
         const b = line.createEl("button", { cls: "iplan-action is-quiet ik-btn ik-btn--sm", attr: { type: "button" } });
-        setIcon(b.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "star");
+        (0, import_obsidian.setIcon)(b.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "star");
         b.createSpan({ text: "Set Highlight" });
         b.addEventListener("click", () => this.plugin.promptHighlight(day));
       }
@@ -11316,6 +11358,10 @@ function weekRowDayText(day) {
 
 // src/views/quick-add-modals.js
 var QuickAddModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -11343,7 +11389,7 @@ var QuickAddModal = class extends Modal {
     };
     const top = contentEl.createDiv({ cls: "iplan-quick-add-top" });
     const field = top.createDiv({ cls: "ik-field iplan-add-field" });
-    setIcon(field.createSpan({ cls: "iplan-add-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(field.createSpan({ cls: "iplan-add-icon", attr: { "aria-hidden": "true" } }), "plus");
     const input = field.createEl("input", {
       cls: "iplan-add-input iplan-quick-add-input",
       attr: {
@@ -11396,7 +11442,7 @@ var QuickAddModal = class extends Modal {
       const b = chips.createEl("button", { cls: `ik-propchip iplan-qa-propchip${c.set ? " is-set" : ""}`, attr: { type: "button", "data-chip": c.key, "aria-label": c.label } });
       if (c.key === "goal") b.setAttribute("aria-pressed", String(!!c.set));
       else b.setAttribute("aria-haspopup", "listbox");
-      setIcon(b.createSpan({ cls: "iplan-qa-propchip-icon", attr: { "aria-hidden": "true" } }), c.icon);
+      (0, import_obsidian.setIcon)(b.createSpan({ cls: "iplan-qa-propchip-icon", attr: { "aria-hidden": "true" } }), c.icon);
       b.createSpan({ text: c.text });
       b.addEventListener("click", () => this.chipAction(c.key, b));
     }
@@ -11469,7 +11515,7 @@ var QuickAddModal = class extends Modal {
     pop.style.left = `${Math.max(0, Math.min(r.left - hr.left, hr.width - 260))}px`;
     pop.style.top = `${r.bottom - hr.top + 6}px`;
     const filter = pop.createDiv({ cls: "ik-picker__filter" });
-    setIcon(filter.createSpan({ cls: "iplan-qa-picker-icon", attr: { "aria-hidden": "true" } }), key === "day" ? "calendar" : "search");
+    (0, import_obsidian.setIcon)(filter.createSpan({ cls: "iplan-qa-picker-icon", attr: { "aria-hidden": "true" } }), key === "day" ? "calendar" : "search");
     const input = filter.createEl("input", { cls: "iplan-qa-picker-input", attr: { type: "text", placeholder: PICKER_HINTS[key] || "Filter", "aria-label": PICKER_HINTS[key] || "Filter", autocomplete: "off", spellcheck: "false", role: "combobox", "aria-expanded": "true" } });
     const list2 = pop.createDiv({ cls: "ik-picker__list", attr: { role: "listbox" } });
     let items = [];
@@ -11483,11 +11529,11 @@ var QuickAddModal = class extends Modal {
       items.forEach((it, i) => {
         if (it.sep && i > 0) list2.createDiv({ cls: "ik-menu__sep", attr: { role: "separator" } });
         const row = list2.createDiv({ cls: `ik-menu__item iplan-qa-picker-item${i === sel ? " is-sel" : ""}`, attr: { role: "option", "aria-selected": String(i === sel), id: `iplan-qa-opt-${i}` } });
-        setIcon(row.createSpan({ cls: "iplan-qa-picker-item-icon", attr: { "aria-hidden": "true" } }), it.icon || "dot");
+        (0, import_obsidian.setIcon)(row.createSpan({ cls: "iplan-qa-picker-item-icon", attr: { "aria-hidden": "true" } }), it.icon || "dot");
         row.createSpan({ cls: "iplan-qa-picker-label", text: it.label });
         const end = row.createSpan({ cls: "ct" });
         if (it.meta) end.setText(it.meta);
-        if (it.checked) setIcon(row.createSpan({ cls: "ik-menu__check", attr: { "aria-label": "chosen" } }), "check");
+        if (it.checked) (0, import_obsidian.setIcon)(row.createSpan({ cls: "ik-menu__check", attr: { "aria-label": "chosen" } }), "check");
         row.addEventListener("mousedown", (e) => e.preventDefault());
         row.addEventListener("click", () => choose(i));
       });
@@ -11571,7 +11617,7 @@ var QuickAddModal = class extends Modal {
     if (!path) return;
     this.closePicker(false);
     this.close();
-    new Notice(addedNoticeText(plan, today));
+    new import_obsidian.Notice(addedNoticeText(plan, today));
   }
   onClose() {
     this.closePicker(false);
@@ -11626,6 +11672,10 @@ function addedNoticeText(parsed, today) {
   return `Added to ${day}, ${p.half === "pm" ? "afternoon" : "morning"}${goal}.`;
 }
 var TextLineModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
@@ -11648,7 +11698,7 @@ var TextLineModal = class extends Modal {
       e.preventDefault();
       void this.submit(input.value);
     });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText(o.button || "Save").setCta().onClick(() => this.submit(input.value)));
     inkFooter(actions);
@@ -11668,6 +11718,10 @@ var TextLineModal = class extends Modal {
   }
 };
 var WeeklyGoalSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, goals, day) {
     super(app);
     this.plugin = plugin;
@@ -11686,6 +11740,10 @@ var WeeklyGoalSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var DurationSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -11703,6 +11761,10 @@ var DurationSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var PlanDayModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -11749,7 +11811,7 @@ var PlanDayModal = class extends Modal {
       e.preventDefault();
       void this.submit(state, said);
     });
-    new Setting(contentEl).setName("Or pick the day").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Or pick the day").addText((t) => {
       dateEl = t.inputEl;
       t.inputEl.type = "date";
       t.inputEl.setAttribute("aria-label", "Pick the day");
@@ -11758,7 +11820,7 @@ var PlanDayModal = class extends Modal {
         show();
       });
     });
-    new Setting(contentEl).setName("Morning or afternoon").addDropdown((d) => {
+    new import_obsidian.Setting(contentEl).setName("Morning or afternoon").addDropdown((d) => {
       halfEl = d.selectEl;
       d.addOption("am", "Morning").addOption("pm", "Afternoon");
       d.selectEl.setAttribute("aria-label", "Morning or afternoon");
@@ -11767,7 +11829,7 @@ var PlanDayModal = class extends Modal {
         show();
       });
     });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => {
       b.setButtonText("Plan").setCta().onClick(() => this.submit(state, said));
@@ -11802,6 +11864,10 @@ function planDaySummary(state, today, splitHour) {
   return `Planned ${day} · ${half === "pm" ? "afternoon" : "morning"}`;
 }
 var RenameTaskModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item) {
     super(app);
     this.plugin = plugin;
@@ -11816,7 +11882,7 @@ var RenameTaskModal = class extends Modal {
     kicker.createSpan({ text: "Rename" });
     let value = this.item.title;
     let input = null;
-    new Setting(contentEl).setName("Task").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Task").addText((t) => {
       input = t.inputEl;
       t.setValue(value).onChange((v) => {
         value = v;
@@ -11828,7 +11894,7 @@ var RenameTaskModal = class extends Modal {
         this.submit(value);
       });
     });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText("Save").setCta().onClick(() => this.submit(value)));
     inkFooter(actions);
@@ -11847,6 +11913,10 @@ var RenameTaskModal = class extends Modal {
   }
 };
 var DueDateModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item) {
     super(app);
     this.plugin = plugin;
@@ -11861,14 +11931,14 @@ var DueDateModal = class extends Modal {
     kicker.createSpan({ text: "Due date" });
     contentEl.createEl("h2", { cls: "iplan-event-modal-title", text: this.item.title });
     let value = this.item.due || todayStr();
-    new Setting(contentEl).setName("Due").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Due").addText((t) => {
       t.inputEl.type = "date";
       t.inputEl.setAttribute("aria-label", "Due date");
       t.setValue(value).onChange((v) => {
         value = v;
       });
     });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText("Save").setCta().onClick(async () => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
@@ -12008,7 +12078,7 @@ var PlannerIndex = class {
   onFile(file, oldPath) {
     this.links = /* @__PURE__ */ new Map();
     this.projectArr = null;
-    if (!(file instanceof TFile)) {
+    if (!(file instanceof import_obsidian.TFile)) {
       this.typed = null;
       this.items = null;
       this.itemArr = null;
@@ -12042,7 +12112,7 @@ ${templates || ""}`;
     if (this.pending.size && this.typed !== null) {
       for (const path of [...this.pending]) {
         const f = app.vault.getAbstractFileByPath(path);
-        if (!(f instanceof TFile)) {
+        if (!(f instanceof import_obsidian.TFile)) {
           this.pending.delete(path);
           continue;
         }
@@ -12071,7 +12141,7 @@ ${templates || ""}`;
     let typedMoved = false;
     for (const path of paths) {
       const f = app.vault.getAbstractFileByPath(path);
-      const file = f instanceof TFile && f.extension === "md" ? f : null;
+      const file = f instanceof import_obsidian.TFile && f.extension === "md" ? f : null;
       if (file && !app.metadataCache.getFileCache(file)) this.pending.add(path);
       const was = this.typed.get(path);
       if (file) this.readTyped(file, root, templates);
@@ -12155,7 +12225,7 @@ ${templates || ""}`;
       for (const [k, path] of this.links) {
         const [target, from] = k.split("\0");
         const f = this.app().metadataCache.getFirstLinkpathDest(target, from || "");
-        if ((f instanceof TFile ? f.path : null) !== path) {
+        if ((f instanceof import_obsidian.TFile ? f.path : null) !== path) {
           why.push(`link ${target}`);
           break;
         }
@@ -12199,7 +12269,7 @@ ${templates || ""}`;
     const k = `${target}\0${from || ""}`;
     if (this.live && this.links.has(k)) return this.links.get(k);
     const f = this.app().metadataCache.getFirstLinkpathDest(target, from || "");
-    const path = f instanceof TFile ? f.path : null;
+    const path = f instanceof import_obsidian.TFile ? f.path : null;
     if (this.live) this.links.set(k, path);
     return path;
   }
@@ -12219,7 +12289,7 @@ ${templates || ""}`;
       const ordered = /* @__PURE__ */ new Map();
       const walk = (folder) => {
         for (const c of folder.children || []) {
-          if (c instanceof TFile) {
+          if (c instanceof import_obsidian.TFile) {
             const it = this.items.get(c.path);
             if (it) ordered.set(c.path, it);
           } else if (c && c.children) walk(c);
@@ -12828,7 +12898,7 @@ function calendarUndoNotice(plugin, said) {
   const words = said || "Moved.";
   const doc = typeof document !== "undefined" ? document : null;
   if (!doc || !doc.createDocumentFragment) {
-    new Notice(`${words} Undo with Cmd or Ctrl Z on the board.`);
+    new import_obsidian.Notice(`${words} Undo with Cmd or Ctrl Z on the board.`);
     return;
   }
   const frag = doc.createDocumentFragment();
@@ -12845,16 +12915,16 @@ function calendarUndoNotice(plugin, said) {
   const cap = doc.createElement("span");
   cap.className = "ik-key ik-key--quiet iplan-undo-cap";
   cap.setAttribute("aria-hidden", "true");
-  cap.textContent = Platform && Platform.isMacOS ? "⌘Z" : "Ctrl+Z";
+  cap.textContent = import_obsidian.Platform && import_obsidian.Platform.isMacOS ? "⌘Z" : "Ctrl+Z";
   frag.appendChild(cap);
-  new Notice(frag, 6e3);
+  new import_obsidian.Notice(frag, 6e3);
 }
 async function calendarUndo(plugin) {
   const u = plugin._calUndo;
   if (!u) return false;
   plugin._calUndo = null;
   const file = plugin.app.vault.getAbstractFileByPath(u.path);
-  if (!(file instanceof TFile)) return false;
+  if (!(file instanceof import_obsidian.TFile)) return false;
   const b = u.before;
   await plugin.app.fileManager.processFrontMatter(file, (fm) => {
     fm.planned_day = b.planned_day;
@@ -12903,7 +12973,7 @@ function calendarDrop(view, path, day, gap, slot) {
   write.catch((err) => {
     view._calPatch.delete(path);
     console.error("[icor-planner] calendar drop", err);
-    new Notice("That move could not be saved.");
+    new import_obsidian.Notice("That move could not be saved.");
     view.render();
   });
   return { plan, write };
@@ -12921,7 +12991,7 @@ function calendarPlace(node, top, height) {
   node.style.setProperty("--iplan-hours-h", `${Math.max(0, height * CAL_PX_PER_MIN).toFixed(1)}px`);
 }
 function calendarIsNarrow(view) {
-  if (Platform && Platform.isPhone) return true;
+  if (import_obsidian.Platform && import_obsidian.Platform.isPhone) return true;
   const w = view.contentEl && view.contentEl.clientWidth;
   return !!(w && w > 0 && w < CAL_NARROW_PX);
 }
@@ -13045,7 +13115,7 @@ function calendarRenderTools(view, tools, cal, days, narrow) {
     b.setAttribute("type", "button");
     if (icon3) {
       b.setAttribute("aria-label", label);
-      setIcon(b, icon3);
+      (0, import_obsidian.setIcon)(b, icon3);
     }
     b.addEventListener("click", fn);
     return b;
@@ -13132,7 +13202,7 @@ function calendarRenderGrid(view, el, models, opts) {
       if (L.over) {
         const ic = calendarMk(tx, "span", "iplan-over-icon");
         ic.setAttribute("aria-hidden", "true");
-        setIcon(ic, "triangle-alert");
+        (0, import_obsidian.setIcon)(ic, "triangle-alert");
       }
       calendarMk(tx, "span", null, L.over ? L.overText : L.text);
     }
@@ -13274,7 +13344,7 @@ function calendarRenderRail(view, col, m, half, from, to) {
       box.classList.add("is-today");
       const star = calendarMk(box, "span", "iplan-rail-star");
       star.setAttribute("aria-hidden", "true");
-      setIcon(star, "star");
+      (0, import_obsidian.setIcon)(star, "star");
     } else {
       box.appendChild(typeBadgeEl(box.ownerDocument, taskBadgeKind(it), "iplan-rail-star"));
     }
@@ -13319,7 +13389,7 @@ function calendarRenderRail(view, col, m, half, from, to) {
     o.setAttribute("title", layout.overLabel);
     const ic = calendarMk(o, "span", "iplan-over-icon");
     ic.setAttribute("aria-hidden", "true");
-    setIcon(ic, "triangle-alert");
+    (0, import_obsidian.setIcon)(ic, "triangle-alert");
     calendarMk(o, "span", null, narrow ? layout.overShort : layout.overText);
   }
   rail._iplan = { layout, tasks, half, day: m.day };
@@ -13491,7 +13561,7 @@ function calendarUpdateNow(view) {
   calendarPlace(now, d.getHours() * 60 + d.getMinutes(), 0);
 }
 function showCalendarEventMenu(plugin, ev, mouse, anchorEl) {
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   menu.addItem((mi) => mi.setTitle("You change it in your calendar").setIcon("calendar").setDisabled(true));
   const feed = calendarFeedFor(plugin.withSecrets(), ev);
   const link2 = calendarEventLink(ev, feed ? feedUrl(feed) : "");
@@ -13587,7 +13657,7 @@ function fillStatus(el, parts) {
     else if (p.b != null) mk12(el, "b", null, p.b);
     else if (p.over != null) {
       const o = mk12(el, "span", "iplan-over");
-      setIcon(mk12(o, "span", "iplan-over-icon", null, { "aria-hidden": "true" }), "triangle-alert");
+      (0, import_obsidian.setIcon)(mk12(o, "span", "iplan-over-icon", null, { "aria-hidden": "true" }), "triangle-alert");
       mk12(o, "span", null, p.over);
     }
   }
@@ -13608,7 +13678,7 @@ var interfacePluginHalf = {
     const target = wikilinkTarget(item.linkedNoteTarget);
     const path = target ? this.resolveNotePath(target, item.path) : null;
     const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    const file = f instanceof TFile ? f : null;
+    const file = f instanceof import_obsidian.TFile ? f : null;
     return this.partOfFile(file, item.linkedNote);
   },
   // 1.12.3: where a task sits on the My Life map: its project or habit, the
@@ -13619,11 +13689,11 @@ var interfacePluginHalf = {
     if (!part) return null;
     const resolve = (target, from) => {
       const f = this.app.metadataCache.getFirstLinkpathDest(target, from || "");
-      return f instanceof TFile ? f.path : null;
+      return f instanceof import_obsidian.TFile ? f.path : null;
     };
     const fmOf = (path) => {
       const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-      return f instanceof TFile ? (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {} : {};
+      return f instanceof import_obsidian.TFile ? (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {} : {};
     };
     const own = projectFromNote({ path: part.path, basename: part.name, fm: fmOf(part.path) }, resolve);
     const goal = own.goal || null;
@@ -13638,7 +13708,7 @@ var interfacePluginHalf = {
     return this.partOfFile(file, basenameOf(path));
   },
   partOfFile(file, name) {
-    if (!(file instanceof TFile)) return null;
+    if (!(file instanceof import_obsidian.TFile)) return null;
     const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
     const type = typeOf2(fm);
     if (!alignedType(type, (t) => this.schemaExtendsOf(t))) return null;
@@ -13702,7 +13772,7 @@ var interfacePluginHalf = {
     if (before) {
       this._calUndo = { path, before, at: Date.now() };
       calendarUndoNotice(this, said);
-    } else if (said) new Notice(said);
+    } else if (said) new import_obsidian.Notice(said);
     return out;
   },
   // G: star or unstar. A task with no project or habit asks first what it
@@ -13765,6 +13835,10 @@ var interfacePluginHalf = {
   }
 };
 var IplanPickerModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -13797,7 +13871,7 @@ var IplanPickerModal = class extends Modal {
     const id = `iplan-picker-${++helpSeq}`;
     mk12(contentEl, "h2", "iplan-picker-title", this.heading(), { id: `${id}-h` });
     const field = mk12(contentEl, "div", "ik-field iplan-picker-field");
-    setIcon(mk12(field, "span", "iplan-picker-find-icon", null, { "aria-hidden": "true" }), "search");
+    (0, import_obsidian.setIcon)(mk12(field, "span", "iplan-picker-find-icon", null, { "aria-hidden": "true" }), "search");
     this.input = mk12(field, "input", "iplan-picker-input", null, {
       type: "text",
       placeholder: this.placeholder(),
@@ -13858,7 +13932,7 @@ var IplanPickerModal = class extends Modal {
         any = true;
         const i = this.rows.length;
         const opt = mk12(group2, "div", "iplan-picker-row", null, { role: "option", id: `${gid}-${i}`, "aria-selected": "false" });
-        if (r.icon) setIcon(mk12(opt, "span", `iplan-picker-row-icon${r.star ? " is-star" : ""}`, null, { "aria-hidden": "true" }), r.icon);
+        if (r.icon) (0, import_obsidian.setIcon)(mk12(opt, "span", `iplan-picker-row-icon${r.star ? " is-star" : ""}`, null, { "aria-hidden": "true" }), r.icon);
         const main = mk12(opt, "span", "iplan-picker-row-main");
         mk12(main, "span", "iplan-picker-row-title", r.title);
         if (r.sub) mk12(main, "span", "iplan-picker-row-sub", r.sub);
@@ -13904,6 +13978,10 @@ var IplanPickerModal = class extends Modal {
   }
 };
 var HighlightPickerModal = class extends IplanPickerModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app, plugin);
     this.day = opts && opts.day || null;
@@ -13935,6 +14013,10 @@ var HighlightPickerModal = class extends IplanPickerModal {
   }
 };
 var LinkTargetModal = class extends IplanPickerModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app, plugin);
     this.item = opts.item;
@@ -14171,7 +14253,11 @@ function plannerNavItemOf(place, counts, open) {
     open: (newTab) => open(place === "projects" ? "projects" : "week", !!newTab)
   };
 }
-var PlannerProjectsView = class extends ItemView {
+var PlannerProjectsView = class extends import_obsidian.ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -14295,7 +14381,7 @@ var PlannerProjectsView = class extends ItemView {
     const hl = highlightGoalOn(weeklyGoalsIn(items, iso, today).filter((it) => !isDone(it)), today);
     const mtime = (p) => {
       const f = this.app.vault.getAbstractFileByPath(p);
-      return f instanceof TFile && f.stat ? f.stat.mtime : 0;
+      return f instanceof import_obsidian.TFile && f.stat ? f.stat.mtime : 0;
     };
     const updatedOf = (path) => {
       const days = [mtime(path) ? localDayStr(new Date(mtime(path))) : ""];
@@ -14313,7 +14399,7 @@ var PlannerProjectsView = class extends ItemView {
   render() {
     if (!this._built) return;
     try {
-      useObsidian({ Setting, Modal, setIcon, setTooltip, FuzzySuggestModal, Menu, Platform, Scope, ItemView });
+      useObsidian({ Setting: import_obsidian.Setting, Modal, setIcon: import_obsidian.setIcon, setTooltip: import_obsidian.setTooltip, FuzzySuggestModal, Menu: import_obsidian.Menu, Platform: import_obsidian.Platform, Scope: import_obsidian.Scope, ItemView: import_obsidian.ItemView });
     } catch (e) {
       void e;
     }
@@ -14384,13 +14470,13 @@ var PlannerProjectsView = class extends ItemView {
     gseg.setAttribute("aria-labelledby", "iplan-pv-groupby-label");
     for (const b of gseg.querySelectorAll(".ik-seg__opt")) b.setAttribute("data-fk", `groupby:${b.dataset.value}`);
     const add = bar.createEl("button", { cls: "ik-btn ik-btn--sm ik-btn--ghost iplan-pv-new", attr: { type: "button", "data-fk": "new-project" } });
-    setIcon(add.createSpan({ cls: "iplan-pv-btn-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(add.createSpan({ cls: "iplan-pv-btn-icon", attr: { "aria-hidden": "true" } }), "plus");
     add.createSpan({ text: "New project" });
     add.addEventListener("click", () => {
       void this.newProject();
     });
     const more = bar.createEl("button", { cls: "ik-icon-btn iplan-pv-more", attr: { type: "button", "aria-label": "More", "aria-haspopup": "menu", "data-fk": "more" } });
-    setIcon(more, "more-horizontal");
+    (0, import_obsidian.setIcon)(more, "more-horizontal");
     more.addEventListener("click", () => this.moreMenu(more, m));
   }
   setGroupBy(value) {
@@ -14404,7 +14490,7 @@ var PlannerProjectsView = class extends ItemView {
   // keys.
   moreMenu(anchor, m) {
     const plugin = this.plugin;
-    const menu = new Menu();
+    const menu = new import_obsidian.Menu();
     menu.addItem((mi) => {
       mi.setTitle("Group by status").setIcon("circle-dashed").onClick(() => this.setGroupBy("status"));
       if (typeof mi.setChecked === "function") mi.setChecked(m.board.groupBy === "status");
@@ -14425,12 +14511,12 @@ var PlannerProjectsView = class extends ItemView {
             const path = await plugin.makeProjectFromApp(p.source, p.id);
             this.select(path);
           } catch (e) {
-            new Notice(`Planner: ${e.message}`);
+            new import_obsidian.Notice(`Planner: ${e.message}`);
           }
         }));
         menu.addItem((mi) => mi.setTitle(`Link "${p.name}" to a project...`).setIcon("link").onClick(() => plugin.pickProject(async (proj) => {
           const n = await plugin.linkAppProject(p.source, p.id, proj.path);
-          new Notice(`Planner: ${p.name} is linked to ${proj.name}${n ? `, with ${n} task${n === 1 ? "" : "s"}` : ""}.`);
+          new import_obsidian.Notice(`Planner: ${p.name} is linked to ${proj.name}${n ? `, with ${n} task${n === 1 ? "" : "s"}` : ""}.`);
           this.render();
         }, `Link ${p.name} to which project?`)));
       }
@@ -14443,7 +14529,7 @@ var PlannerProjectsView = class extends ItemView {
   /* ---- the list ---- */
   renderList(m) {
     const list2 = this.listEl;
-    const icon3 = (host, name) => setIcon(host, name);
+    const icon3 = (host, name) => (0, import_obsidian.setIcon)(host, name);
     for (const g of m.board.groups) {
       const sec = list2.createDiv({ cls: `iplan-pv-group is-${g.kind}`, attr: { role: "group", "aria-label": g.label } });
       const head = sec.createDiv({ cls: `ik-group ik-group--head iplan-pv-head${g.folded ? " is-folded" : ""}` });
@@ -14474,8 +14560,8 @@ var PlannerProjectsView = class extends ItemView {
       attr: { role: "option", tabindex: selected ? "0" : "-1", "aria-selected": String(selected || picked), "data-path": r.path, "data-fk": `row:${r.path}` }
     });
     const lead = row.createSpan({ cls: "iplan-pv-lead", attr: { "aria-hidden": "true" } });
-    if (r.ops) setIcon(lead, "inbox");
-    else if (picked) setIcon(lead.createSpan({ cls: "iplan-pv-check" }), "check");
+    if (r.ops) (0, import_obsidian.setIcon)(lead, "inbox");
+    else if (picked) (0, import_obsidian.setIcon)(lead.createSpan({ cls: "iplan-pv-check" }), "check");
     else lead.appendChild(statusGlyphEl(row.ownerDocument, projectGlyphOf(r.status)));
     if (!r.ops) lead.addClass(`is-${r.status}`);
     const nameEl = row.createSpan({ cls: "iplan-pv-name", text: r.name });
@@ -14506,7 +14592,7 @@ var PlannerProjectsView = class extends ItemView {
     } else {
       const goal = row.createSpan({ cls: `iplan-pv-goal${r.goal ? "" : " is-quiet"}` });
       if (r.goal) {
-        setIcon(goal.createSpan({ cls: "iplan-pv-goal-icon", attr: { "aria-hidden": "true" } }), "target");
+        (0, import_obsidian.setIcon)(goal.createSpan({ cls: "iplan-pv-goal-icon", attr: { "aria-hidden": "true" } }), "target");
         goal.createSpan({ text: r.goal.name });
       } else goal.createSpan({ text: "No goal" });
       const next = row.createSpan({ cls: "iplan-pv-next" });
@@ -14520,7 +14606,7 @@ var PlannerProjectsView = class extends ItemView {
       prog.createSpan({ cls: "iplan-pv-frac", text: `${r.done}/${r.total}` });
       const wg = row.createSpan({ cls: `iplan-pv-wg${r.highlight ? " is-highlight" : ""}` });
       if (r.weeklyGoal) {
-        setIcon(wg, "star");
+        (0, import_obsidian.setIcon)(wg, "star");
         wg.setAttribute("title", r.highlight ? "Carries today's Highlight" : "Carries a Weekly Goal this week");
       }
       const upd = row.createSpan({ cls: "iplan-pv-upd", text: pvDayText(r.updated) });
@@ -14554,7 +14640,7 @@ var PlannerProjectsView = class extends ItemView {
   // 'arrow' only follows where Context is showing; on a phone a tap opens the project note.
   select(path, opts) {
     const o = opts || {};
-    const a = selectionAction({ trigger: o.trigger || (o.show ? "click" : "arrow"), mobile: !!Platform.isMobile });
+    const a = selectionAction({ trigger: o.trigger || (o.show ? "click" : "arrow"), mobile: !!import_obsidian.Platform.isMobile });
     if (a.page && path && path !== OPERATIONS_PATH) {
       this.sel = path;
       void this.openNote(path, basenameOf(path), false);
@@ -14617,7 +14703,7 @@ var PlannerProjectsView = class extends ItemView {
     this.sel = path;
     this.render();
     this.focusRow(path);
-    this.showPart(selectionAction({ trigger: how || "arrow", mobile: !!Platform.isMobile }));
+    this.showPart(selectionAction({ trigger: how || "arrow", mobile: !!import_obsidian.Platform.isMobile }));
   }
   extendTo(path) {
     const order = this.m && this.m.board.order || [];
@@ -14631,7 +14717,7 @@ var PlannerProjectsView = class extends ItemView {
     this.sel = path;
     this.render();
     this.focusRow(path);
-    this.showPart(selectionAction({ trigger: "click", mobile: !!Platform.isMobile }));
+    this.showPart(selectionAction({ trigger: "click", mobile: !!import_obsidian.Platform.isMobile }));
   }
   // What S and G act on: two or more picked, else the one the pane shows.
   targets() {
@@ -14773,16 +14859,16 @@ var PlannerProjectsView = class extends ItemView {
     if (step) top.createSpan({ cls: "iplan-pv-step", text: `${step.at} / ${step.of}` });
     for (const [ic, label, k, d] of [["chevron-up", "Previous project", "K", -1], ["chevron-down", "Next project", "J", 1]]) {
       const b = top.createEl("button", { cls: "clickable-icon iplan-pv-stepbtn", attr: { type: "button", tabindex: "-1", "aria-label": `${label} (${k})`, "data-fk": `step:${d}` } });
-      setIcon(b, ic);
+      (0, import_obsidian.setIcon)(b, ic);
       b.addEventListener("click", () => this.move(d, false));
     }
     top.createDiv({ cls: "iplan-pv-spacer" });
     if (!isOps) {
       const open2 = top.createEl("button", { cls: "clickable-icon iplan-pv-open", attr: { type: "button", tabindex: "-1", "aria-label": "Open the project note", "data-fk": "open-note" } });
-      setIcon(open2, "file-text");
+      (0, import_obsidian.setIcon)(open2, "file-text");
       open2.addEventListener("click", (e) => this.openNote(project.path, project.name, e.metaKey || e.ctrlKey));
       const more = top.createEl("button", { cls: "clickable-icon iplan-pv-part-more", attr: { type: "button", tabindex: "-1", "aria-label": "More", "aria-haspopup": "menu", "data-fk": "pane-more" } });
-      setIcon(more, "more-horizontal");
+      (0, import_obsidian.setIcon)(more, "more-horizontal");
       more.addEventListener("click", () => this.paneMenu(more, project));
     }
     const body = pane;
@@ -14796,7 +14882,7 @@ var PlannerProjectsView = class extends ItemView {
       } } }
     });
     if (isOps) {
-      setIcon(h.createSpan({ cls: "iplan-pv-ops-icon", attr: { "aria-hidden": "true" } }), "inbox");
+      (0, import_obsidian.setIcon)(h.createSpan({ cls: "iplan-pv-ops-icon", attr: { "aria-hidden": "true" } }), "inbox");
       h.createSpan({ text: "Operations" });
       body.createDiv({ cls: "iplan-pv-lede", text: "The tasks that belong to no project. They keep things running; Operations is never finished." });
     } else {
@@ -14844,14 +14930,14 @@ var PlannerProjectsView = class extends ItemView {
     st.createSpan({ text: projectStatusLabel(project.status) });
     const goal = prop("Goal", { empty: !project.goal, onClick: (anchor) => this.openGoalPicker(anchor, [project.path]) });
     if (project.goal) {
-      setIcon(goal.createSpan({ cls: "iplan-pv-goal-icon", attr: { "aria-hidden": "true" } }), "target");
+      (0, import_obsidian.setIcon)(goal.createSpan({ cls: "iplan-pv-goal-icon", attr: { "aria-hidden": "true" } }), "target");
       goal.createSpan({ text: project.goal.name });
     } else goal.createSpan({ text: "Set goal" });
     const goalNote = project.goal && project.goal.path ? m.goals.get(project.goal.path) : null;
     const kes = project.keyElements.length ? project.keyElements : goalNote ? goalNote.keyElements : [];
     const ke = prop("Key Element", { empty: !kes.length, onClick: kes.length ? null : () => this.openNote(project.path, project.name) });
     if (kes.length) {
-      setIcon(ke.createSpan({ cls: "iplan-pv-ke-icon", attr: { "aria-hidden": "true" } }), typeIconOf(m.schema, KEY_ELEMENT_TYPE_PV, "diamond"));
+      (0, import_obsidian.setIcon)(ke.createSpan({ cls: "iplan-pv-ke-icon", attr: { "aria-hidden": "true" } }), typeIconOf(m.schema, KEY_ELEMENT_TYPE_PV, "diamond"));
       ke.createSpan({ text: kes.map((k) => k.name).join(", ") });
     } else ke.createSpan({ text: "Set Key Element" });
     const fm = this.fmOf(project.path);
@@ -14883,7 +14969,7 @@ var PlannerProjectsView = class extends ItemView {
     }
     const open = this.plugin._pvEmptyOpen || (this.plugin._pvEmptyOpen = /* @__PURE__ */ new Set());
     const more = props.createEl("button", { cls: "ik-invite iplan-pv-more", attr: { type: "button", "aria-expanded": "false", "data-fk": "empty-fields" } });
-    setIcon(more.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(more.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     more.createSpan({ text: `${folded.length} empty ${folded.length === 1 ? "field" : "fields"}` });
     const set = (on) => {
       props.classList.toggle("is-showing-empty", on);
@@ -14910,7 +14996,7 @@ var PlannerProjectsView = class extends ItemView {
   }
   fmOf(path) {
     const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    return f instanceof TFile ? (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {} : {};
+    return f instanceof import_obsidian.TFile ? (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {} : {};
   }
   // The add line: one field, then the chips (When, Morning or afternoon,
   // Length, Weekly Goal), each opening its menu. Enter adds; as you type,
@@ -14920,7 +15006,7 @@ var PlannerProjectsView = class extends ItemView {
     const today = m.today;
     const box = body.createDiv({ cls: "iplan-pv-add" });
     const line = box.createDiv({ cls: "iplan-pv-add-line" });
-    setIcon(line.createSpan({ cls: "iplan-pv-add-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(line.createSpan({ cls: "iplan-pv-add-icon", attr: { "aria-hidden": "true" } }), "plus");
     const input = line.createEl("input", {
       cls: "iplan-pv-add-input",
       attr: {
@@ -14938,13 +15024,13 @@ var PlannerProjectsView = class extends ItemView {
     const c = this.chips;
     const chip = (key, icon3, text, isSet, onClick) => {
       const b = chips.createEl("button", { cls: `ik-propchip${isSet ? " is-set" : ""}`, attr: { type: "button", "data-fk": `chip:${key}`, "aria-pressed": String(!!isSet) } });
-      if (icon3) setIcon(b.createSpan({ attr: { "aria-hidden": "true" } }), icon3);
+      if (icon3) (0, import_obsidian.setIcon)(b.createSpan({ attr: { "aria-hidden": "true" } }), icon3);
       b.createSpan({ text });
       b.addEventListener("click", () => onClick(b));
       return b;
     };
     const menuAt = (anchor, items) => {
-      const menu = new Menu();
+      const menu = new import_obsidian.Menu();
       for (const [label, on, run] of items) menu.addItem((mi) => {
         mi.setTitle(label).onClick(run);
         if (typeof mi.setChecked === "function") mi.setChecked(!!on);
@@ -15008,7 +15094,7 @@ var PlannerProjectsView = class extends ItemView {
       }
       choices.forEach((ch, i) => {
         const row = suggest.createDiv({ cls: `iplan-pv-suggest-row${i === sel ? " is-selected" : ""}`, attr: { role: "option", id: `iplan-pv-suggest-${i}`, "aria-selected": String(i === sel) } });
-        setIcon(row.createSpan({ cls: "iplan-pv-suggest-icon", attr: { "aria-hidden": "true" } }), ch.kind === "create" ? "plus" : ch.kind === "here" ? "folder" : "link");
+        (0, import_obsidian.setIcon)(row.createSpan({ cls: "iplan-pv-suggest-icon", attr: { "aria-hidden": "true" } }), ch.kind === "create" ? "plus" : ch.kind === "here" ? "folder" : "link");
         const main = row.createSpan({ cls: "iplan-pv-suggest-main" });
         const tl = main.createSpan({ cls: "iplan-pv-suggest-title" });
         for (const part of markedParts(ch.label, ch.kind === "create" ? [] : fuzzyRanges(this._suggestQuery, ch.label))) {
@@ -15091,8 +15177,8 @@ var PlannerProjectsView = class extends ItemView {
     this.popAddScope();
     input.addEventListener("focus", () => window.setTimeout(() => {
       if (this._addScope || input.ownerDocument.activeElement !== input) return;
-      if (typeof Scope !== "function" || !this.app.keymap || typeof this.app.keymap.pushScope !== "function") return;
-      const scope = new Scope(this.app.scope);
+      if (typeof import_obsidian.Scope !== "function" || !this.app.keymap || typeof this.app.keymap.pushScope !== "function") return;
+      const scope = new import_obsidian.Scope(this.app.scope);
       scope.register([], "Escape", (e) => {
         if (!input.isConnected) {
           this.popAddScope();
@@ -15206,7 +15292,7 @@ var PlannerProjectsView = class extends ItemView {
   // here (1.3.0, kept).
   paneMenu(anchor, project) {
     const plugin = this.plugin;
-    const menu = new Menu();
+    const menu = new import_obsidian.Menu();
     menu.addItem((mi) => mi.setTitle("Open the project note in a new tab").setIcon("file-plus").onClick(() => this.openNote(project.path, project.name, true)));
     menu.addItem((mi) => mi.setTitle("Set status").setIcon("circle-dot").onClick(() => this.openStatusPicker(anchor, [project.path])));
     menu.addItem((mi) => mi.setTitle("Set goal").setIcon("target").onClick(() => this.openGoalPicker(anchor, [project.path])));
@@ -15257,7 +15343,7 @@ var PlannerProjectsView = class extends ItemView {
     const returnTo = doc.activeElement;
     const box = root.createDiv({ cls: "ik-picker iplan-pv-picker", attr: { role: "dialog", "aria-label": spec.placeholder } });
     const filter = box.createDiv({ cls: "ik-picker__filter" });
-    setIcon(filter.createSpan({ attr: { "aria-hidden": "true" } }), "search");
+    (0, import_obsidian.setIcon)(filter.createSpan({ attr: { "aria-hidden": "true" } }), "search");
     const input = filter.createEl("input", { cls: "ik-picker__input", attr: { type: "text", placeholder: spec.placeholder, "aria-label": spec.placeholder, autocomplete: "off", spellcheck: "false", role: "combobox", "aria-expanded": "true", "aria-controls": "iplan-pv-picker-list" } });
     const listEl = box.createDiv({ cls: "ik-picker__list", attr: { role: "listbox", id: "iplan-pv-picker-list" } });
     let rows = [];
@@ -15285,11 +15371,11 @@ var PlannerProjectsView = class extends ItemView {
           ic.appendChild(statusGlyphEl(doc, it.glyph));
         } else if (it.icon) {
           ic.addClass(it.quiet ? "is-none" : "is-goal");
-          setIcon(ic, it.icon);
+          (0, import_obsidian.setIcon)(ic, it.icon);
         }
         const lab = el.createSpan({ cls: "ik-picker__label", text: it.label });
         if (it.sub) lab.setAttribute("title", `${it.label} · ${it.sub}`);
-        if (it.checked) setIcon(el.createSpan({ cls: "ik-picker__check", attr: { "aria-label": "Now" } }), "check");
+        if (it.checked) (0, import_obsidian.setIcon)(el.createSpan({ cls: "ik-picker__check", attr: { "aria-label": "Now" } }), "check");
         else if (it.key) el.createSpan({ cls: "ik-key ik-key--bare iplan-pv-pick-key", text: it.key });
         el.addEventListener("mousemove", () => {
           if (at !== i) {
@@ -15388,7 +15474,7 @@ var PlannerProjectsView = class extends ItemView {
     projectsUndoNotice(said, async () => {
       for (const [p, v] of before) {
         const f = this.app.vault.getAbstractFileByPath(p);
-        if (f instanceof TFile) await this.app.fileManager.processFrontMatter(f, (fm) => {
+        if (f instanceof import_obsidian.TFile) await this.app.fileManager.processFrontMatter(f, (fm) => {
           fm[field] = v === void 0 ? null : v;
         });
       }
@@ -15431,7 +15517,7 @@ var PlannerProjectsView = class extends ItemView {
     box.createDiv({ cls: "iplan-pv-empty-title", text: "A project is work that serves one of your Goals" });
     box.createDiv({ cls: "iplan-pv-empty-text", text: "Start one for something you want done in the next weeks. Its tasks get days in the Planner; the Goal it serves gets closer." });
     const go = box.createEl("button", { cls: "ik-btn ik-btn--marker iplan-pv-start", attr: { type: "button", "data-fk": "start" } });
-    setIcon(go.createSpan({ cls: "iplan-pv-btn-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(go.createSpan({ cls: "iplan-pv-btn-icon", attr: { "aria-hidden": "true" } }), "plus");
     go.createSpan({ text: "Start a project" });
     go.addEventListener("click", () => {
       void this.newProject();
@@ -15471,7 +15557,7 @@ var PlannerProjectsView = class extends ItemView {
         if (this.shown) void this.openNote(this.shown, basenameOf(this.shown), false);
         else this.showPart(selectionAction({ trigger: "key", mobile: false }));
       });
-    } else if (k === " ") act(() => this.showPart(selectionAction({ trigger: "key", mobile: !!Platform.isMobile })));
+    } else if (k === " ") act(() => this.showPart(selectionAction({ trigger: "key", mobile: !!import_obsidian.Platform.isMobile })));
     else if (lower === "x" && !e.shiftKey) act(() => this.togglePick(this.sel, "arrow"));
     else if (lower === "s" && !e.shiftKey) act(() => this.openStatusPicker(this.anchorForPicker("S"), this.targets()));
     else if (lower === "g" && !e.shiftKey) act(() => this.openGoalPicker(this.anchorForPicker("G"), this.targets()));
@@ -15518,15 +15604,15 @@ var PlannerProjectsView = class extends ItemView {
         if (doc) doc.removeEventListener("pointerdown", onDown, true);
         return;
       }
-      setTimeout(again, 50);
+      window.setTimeout(again, 50);
     };
-    setTimeout(again, 0);
+    window.setTimeout(again, 0);
     return false;
   }
   async openNote(path, name, newTab) {
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    if (file instanceof TFile) await this.app.workspace.getLeaf(newTab ? "tab" : false).openFile(file);
-    else new Notice(`No note named ${name} in this vault.`);
+    if (file instanceof import_obsidian.TFile) await this.app.workspace.getLeaf(newTab ? "tab" : false).openFile(file);
+    else new import_obsidian.Notice(`No note named ${name} in this vault.`);
   }
   // The element with the focus, by its data-fk key, and an input's caret,
   // so a repaint (a sync landing, a task added) keeps where you were.
@@ -15564,7 +15650,7 @@ var KEY_ELEMENT_TYPE_PV = "key-element";
 function projectsUndoNotice(said, undo) {
   const doc = typeof document !== "undefined" ? document : null;
   if (!doc || typeof doc.createDocumentFragment !== "function") {
-    new Notice(said);
+    new import_obsidian.Notice(said);
     return;
   }
   const frag = doc.createDocumentFragment();
@@ -15583,7 +15669,7 @@ function projectsUndoNotice(said, undo) {
     b.disabled = true;
   });
   frag.appendChild(b);
-  new Notice(frag, 6e3);
+  new import_obsidian.Notice(frag, 6e3);
 }
 var PROJECTS_KEYS = Object.freeze([
   ["↑ ↓  or  K J", "Move the selection; Context follows when it shows"],
@@ -15599,6 +15685,10 @@ var PROJECTS_KEYS = Object.freeze([
   ["?", "These keys"]
 ]);
 var ProjectsKeysModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -15617,7 +15707,7 @@ var ProjectsKeysModal = class extends Modal {
           caps.createSpan({ cls: "iplan-pv-keysheet-or", text: "or" });
           continue;
         }
-        for (const cap of part.split(" ")) caps.createSpan({ cls: "ik-key ik-key--quiet", text: Platform && !Platform.isMacOS ? cap.replace("⌘", "Ctrl ") : cap });
+        for (const cap of part.split(" ")) caps.createSpan({ cls: "ik-key ik-key--quiet", text: import_obsidian.Platform && !import_obsidian.Platform.isMacOS ? cap.replace("⌘", "Ctrl ") : cap });
       }
       row.createSpan({ cls: "iplan-pv-keysheet-what", text: what });
     }
@@ -15631,9 +15721,9 @@ var projectsViewPluginHalf = {
   // Link a project to a goal (or to none: the field stays, empty).
   async setProjectGoal(path, goalPath) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const goal = goalPath ? this.app.vault.getAbstractFileByPath(goalPath) : null;
-    const value = goal instanceof TFile ? this.linkTo(goal, path) : null;
+    const value = goal instanceof import_obsidian.TFile ? this.linkTo(goal, path) : null;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.goal = value;
     });
@@ -15642,8 +15732,8 @@ var projectsViewPluginHalf = {
   // project (none for Operations); a Weekly Goal when its chip is set.
   async addProjectTaskWith(projectPath, text, chips) {
     const file = projectPath ? this.app.vault.getAbstractFileByPath(projectPath) : null;
-    if (projectPath && !(file instanceof TFile)) {
-      new Notice("Planner: that project note is no longer there.");
+    if (projectPath && !(file instanceof import_obsidian.TFile)) {
+      new import_obsidian.Notice("Planner: that project note is no longer there.");
       return null;
     }
     const spec = projectAddSpec(text, chips, { today: todayStr(), splitHour: this.splitHour() });
@@ -15663,10 +15753,10 @@ var projectsViewPluginHalf = {
       if (!path) return null;
       const today = todayStr();
       const when = spec.day ? `, planned ${spec.day === today ? "today" : spec.day === addDays(today, 1) ? "tomorrow" : fmtDayLabelShown(spec.day)} ${spec.half === "pm" ? "afternoon" : "morning"}` : "";
-      new Notice(`Added to ${file ? file.basename : "Operations"}${when}.${sixth ? " It is a Weekly Goal, more than five this week. Five done beat ten started." : ""}`);
+      new import_obsidian.Notice(`Added to ${file ? file.basename : "Operations"}${when}.${sixth ? " It is a Weekly Goal, more than five this week. Five done beat ten started." : ""}`);
       return path;
     } catch (e) {
-      new Notice(`Planner: the task could not be added (${e && e.message || e}).`);
+      new import_obsidian.Notice(`Planner: the task could not be added (${e && e.message || e}).`);
       return null;
     }
   },
@@ -15684,7 +15774,7 @@ var projectsViewPluginHalf = {
         const path2 = await api.createInstant(PROJECT_TYPE, projectInstantArgs(status, goalPath));
         if (path2) return { path: String(path2), own: false };
       } catch (e) {
-        new Notice(`Planner: ICOR Objects could not make the project (${e && e.message || e}).`);
+        new import_obsidian.Notice(`Planner: ICOR Objects could not make the project (${e && e.message || e}).`);
         return null;
       }
     }
@@ -15699,8 +15789,8 @@ var projectsViewPluginHalf = {
     const name = spec && spec.template ? String(spec.template) : "project.md";
     for (const dir of [this.templatesFolder(), "_System/Templates"]) {
       if (!dir) continue;
-      const f = this.app.vault.getAbstractFileByPath(normalizePath(`${dir}/${name}`));
-      if (f instanceof TFile) {
+      const f = this.app.vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(`${dir}/${name}`));
+      if (f instanceof import_obsidian.TFile) {
         try {
           return await this.app.vault.read(f);
         } catch {
@@ -15716,7 +15806,7 @@ var projectsViewPluginHalf = {
   async makeProjectNote(name, goalPath, status) {
     const folder = this.schemaFolderOf(PROJECT_TYPE) || this.kit().folderOf(PROJECT_TYPE) || (defaultSchema().types[PROJECT_TYPE] || {}).folder || "";
     if (!folder) {
-      new Notice("Planner: the vault names no folder for projects.");
+      new import_obsidian.Notice("Planner: the vault names no folder for projects.");
       return null;
     }
     if (!this.app.vault.getAbstractFileByPath(folder)) {
@@ -15725,10 +15815,10 @@ var projectsViewPluginHalf = {
       } catch {
       }
     }
-    const at = (n) => normalizePath(`${folder}/${n}.md`);
+    const at = (n) => (0, import_obsidian.normalizePath)(`${folder}/${n}.md`);
     const path = name ? this.freeHabitPath(safeBasename(name), folder) : at(untitledName("project", (n) => !!this.app.vault.getAbstractFileByPath(at(n))));
     const goal = goalPath ? this.app.vault.getAbstractFileByPath(goalPath) : null;
-    const goalLink = goal instanceof TFile ? this.linkTo(goal, path) : "";
+    const goalLink = goal instanceof import_obsidian.TFile ? this.linkTo(goal, path) : "";
     const text = projectInstantText(await this.projectTemplateText(), { today: todayStr(), title: basenameOf(path), goalLink });
     await this.app.vault.create(path, text);
     return path;
@@ -15738,9 +15828,9 @@ var projectsViewPluginHalf = {
   async renameProjectNote(path, typed) {
     const file = this.app.vault.getAbstractFileByPath(path);
     const name = safeName(typed || "");
-    if (!(file instanceof TFile) || !name || name === file.basename) return path;
+    if (!(file instanceof import_obsidian.TFile) || !name || name === file.basename) return path;
     const dir = file.parent ? file.parent.path : "";
-    const target = normalizePath(dir && dir !== "/" ? `${dir}/${name}.md` : `${name}.md`);
+    const target = (0, import_obsidian.normalizePath)(dir && dir !== "/" ? `${dir}/${name}.md` : `${name}.md`);
     if (this.app.vault.getAbstractFileByPath(target) || takenName((file.parent && file.parent.children || []).map((c) => c.basename || c.name), name, file.basename)) {
       await this.app.vault.process(file, (md) => {
         const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(md);
@@ -15748,7 +15838,7 @@ var projectsViewPluginHalf = {
         return `${head}${typed.trim()}
 ${md.slice(head.length)}`;
       });
-      new Notice(`Planner: a project called ${name} exists already. Your words are in the new project's note.`);
+      new import_obsidian.Notice(`Planner: a project called ${name} exists already. Your words are in the new project's note.`);
       return path;
     }
     await this.app.fileManager.renameFile(file, target);
@@ -15863,17 +15953,20 @@ ${md.slice(head.length)}`;
 };
 function nextFrame(fn) {
   if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") return { raf: window.requestAnimationFrame(fn) };
-  return { timer: setTimeout(fn, 0) };
+  return { timer: window.setTimeout(fn, 0) };
 }
 function cancelFrame(h) {
   if (!h) return;
   if (h.raf != null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(h.raf);
-  if (h.timer != null) clearTimeout(h.timer);
+  if (h.timer != null) window.clearTimeout(h.timer);
 }
 function cssEscape(s) {
   return String(s).replace(/["\\]/g, "\\$&");
 }
 var ProjectSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, projects, onChoose, placeholder) {
     super(app);
     this.projects = projects;
@@ -15897,6 +15990,9 @@ var ProjectSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var ChoiceSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, items, placeholder, onChoose) {
     super(app);
     this.items = items;
@@ -15918,6 +16014,9 @@ var ChoiceSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var SourceProjectSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, choices, onChoose) {
     super(app);
     this.choices = choices;
@@ -15935,6 +16034,10 @@ var SourceProjectSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var ProjectQuickAddModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, project) {
     super(app);
     this.plugin = plugin;
@@ -15962,7 +16065,7 @@ var ProjectQuickAddModal = class extends Modal {
       e.preventDefault();
       void this.submit(input.value);
     });
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => {
       b.setButtonText("Add task").setCta().onClick(() => this.submit(input.value));
@@ -16137,7 +16240,7 @@ function contextDetailsHint(parent, app) {
   b.className = "iplan-ctx-hint";
   const k = doc.createElement("kbd");
   k.className = "ik-key ik-key--quiet";
-  k.textContent = Platform.isMacOS ? "⌘⇧J" : "Ctrl+Shift+J";
+  k.textContent = import_obsidian.Platform.isMacOS ? "⌘⇧J" : "Ctrl+Shift+J";
   b.appendChild(k);
   b.appendChild(doc.createTextNode(" details"));
   b.addEventListener("click", () => {
@@ -16216,7 +16319,7 @@ function cxOpenButton(row, label, fn) {
   b.className = "clickable-icon iplan-cx-icon iplan-cx-open";
   b.tabIndex = -1;
   b.setAttribute("aria-label", label);
-  setIcon(b, "arrow-up-right");
+  (0, import_obsidian.setIcon)(b, "arrow-up-right");
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     fn();
@@ -16383,7 +16486,7 @@ var dailySidePluginHalf = {
   // store, the Agenda's command and the clock. No daily side any more: the
   // Agenda tab draws the day, Context the Planner's lists.
   setupContext() {
-    useObsidian({ Setting, Modal, setIcon, setTooltip, FuzzySuggestModal, Menu, Platform, Scope, ItemView });
+    useObsidian({ Setting: import_obsidian.Setting, Modal, setIcon: import_obsidian.setIcon, setTooltip: import_obsidian.setTooltip, FuzzySuggestModal, Menu: import_obsidian.Menu, Platform: import_obsidian.Platform, Scope: import_obsidian.Scope, ItemView: import_obsidian.ItemView });
     this._sideLoadStart = Date.now();
     this.selTask = null;
     this._foldStore = {
@@ -16480,7 +16583,7 @@ var dailySidePluginHalf = {
     window.setTimeout(() => {
       if (!this._ctx || !view.leaf || !view.contentEl || !view.contentEl.isConnected) return;
       const front = ws.activeLeaf === view.leaf || typeof ws.getMostRecentLeaf === "function" && ws.getMostRecentLeaf() === view.leaf;
-      const open = pageRevealOpens({ layoutReady: !!ws.layoutReady, front, collapsed: !!(ws.rightSplit && ws.rightSplit.collapsed), mobile: !!Platform.isMobile });
+      const open = pageRevealOpens({ layoutReady: !!ws.layoutReady, front, collapsed: !!(ws.rightSplit && ws.rightSplit.collapsed), mobile: !!import_obsidian.Platform.isMobile });
       if (open) this._ctx.task.show({ open: true, title: view.partTitle() });
       else this._ctx.task.refresh();
     }, 0);
@@ -16792,7 +16895,7 @@ var dailySidePluginHalf = {
   // showing; on a phone a tap opens the task's own page.
   selectTask(path, trigger) {
     if (!path) return;
-    const a = selectionAction({ trigger, mobile: !!Platform.isMobile });
+    const a = selectionAction({ trigger, mobile: !!import_obsidian.Platform.isMobile });
     if (a.page) {
       this.openTask(path);
       return;
@@ -16838,7 +16941,7 @@ var dailySidePluginHalf = {
     }
     if (page.kind && page.kind !== "planner-item") return;
     const file = page.path ? this.app.vault.getAbstractFileByPath(page.path) : null;
-    const item = file instanceof TFile ? this.itemAt(page.path) : null;
+    const item = file instanceof import_obsidian.TFile ? this.itemAt(page.path) : null;
     if (!item || item.ghost) {
       kitNote(el, "This task is no longer here.");
       return;
@@ -16900,7 +17003,7 @@ var dailySidePluginHalf = {
       openBtn.type = "button";
       openBtn.tabIndex = -1;
       openBtn.setAttribute("aria-label", "Open the task note");
-      setIcon(openBtn, "file-text");
+      (0, import_obsidian.setIcon)(openBtn, "file-text");
       openBtn.addEventListener("click", () => this.openTask(path));
       const title = cxTreeItem(mk4(el, "div", "iplan-cx-title", item.title), { id: "title", landing: true, keys: { ...keys, enter: () => this.openTask(path) }, hints: "↵:open;⌘↵:done;esc:back" });
       title.addEventListener("dblclick", () => this.openTask(path));
@@ -16915,9 +17018,9 @@ var dailySidePluginHalf = {
       } });
     }
     const today = todayStr();
-    const plugin = this;
+    const indexNow = () => buildItemIndex(plannerItems(this));
     const menuView = { get index() {
-      return buildItemIndex(plannerItems(plugin));
+      return indexNow();
     }, weekStart: item.plannedDay ? mondayOf(item.plannedDay) : mondayOf(today) };
     const align = typeof this.alignmentOfItem === "function" ? this.alignmentOfItem(item) : null;
     for (const r of taskDetailRows(item, this.settings, today, align)) {
@@ -16925,8 +17028,8 @@ var dailySidePluginHalf = {
       let propEl = null;
       const linked = r.key === "linked" && item.linkedNote ? () => {
         const f = linkedFileOf(this.app, item.linkedNoteTarget, item.path);
-        if (f instanceof TFile) this.cxOpenPath(f.path);
-        else new Notice(`No note named ${item.linkedNote} in this vault.`);
+        if (f instanceof import_obsidian.TFile) this.cxOpenPath(f.path);
+        else new import_obsidian.Notice(`No note named ${item.linkedNote} in this vault.`);
       } : null;
       const goal = r.open ? () => this.cxOpenPath(r.open) : null;
       const opens = linked || goal;
@@ -16946,7 +17049,7 @@ var dailySidePluginHalf = {
             ic.appendChild(sourceMarkEl(item.source));
           } else if (r.key === "linked" && item.linkedNote) {
             const ic = mk4(v, "span", "iplan-cx-picon");
-            setIcon(ic, r.icon === "folder" ? PROJECT_ICON_DEFAULT : r.icon);
+            (0, import_obsidian.setIcon)(ic, r.icon === "folder" ? PROJECT_ICON_DEFAULT : r.icon);
           }
           cxValue(v, r.text, { chips: r.chips, sub: r.sub });
         }
@@ -16954,11 +17057,11 @@ var dailySidePluginHalf = {
       if (opens) cxOpenButton(propEl, `Open ${r.text} (O)`, opens);
     }
     const file = this.app.vault.getAbstractFileByPath(item.path);
-    const fm = file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {} : {};
+    const fm = file instanceof import_obsidian.TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {} : {};
     const made = String(fm.created_at || fm.created || "").slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(made)) cxMade(el, `Added ${taskDayText(made, today).replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase())}`);
     mk4(el, "div", "iplan-cx-label", "Do");
-    const mod = Platform.isMacOS ? "⌘↵" : "Ctrl+↵";
+    const mod = import_obsidian.Platform.isMacOS ? "⌘↵" : "Ctrl+↵";
     clickRow(kitRow, el, { id: "do-done", kind: "line", glyph: { icon: isDone(item) ? "rotate-ccw" : "check" }, title: isDone(item) ? "Open again" : "Mark done", meta: mod, keys, onOpen: () => this.sideToggleDone(item, near()), hints: "↵:run;↑↓:move;esc:back" });
     rowEl = clickRow(kitRow, el, { id: "do-move", kind: "line", glyph: { icon: "calendar" }, title: "Move to…", meta: "M", keys, menu: () => this.sideMenuOf(item, "today", near), onOpen: () => move(), hints: "↵:run;↑↓:move;esc:back" });
     const openIt = page ? () => this.openTaskNote(path) : () => this.openTask(path);
@@ -16967,7 +17070,7 @@ var dailySidePluginHalf = {
   // A note from Context, in a tab of its own (the goal of a task, its project or habit), the way the task page opened it.
   cxOpenPath(path) {
     const f = this.app.vault.getAbstractFileByPath(path);
-    if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f);
+    if (f instanceof import_obsidian.TFile) void this.app.workspace.getLeaf("tab").openFile(f);
   },
   // K and J in the Projects part: the most recent Projects view moves its selection.
   projectsStep(d) {
@@ -16986,7 +17089,7 @@ var dailySidePluginHalf = {
   },
   async sideRestorePlan(path, before) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.planned_day = before.planned_day;
       fm.planned_half = before.planned_half;
@@ -17013,7 +17116,7 @@ var dailySidePluginHalf = {
     }
     this._sideDropArmed = null;
     const file = this.app.vault.getAbstractFileByPath(item.path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const text = await this.app.vault.read(file);
     if (typeof this.app.fileManager.trashFile === "function") await this.app.fileManager.trashFile(file);
     else await this.app.vault.trash(file, true);
@@ -17287,7 +17390,7 @@ var dailySidePluginHalf = {
         lab.className = "iplan-ds-hl__label";
         const star = s.ownerDocument.createElement("span");
         star.className = "iplan-ds-hl__star";
-        setIcon(star, "star");
+        (0, import_obsidian.setIcon)(star, "star");
         lab.appendChild(star);
         lab.appendChild(s.ownerDocument.createTextNode(done ? "Highlight · done" : "Highlight"));
         s.appendChild(lab);
@@ -17497,7 +17600,11 @@ function agendaSections(items, events, today, routineOccs) {
 var AGENDA_SEGMENTS = Object.freeze(["today", "sync", "goals"]);
 var AGENDA_SEGMENT_LABELS = Object.freeze({ today: "Today", sync: "My tasks", goals: "Weekly Goals", habits: "Habits" });
 var AGENDA_ICON = "calendar-clock";
-var PlannerTrayView = class extends ItemView {
+var PlannerTrayView = class extends import_obsidian.ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -17596,9 +17703,9 @@ var PlannerTrayView = class extends ItemView {
       b.classList.toggle("is-active", b.getAttribute("aria-selected") === "true");
     }
     const open = bar.createEl("button", { cls: "clickable-icon icor-agenda__open", attr: { type: "button", "aria-label": "Open the Planner" } });
-    setIcon(open, "calendar");
+    (0, import_obsidian.setIcon)(open, "calendar");
     try {
-      setTooltip(open, "Open the Planner");
+      (0, import_obsidian.setTooltip)(open, "Open the Planner");
     } catch {
     }
     open.addEventListener("click", () => {
@@ -17670,7 +17777,7 @@ var PlannerTrayView = class extends ItemView {
     if (!foot) return;
     const doc = root.ownerDocument;
     const cur = doc.activeElement;
-    const inside = !!cur && root.contains(cur) && !Platform.isMobile;
+    const inside = !!cur && root.contains(cur) && !import_obsidian.Platform.isMobile;
     foot.hidden = !inside;
     root.classList.toggle("has-focus", inside);
     if (!inside) return;
@@ -17707,8 +17814,8 @@ var PlannerTrayView = class extends ItemView {
     });
   }
   pushScope(root) {
-    if (this._scope || typeof Scope !== "function" || !this.app.keymap) return;
-    const s = new Scope(this.app.scope);
+    if (this._scope || typeof import_obsidian.Scope !== "function" || !this.app.keymap) return;
+    const s = new import_obsidian.Scope(this.app.scope);
     void root;
     for (const [mods, key] of AGENDA_KEYS) s.register(mods, key, (ev) => this.root && this.onKey(this.root, ev) ? false : true);
     this.app.keymap.pushScope(s);
@@ -17735,7 +17842,7 @@ var PlannerTrayView = class extends ItemView {
     const list2 = this.rows();
     const row = cur.closest ? cur.closest('[role="treeitem"]') : null;
     const at = row ? list2.indexOf(row) : -1;
-    const mod = Platform.isMacOS ? ev.metaKey : ev.ctrlKey;
+    const mod = import_obsidian.Platform.isMacOS ? ev.metaKey : ev.ctrlKey;
     const key = ev.key;
     if (mod && key === "Enter") return row ? this.rowKey(row, "mod+enter") : false;
     if (ev.altKey || ev.metaKey || ev.ctrlKey) return false;
@@ -17808,7 +17915,7 @@ var PlannerTrayView = class extends ItemView {
     head.createSpan({ text: "Habits" });
     const tools = head.createDiv({ cls: "iplan-habits-tools" });
     const newBtn = tools.createEl("button", { cls: "iplan-action is-quiet ik-btn ik-btn--sm ik-btn--ghost", attr: { type: "button", "aria-label": "New habit" } });
-    setIcon(newBtn.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(newBtn.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
     newBtn.createSpan({ text: "New" });
     newBtn.addEventListener("click", () => this.plugin.openNewHabit());
     const body = sec.createDiv({ cls: "iplan-tray-section-body" });
@@ -17871,7 +17978,7 @@ var PlannerTrayView = class extends ItemView {
       cls: "iplan-nav-btn iplan-habit-menu-btn ik-icon-btn",
       attr: { type: "button", "aria-label": `Menu for ${h.name}`, "aria-haspopup": "menu" }
     });
-    setIcon(menuBtn, "more-horizontal");
+    (0, import_obsidian.setIcon)(menuBtn, "more-horizontal");
     menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const r = menuBtn.getBoundingClientRect();
@@ -17927,18 +18034,18 @@ var PlannerTrayView = class extends ItemView {
   // (the row itself re-renders from the note either way).
   habitWrite(fn) {
     Promise.resolve().then(fn).catch((e) => {
-      new Notice(`Planner: ${e && e.message || e}`);
+      new import_obsidian.Notice(`Planner: ${e && e.message || e}`);
       this.render();
     });
   }
   openHabitNote(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (file instanceof TFile) this.app.workspace.getLeaf("tab").openFile(file);
+    if (file instanceof import_obsidian.TFile) this.app.workspace.getLeaf("tab").openFile(file);
   }
   // The row menu. No delete here: the habit is your note, deleted where
   // you keep it.
   habitMenu(h, row) {
-    const menu = new Menu();
+    const menu = new import_obsidian.Menu();
     menu.addItem((mi) => mi.setTitle("Rename").setIcon("pencil").onClick(() => new RenameHabitModal(this.app, this.plugin, h).open()));
     if (h.status === "abandoned") {
       menu.addItem((mi) => mi.setTitle("Restart").setIcon("rotate-ccw").onClick(() => this.habitWrite(() => this.plugin.setHabitStatus(h.path, "active"))));
@@ -17974,11 +18081,11 @@ var PlannerTrayView = class extends ItemView {
     }
     const foot = sec.createDiv({ cls: "iplan-tray-foot" });
     const star = foot.createEl("button", { cls: "ik-btn ik-btn--sm", attr: { type: "button", "aria-keyshortcuts": "G", title: "Star a task (G)" } });
-    setIcon(star.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "star");
+    (0, import_obsidian.setIcon)(star.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "star");
     star.createSpan({ text: "Star a task" });
     star.addEventListener("click", () => this.plugin.promptHighlight(null));
     const sug = foot.createEl("button", { cls: "ik-btn ik-btn--sm ik-btn--ghost iplan-suggest", attr: { type: "button", title: "From the open tasks of your started projects and your habits" } });
-    setIcon(sug.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "sparkles");
+    (0, import_obsidian.setIcon)(sug.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "sparkles");
     sug.createSpan({ text: "Suggest Weekly Goals" });
     sug.addEventListener("click", () => this.plugin.suggestWeeklyGoals());
   }
@@ -18016,7 +18123,7 @@ var PlannerTrayView = class extends ItemView {
         cls: "iplan-tray-jot",
         attr: { type: "button", "aria-label": "Jot a card into My tasks, to plan later" }
       });
-      setIcon(btn2.createSpan({ cls: "iplan-tray-jot-icon", attr: { "aria-hidden": "true" } }), "plus");
+      (0, import_obsidian.setIcon)(btn2.createSpan({ cls: "iplan-tray-jot-icon", attr: { "aria-hidden": "true" } }), "plus");
       btn2.createSpan({ text: "Jot a task for later" });
       btn2.addEventListener("click", () => this.openComposer());
       return;
@@ -18227,9 +18334,9 @@ function renderPlannerMasthead(el, { title, titleClass, active, onPage, lens, he
   const tools = bar.createDiv({ cls: "iplan-nav" });
   if (more && more.length) {
     const hm = bar.createEl("button", { cls: "iplan-hmore ik-icon-btn", attr: { type: "button", "aria-haspopup": "menu", "aria-label": "More" } });
-    setIcon(hm, "more-horizontal");
+    (0, import_obsidian.setIcon)(hm, "more-horizontal");
     hm.addEventListener("click", () => {
-      const m = new Menu();
+      const m = new import_obsidian.Menu();
       for (const x of more) m.addItem((mi) => mi.setTitle(x.label).setIcon(x.icon).onClick(x.run));
       const r = hm.getBoundingClientRect();
       m.showAtPosition({ x: r.left, y: r.bottom + 2 });
@@ -18240,9 +18347,9 @@ function renderPlannerMasthead(el, { title, titleClass, active, onPage, lens, he
   h1.createSpan({ cls: "iplan-title-text", text: title });
   const sw = h1.createEl("button", { cls: "iplan-vsw", attr: { type: "button", "aria-haspopup": "menu", "aria-label": `${title}, switch the view` } });
   sw.createSpan({ text: title });
-  setIcon(sw.createSpan({ cls: "iplan-vsw-icon", attr: { "aria-hidden": "true" } }), "chevron-down");
+  (0, import_obsidian.setIcon)(sw.createSpan({ cls: "iplan-vsw-icon", attr: { "aria-hidden": "true" } }), "chevron-down");
   sw.addEventListener("click", () => {
-    const m = new Menu();
+    const m = new import_obsidian.Menu();
     for (const [label, page] of PLANNER_PAGES) {
       m.addItem((mi) => {
         mi.setTitle(label).onClick(() => {
@@ -18332,7 +18439,11 @@ function withInkTooltips(Cls, rootOf) {
   wrapped.inkTooltips = true;
   Cls.prototype.render = wrapped;
 }
-var PlannerBoardView = class extends ItemView {
+var PlannerBoardView = class extends import_obsidian.ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -18391,7 +18502,7 @@ var PlannerBoardView = class extends ItemView {
       this.trayDock = body.createDiv({ cls: "iplan-dock", attr: { role: "complementary", "aria-label": "Planner tray" } });
       this.trayDock.hidden = true;
       const close = this.trayDock.createEl("button", { cls: "iplan-dock-close", attr: { type: "button", "aria-label": "Close the tray" } });
-      setIcon(close, "x");
+      (0, import_obsidian.setIcon)(close, "x");
       close.addEventListener("click", () => {
         this.trayPeek = false;
         this.mountTray();
@@ -18546,7 +18657,7 @@ var PlannerBoardView = class extends ItemView {
     this.renderLoadLine(wrap, items, today, dayCapacityHoursOf(plugin.settings));
     if (!hl && !isWeekendDay(today)) {
       const b = wrap.createEl("button", { cls: "iplan-choose-hl", attr: { type: "button", "aria-label": "Choose today’s Highlight (G)", "aria-keyshortcuts": "G" } });
-      setIcon(b.createSpan({ cls: "iplan-choose-hl-star", attr: { "aria-hidden": "true" } }), "star");
+      (0, import_obsidian.setIcon)(b.createSpan({ cls: "iplan-choose-hl-star", attr: { "aria-hidden": "true" } }), "star");
       b.createSpan({ cls: "iplan-choose-hl-text", text: "Choose today’s Highlight" });
       const n = weeklyGoalsIn(items, isoWeekOf(today), today).filter((g) => !isDone(g)).length;
       if (n) b.createSpan({ cls: "iplan-choose-hl-from", text: `from ${n} Weekly Goal${n === 1 ? "" : "s"}` });
@@ -18566,7 +18677,7 @@ var PlannerBoardView = class extends ItemView {
         const empty2 = g.createDiv({ cls: "iplan-today-emptyline" });
         empty2.createSpan({ cls: "iplan-today-emptyline-text", text: `Nothing planned for the ${halfWord(half)}.` });
         const add = empty2.createEl("button", { cls: "iplan-today-emptyadd ik-btn ik-btn--sm ik-btn--ghost", attr: { type: "button", "aria-label": `Add a task to the ${halfWord(half)}` } });
-        setIcon(add.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
+        (0, import_obsidian.setIcon)(add.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
         add.createSpan({ text: "Add" });
         add.addEventListener("click", () => {
           this.laneAddOpen = key;
@@ -18583,7 +18694,7 @@ var PlannerBoardView = class extends ItemView {
     const nSpeedy = loose2.length + buckets.reduce((a, b) => a + b.items.length, 0);
     const sp = wrap.createDiv({ cls: "iplan-tgroup iplan-today-speedies" });
     const sh = sp.createDiv({ cls: "iplan-tgroup-head ik-group" });
-    setIcon(sh.createSpan({ cls: "iplan-tgroup-icon", attr: { "aria-hidden": "true" } }), "zap");
+    (0, import_obsidian.setIcon)(sh.createSpan({ cls: "iplan-tgroup-icon", attr: { "aria-hidden": "true" } }), "zap");
     sh.createSpan({ cls: "iplan-tgroup-name", text: "Speedies" });
     sh.createSpan({ cls: "ct", text: String(nSpeedy) });
     sh.createSpan({ cls: "iplan-tgroup-hint", text: "under 15 minutes, done together" });
@@ -18591,7 +18702,7 @@ var PlannerBoardView = class extends ItemView {
       const bh = speedyBucketHead(b.block, b.minutes);
       const g = sp.createDiv({ cls: "iplan-today-bucket", attr: { role: "list", "aria-label": bh.label } });
       const gh = g.createDiv({ cls: "iplan-today-bucket-head" });
-      setIcon(gh.createSpan({ cls: "iplan-today-bucket-icon", attr: { "aria-hidden": "true" } }), b.block.kind === "routine" ? "sunrise" : "layers");
+      (0, import_obsidian.setIcon)(gh.createSpan({ cls: "iplan-today-bucket-icon", attr: { "aria-hidden": "true" } }), b.block.kind === "routine" ? "sunrise" : "layers");
       gh.createSpan({ cls: "iplan-today-bucket-name", text: bh.name });
       gh.createSpan({ cls: "iplan-today-bucket-when", text: bh.when });
       if (b.minutes > b.block.minutes) gh.addClass("is-over");
@@ -18627,7 +18738,7 @@ var PlannerBoardView = class extends ItemView {
   renderOverdueGroup(wrap, list2, today) {
     const g = wrap.createDiv({ cls: "iplan-tgroup iplan-today-overdue" });
     const h = g.createDiv({ cls: "iplan-tgroup-head ik-group" });
-    setIcon(h.createSpan({ cls: "iplan-tgroup-icon is-overdue", attr: { "aria-hidden": "true" } }), "calendar-clock");
+    (0, import_obsidian.setIcon)(h.createSpan({ cls: "iplan-tgroup-icon is-overdue", attr: { "aria-hidden": "true" } }), "calendar-clock");
     h.createSpan({ cls: "iplan-tgroup-name is-overdue", text: "Overdue" });
     h.createSpan({ cls: "ct", text: String(list2.length) });
     h.createSpan({ cls: "iplan-tgroup-hint", text: "open, planned or due before today" });
@@ -18637,7 +18748,7 @@ var PlannerBoardView = class extends ItemView {
     if (!older.length) return;
     const open = !!this.overdueOlder;
     const fold = g.createEl("button", { cls: "iplan-today-more iplan-today-older ik-btn ik-btn--sm ik-btn--ghost", attr: { type: "button", "aria-expanded": String(open) } });
-    setIcon(fold.createSpan({ cls: "iplan-today-older-chev", attr: { "aria-hidden": "true" } }), open ? "chevron-down" : "chevron-right");
+    (0, import_obsidian.setIcon)(fold.createSpan({ cls: "iplan-today-older-chev", attr: { "aria-hidden": "true" } }), open ? "chevron-down" : "chevron-right");
     fold.createSpan({ text: `${older.length} older than a month` });
     fold.addEventListener("click", () => {
       this.overdueOlder = !this.overdueOlder;
@@ -18698,7 +18809,7 @@ var PlannerBoardView = class extends ItemView {
     for (const m of todayRowMeta(it, { highlight, overdueOn: opts && opts.overdueOn })) {
       const s = meta.createSpan({ cls: m.cls, text: m.text || null });
       if (m.icon) {
-        setIcon(s, m.icon);
+        (0, import_obsidian.setIcon)(s, m.icon);
         if (m.title) {
           s.setAttribute("role", "img");
           s.setAttribute("aria-label", m.title);
@@ -18714,12 +18825,12 @@ var PlannerBoardView = class extends ItemView {
     const pline = cardPartLine(typeof plugin.partOfItem === "function" ? plugin.partOfItem(it) : null);
     if (pline) {
       const proj = meta.createSpan({ cls: `iplan-today-project ${pline.cls}` });
-      setIcon(proj.createSpan({ cls: "iplan-today-project-icon", attr: { "aria-hidden": "true" } }), pline.icon);
+      (0, import_obsidian.setIcon)(proj.createSpan({ cls: "iplan-today-project-icon", attr: { "aria-hidden": "true" } }), pline.icon);
       proj.createSpan({ cls: "iplan-today-project-name", text: pline.text });
     }
     if (loose2 && it.kind === "speedy") {
       const mv = row.createEl("button", { cls: "iplan-today-move ik-icon-btn", attr: { type: "button", "aria-label": `Move ${it.title} to a Speedy block` } });
-      setIcon(mv, "layers");
+      (0, import_obsidian.setIcon)(mv, "layers");
       mv.addEventListener("click", (e) => {
         e.stopPropagation();
         const r = mv.getBoundingClientRect();
@@ -18848,7 +18959,7 @@ var PlannerBoardView = class extends ItemView {
     });
     const mkNavBtn = (icon3, label, fn) => {
       const b = nav.createEl("button", { cls: "iplan-nav-btn ik-icon-btn", attr: { type: "button", "aria-label": label } });
-      setIcon(b, icon3);
+      (0, import_obsidian.setIcon)(b, icon3);
       b.addEventListener("click", fn);
       return b;
     };
@@ -18864,20 +18975,20 @@ var PlannerBoardView = class extends ItemView {
       mkNavBtn("chevron-right", "Next week", () => this.setWeek(addDays(this.weekStart, 7)));
     }
     const syncBtn = nav.createEl("button", { cls: "iplan-nav-btn iplan-sync-btn ik-icon-btn", attr: { type: "button", "aria-label": "Sync now" } });
-    setIcon(syncBtn, "refresh-cw");
+    (0, import_obsidian.setIcon)(syncBtn, "refresh-cw");
     if (this.plugin.syncing) syncBtn.addClass("is-syncing");
     syncBtn.addEventListener("click", () => this.plugin.syncNow(true));
     const addBtn = nav.createEl("button", {
       cls: "iplan-add-task iplan-primary ik-btn ik-btn--sm",
       attr: { type: "button", "aria-keyshortcuts": "N", "aria-label": "Add a task (N)" }
     });
-    setIcon(addBtn.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
+    (0, import_obsidian.setIcon)(addBtn.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
     addBtn.createSpan({ cls: "iplan-add-task-text", text: "Add task" });
     addBtn.createSpan({ cls: "ik-key", text: "N", attr: { "aria-hidden": "true" } });
     addBtn.addEventListener("click", () => new QuickAddModal(this.app, this.plugin).open());
     if (focusApi) {
       const fb = end.createEl("button", { cls: "iplan-focusmap ik-btn ik-btn--sm ik-btn--ghost", attr: { type: "button", title: "Opens ICOR Focus on its map" } });
-      setIcon(fb.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "map");
+      (0, import_obsidian.setIcon)(fb.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "map");
       fb.createSpan({ text: "Where the week went" });
       fb.addEventListener("click", openFocus);
     }
@@ -19207,7 +19318,7 @@ var PlannerBoardView = class extends ItemView {
     }
     if (L.over) {
       const o = load.createSpan({ cls: "iplan-load-text iplan-over", attr: { "aria-hidden": "true" } });
-      setIcon(o.createSpan({ cls: "iplan-over-icon" }), "triangle-alert");
+      (0, import_obsidian.setIcon)(o.createSpan({ cls: "iplan-over-icon" }), "triangle-alert");
       o.createSpan({ text: L.overText });
     } else load.createSpan({ cls: "iplan-load-text", text: quiet ? fmtDuration(L.minutes) || "0h" : L.text, attr: { "aria-hidden": "true" } });
     if (quiet) head.addClass("is-quiet");
@@ -19271,7 +19382,7 @@ var PlannerBoardView = class extends ItemView {
   renderGoalsHead(el, goals, today, visibleDays) {
     const h = el.createDiv({ cls: "iplan-wghead", attr: { role: "group", "aria-label": "Weekly Goals" } });
     const t = h.createSpan({ cls: "iplan-wghead-title" });
-    setIcon(t.createSpan({ cls: "iplan-wghead-star", attr: { "aria-hidden": "true" } }), "star");
+    (0, import_obsidian.setIcon)(t.createSpan({ cls: "iplan-wghead-star", attr: { "aria-hidden": "true" } }), "star");
     t.createSpan({ text: "Weekly Goals" });
     helpButton(h, `${VIEW_HELP.goals} Five a week, one a workday.`, "What Weekly Goals are");
     h.createSpan({ cls: "iplan-wghead-count", text: weeklyGoalStatusText(goals) });
@@ -19282,7 +19393,7 @@ var PlannerBoardView = class extends ItemView {
     }
     if (goals.length > WEEKLY_GOAL_LIMIT) {
       const m = h.createSpan({ cls: "iplan-wghead-more", attr: { title: VIEW_HELP.sixth } });
-      setIcon(m.createSpan({ cls: "iplan-wghead-more-icon", attr: { "aria-hidden": "true" } }), "circle-alert");
+      (0, import_obsidian.setIcon)(m.createSpan({ cls: "iplan-wghead-more-icon", attr: { "aria-hidden": "true" } }), "circle-alert");
       m.createSpan({ text: weeklyGoalOverText(goals.length) });
     }
     const noDay = goals.filter((g) => !g.plannedDay && !isDone(g));
@@ -19291,7 +19402,7 @@ var PlannerBoardView = class extends ItemView {
       chips.createSpan({ cls: "iplan-wghead-noday-label", text: "No day yet" });
       for (const g of noDay) {
         const c = chips.createEl("button", { cls: "iplan-wg-chip", attr: { type: "button", draggable: "true", "aria-label": `${g.title}, no day yet. Drag it onto a day, or open its menu.` } });
-        setIcon(c.createSpan({ cls: "iplan-wg-chip-star", attr: { "aria-hidden": "true" } }), "star");
+        (0, import_obsidian.setIcon)(c.createSpan({ cls: "iplan-wg-chip-star", attr: { "aria-hidden": "true" } }), "star");
         c.createSpan({ text: g.title });
         c.addEventListener("dragstart", (e) => {
           e.dataTransfer.setData("text/plain", g.path);
@@ -19338,7 +19449,7 @@ var PlannerBoardView = class extends ItemView {
   }
   renderEmpty(el, icon3, title, text, actions) {
     const box = el.createDiv({ cls: "iplan-empty" });
-    setIcon(box.createSpan({ cls: "iplan-empty-badge", attr: { "aria-hidden": "true" } }), icon3);
+    (0, import_obsidian.setIcon)(box.createSpan({ cls: "iplan-empty-badge", attr: { "aria-hidden": "true" } }), icon3);
     box.createDiv({ cls: "iplan-empty-title", text: title });
     box.createDiv({ cls: "iplan-empty-text", text });
     if (actions && actions.length) {
@@ -19534,7 +19645,7 @@ var PlannerBoardView = class extends ItemView {
       const chev = document.createElement("span");
       chev.className = "iplan-habits-chevron";
       chev.setAttribute("aria-hidden", "true");
-      setIcon(chev, "chevron-down");
+      (0, import_obsidian.setIcon)(chev, "chevron-down");
       head.insertBefore(chev, head.firstChild);
       const flip = async () => {
         this.plugin.settings.boardHabitsOpen = !open;
@@ -19568,7 +19679,7 @@ var PlannerBoardView = class extends ItemView {
     const folded = this.foldedHalves.has(key);
     const head = part.createDiv({ cls: `iplan-half-head ik-group iplan-half-${half}` });
     const fold = head.createEl("button", { cls: "iplan-half-fold", attr: { type: "button", "aria-expanded": String(!folded), "aria-label": `${folded ? "Show" : "Fold"} the ${halfWord(half)}` } });
-    setIcon(fold.createSpan({ cls: "iplan-half-caret", attr: { "aria-hidden": "true" } }), folded ? "chevron-right" : "chevron-down");
+    (0, import_obsidian.setIcon)(fold.createSpan({ cls: "iplan-half-caret", attr: { "aria-hidden": "true" } }), folded ? "chevron-right" : "chevron-down");
     fold.createSpan({ cls: "iplan-half-name", text: name });
     fold.createSpan({ cls: "ct", text: String(count) });
     fold.addEventListener("click", () => {
@@ -19577,7 +19688,7 @@ var PlannerBoardView = class extends ItemView {
       this.render();
     });
     const add = head.createEl("button", { cls: "iplan-half-add ik-icon-btn", attr: { type: "button", "aria-label": `Add a task to the ${halfWord(half)}` } });
-    setIcon(add, "plus");
+    (0, import_obsidian.setIcon)(add, "plus");
     add.addEventListener("click", () => {
       this.foldedHalves.delete(key);
       this.laneAddOpen = key;
@@ -19593,7 +19704,7 @@ var PlannerBoardView = class extends ItemView {
     const label = `Add a task to ${fmtDayLabel(day)}, ${half === "am" ? "morning" : "afternoon"}`;
     if (this.laneAddOpen !== key) {
       const btn2 = wrap.createEl("button", { cls: "iplan-lane-add-btn ik-btn ik-btn--sm ik-btn--ghost", attr: { type: "button", "aria-label": label } });
-      setIcon(btn2.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
+      (0, import_obsidian.setIcon)(btn2.createSpan({ cls: "iplan-action-icon", attr: { "aria-hidden": "true" } }), "plus");
       btn2.createSpan({ text: isDay && !laneEmpty ? `Add to the ${halfWord(half)}` : "Add" });
       btn2.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -19689,7 +19800,7 @@ function inkFooter(setting, opts) {
   }
 }
 function modEnterKeyText() {
-  return Platform && Platform.isMacOS ? "⌘↵" : "Ctrl ↵";
+  return import_obsidian.Platform && import_obsidian.Platform.isMacOS ? "⌘↵" : "Ctrl ↵";
 }
 function markInkPlugin(el, pluginId) {
   if (el && el.dataset && pluginId) el.dataset.inkPlugin = pluginId;
@@ -19746,7 +19857,7 @@ function typeBadgeEl(doc, kind, extraCls) {
   s.setAttribute("role", "img");
   s.setAttribute("aria-label", b.label);
   s.setAttribute("title", b.label);
-  setIcon(s, b.icon);
+  (0, import_obsidian.setIcon)(s, b.icon);
   return s;
 }
 function sourceMarkEl(source) {
@@ -19898,13 +20009,13 @@ function renderCard(plugin, item, mode, view, opts) {
       s.setAttribute("role", "img");
       s.setAttribute("aria-label", label);
     } else s.setAttribute("aria-hidden", "true");
-    setIcon(s, name);
+    (0, import_obsidian.setIcon)(s, name);
     return s;
   };
   if (o.highlight) {
     const lbl = mk4(meta, "span", "iplan-card-label");
     lbl.setAttribute("aria-hidden", "true");
-    setIcon(mk4(lbl, "span", "iplan-card-label-star"), "star");
+    (0, import_obsidian.setIcon)(mk4(lbl, "span", "iplan-card-label-star"), "star");
     mk4(lbl, "span", null, isDone(item) ? "Highlight · done" : "Highlight");
   }
   const kindGlyph = cardKindGlyph(item, !!o.highlight);
@@ -19918,14 +20029,14 @@ function renderCard(plugin, item, mode, view, opts) {
     if (c.icon) {
       chip.setAttribute("role", "img");
       chip.setAttribute("aria-label", c.label);
-      setIcon(chip, c.icon);
+      (0, import_obsidian.setIcon)(chip, c.icon);
     } else chip.textContent = c.text;
   }
   if (weeklyGoalMissed(item, today)) mk4(mk4(meta, "span", "iplan-card-flag is-missed"), "span", "iplan-card-flag-text", "Not done");
   if (item.weeklyGoal && !part && !ghost) {
     const nl = mk4(meta, "span", "iplan-card-flag");
     nl.setAttribute("title", "A Weekly Goal moves a project or a habit. Link this one to see which.");
-    setIcon(mk4(nl, "span", "iplan-card-flag-icon"), "unlink");
+    (0, import_obsidian.setIcon)(mk4(nl, "span", "iplan-card-flag-icon"), "unlink");
     mk4(nl, "span", null, "Not linked");
   }
   if (showsSourceMark(item.source)) {
@@ -19936,7 +20047,7 @@ function renderCard(plugin, item, mode, view, opts) {
   const pline = cardPartLine(part);
   if (pline) {
     const pl = mk4(meta, "span", `iplan-card-project ${pline.cls}`);
-    setIcon(mk4(pl, "span", "iplan-card-project-icon"), pline.icon);
+    (0, import_obsidian.setIcon)(mk4(pl, "span", "iplan-card-project-icon"), pline.icon);
     mk4(pl, "span", "iplan-card-project-name", pline.text);
   }
   if (!meta.children.length) meta.remove();
@@ -19950,7 +20061,7 @@ function renderCard(plugin, item, mode, view, opts) {
   desc.id = `${id}-d`;
   const open = () => {
     const file = plugin.app.vault.getAbstractFileByPath(notePath);
-    if (file instanceof TFile) plugin.openTask(notePath);
+    if (file instanceof import_obsidian.TFile) plugin.openTask(notePath);
   };
   const onBoard = !ghost && view instanceof PlannerBoardView && typeof plugin.selectTask === "function";
   if (onBoard && plugin.selTask === item.path) card.classList.add("is-selected");
@@ -19995,7 +20106,7 @@ function renderCard(plugin, item, mode, view, opts) {
   more.tabIndex = -1;
   more.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-label", `More for ${item.title}`);
-  setIcon(more, "more-horizontal");
+  (0, import_obsidian.setIcon)(more, "more-horizontal");
   more.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -20051,7 +20162,7 @@ function renderSubtaskRow(plugin, item, index, counter, bodyEl, view) {
   const chevron = document.createElement("span");
   chevron.className = "iplan-card-sub-chevron";
   chevron.setAttribute("aria-hidden", "true");
-  setIcon(chevron, "chevron-right");
+  (0, import_obsidian.setIcon)(chevron, "chevron-right");
   const text = document.createElement("span");
   text.textContent = subtaskCounterText(counter);
   btn2.appendChild(chevron);
@@ -20166,10 +20277,10 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
     const row = target instanceof Element ? target.closest(".iplan-checklist-row") : null;
     if (!row) return;
     const path = row.getAttribute("data-id");
-    const menu = new Menu();
+    const menu = new import_obsidian.Menu();
     menu.addItem((mi) => mi.setTitle("Open habit note").setIcon("file-text").onClick(() => {
       const file = plugin.app.vault.getAbstractFileByPath(path);
-      if (file instanceof TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
+      if (file instanceof import_obsidian.TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
     }));
     menu.showAtPosition(pos);
   };
@@ -20179,55 +20290,6 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
   });
   wireLongPress(block, (pos) => rowMenu(document.elementFromPoint(pos.x, pos.y), pos));
   return block;
-}
-function renderRoutineCard(plugin, occ, view) {
-  const state = routineCardState(occ);
-  const routine = occ.routine;
-  const card = document.createElement("div");
-  card.className = `iplan-card iplan-routine is-${routine.routineType}`;
-  card.setAttribute("data-routine", routine.path);
-  card.setAttribute("data-order", String(occ.startMin));
-  card.draggable = false;
-  if (state.done) card.classList.add("is-done");
-  if (state.ghost) card.classList.add("is-ghost");
-  const meta = document.createElement("div");
-  meta.className = "iplan-card-meta iplan-routine-kicker";
-  const kind = document.createElement("span");
-  kind.textContent = routineKicker(occ);
-  const time = document.createElement("span");
-  time.className = "iplan-routine-time";
-  time.textContent = routineTimeLabel(occ);
-  meta.appendChild(typeBadgeEl(document, "routine", "iplan-routine-badge"));
-  meta.appendChild(kind);
-  meta.appendChild(time);
-  if (state.ghost) {
-    const chip = document.createElement("span");
-    chip.className = "iplan-chip ik-chip";
-    chip.textContent = "Skipped";
-    meta.appendChild(chip);
-  }
-  const title = document.createElement("div");
-  title.className = "iplan-card-title";
-  title.textContent = routine.name;
-  card.appendChild(meta);
-  card.appendChild(title);
-  const model = checklistModel({
-    rows: occ.steps.map((s) => ({ id: s.index, label: s.label, checked: s.done, disabled: state.ghost }))
-  });
-  renderChecklist(card, model, {
-    ariaLabel: `${routine.name}, ${routineKicker(occ).toLowerCase()} steps`,
-    onToggle: (id, next) => plugin.toggleRoutineStep(routine.path, occ.day, Number(id), next, occ.total),
-    onProgress: (done, total) => card.classList.toggle("is-done", total > 0 && done === total)
-  });
-  card.addEventListener("click", (e) => {
-    if (!e.defaultPrevented) plugin.openTask(routine.path);
-  });
-  card.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    showRoutineMenu(plugin, occ, view, { x: e.clientX, y: e.clientY });
-  });
-  wireLongPress(card, (pos) => showRoutineMenu(plugin, occ, view, pos));
-  return card;
 }
 function cardPartLine(part) {
   if (!part || !part.name) return null;
@@ -20281,7 +20343,7 @@ function renderRoutineRow(plugin, occ, view) {
   return row;
 }
 function showRoutineMenu(plugin, occ, view, pos) {
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   const path = occ.routine.path;
   if (occ.skipped) {
     menu.addItem((mi) => mi.setTitle("Unskip today").setIcon("rotate-ccw").onClick(() => plugin.unskipRoutine(path, occ.day)));
@@ -20304,10 +20366,10 @@ function menuKeyCap(mi, key) {
   dom.appendChild(cap);
   return mi;
 }
-var MOD_KEY = () => Platform && Platform.isMacOS ? "⌘" : "Ctrl";
+var MOD_KEY = () => import_obsidian.Platform && import_obsidian.Platform.isMacOS ? "⌘" : "Ctrl";
 var WEEKLY_GOAL_KEY = "W";
 function showCardMenu(plugin, item, view, pos) {
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   const today = todayStr();
   const move = (day, said) => plugin.withUndo(item.path, said, () => plugin.planOn(item.path, day));
   menu.addItem((mi) => mi.setTitle("Today").setIcon("calendar-check").onClick(() => move(today, "Planned today.")));
@@ -20329,8 +20391,8 @@ function showCardMenu(plugin, item, view, pos) {
   if (item.linkedNote) {
     menu.addItem((mi) => mi.setTitle(`Open ${item.linkedNote}`).setIcon("file-symlink").onClick(() => {
       const file = linkedFileOf(plugin.app, item.linkedNoteTarget, item.path);
-      if (file instanceof TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
-      else new Notice(`No note named ${item.linkedNote} in this vault.`);
+      if (file instanceof import_obsidian.TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
+      else new import_obsidian.Notice(`No note named ${item.linkedNote} in this vault.`);
     }));
   }
   menu.addItem((mi) => mi.setTitle(item.durationMinutes ? `How long… (${fmtDuration(item.durationMinutes)})` : "How long…").setIcon("timer").onClick(() => showDurationMenu(plugin, item, pos)));
@@ -20356,7 +20418,7 @@ function showCardMenu(plugin, item, view, pos) {
   if (parent) {
     menu.addItem((mi) => mi.setTitle("Open parent note").setIcon("corner-left-up").onClick(() => {
       const file = plugin.app.vault.getAbstractFileByPath(parent.path);
-      if (file instanceof TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
+      if (file instanceof import_obsidian.TFile) plugin.app.workspace.getLeaf("tab").openFile(file);
     }));
   }
   if (item.url && isSyncedSource(item.source)) {
@@ -20375,7 +20437,7 @@ function showCardMenu(plugin, item, view, pos) {
 }
 var DURATION_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240];
 function showDurationMenu(plugin, item, pos) {
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   for (const m of DURATION_CHOICES) {
     menu.addItem((mi) => mi.setTitle(fmtDuration(m)).setIcon("timer").setChecked(item.durationMinutes === m).onClick(() => plugin.setItemDuration(item.path, m)));
   }
@@ -20383,7 +20445,7 @@ function showDurationMenu(plugin, item, pos) {
   menu.showAtPosition(pos);
 }
 function showPriorityMenu(plugin, item, pos) {
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   for (const p of [1, 2, 3, 4]) {
     menu.addItem((mi) => mi.setTitle(`P${p}`).setIcon("flag").setChecked(item.priority === p).onClick(() => plugin.setItemField(item.path, "priority", p)));
   }
@@ -20392,7 +20454,7 @@ function showPriorityMenu(plugin, item, pos) {
 }
 function showDueMenu(plugin, item, pos) {
   const today = todayStr();
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   const pick = (title, icon3, day) => menu.addItem((mi) => mi.setTitle(title).setIcon(icon3).setChecked(item.due === day).onClick(() => plugin.setItemField(item.path, "due", day)));
   pick(`Today (${fmtDayNum(today)})`, "calendar-check", today);
   pick(`Tomorrow (${fmtDayNum(addDays(today, 1))})`, "sunrise", addDays(today, 1));
@@ -20409,7 +20471,7 @@ function showPlanMenu(plugin, item, view, pos) {
   const weekStart = view && view.weekStart || mondayOf(todayStr());
   const today = todayStr();
   const days = visibleWeekDays(weekStart, plugin.settings.showWeekend, today);
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   days.forEach((day) => {
     const i = ((/* @__PURE__ */ new Date(day + "T12:00:00")).getDay() + 6) % 7;
     const label = `${DAY_NAMES2[i]} ${fmtDayNum(day)}${day === today ? " (today)" : ""}`;
@@ -20462,6 +20524,10 @@ function wireDropLane(laneEl, onDrop) {
 
 // src/views/link-note.js
 var LinkNoteModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item, onDone) {
     super(app);
     this.plugin = plugin;
@@ -20478,7 +20544,7 @@ var LinkNoteModal = class extends Modal {
     const kicker = contentEl.createDiv({ cls: "iplan-kicker ik-meta" });
     kicker.createSpan({ text: "Link a note" });
     contentEl.createEl("h2", { cls: "iplan-event-modal-title", text: this.item.title });
-    new Setting(contentEl).setName("Linked note").setDesc("The note this task is for, usually a project or a key element. A name or a [[wikilink]]. Sync never changes it.").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Linked note").setDesc("The note this task is for, usually a project or a key element. A name or a [[wikilink]]. Sync never changes it.").addText((t) => {
       input = t.inputEl;
       t.setValue(state.name).onChange((v) => {
         state.name = v;
@@ -20492,7 +20558,7 @@ var LinkNoteModal = class extends Modal {
     });
     const error = contentEl.createDiv({ cls: "iplan-routine-modal-error", attr: { "aria-live": "polite" } });
     this.errorEl = error;
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText("Clear").onClick(() => this.submit("")));
     actions.addButton((b) => b.setButtonText("Save").setCta().onClick(() => this.submit(state.name)));
@@ -20658,7 +20724,7 @@ function renderMonthCalendar(el, o) {
   const head = cal.createDiv({ cls: "iplan-cal-head" });
   const nav = (icon3, label, month) => {
     const b = head.createEl("button", { cls: "iplan-cal-nav ik-icon-btn", attr: { type: "button", "aria-label": label } });
-    setIcon(b, icon3);
+    (0, import_obsidian.setIcon)(b, icon3);
     b.addEventListener("click", () => o.onMonth(month));
     return b;
   };
@@ -20709,12 +20775,12 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
   const bar = host.createDiv({ cls: "iplan-task-bar" });
   const crumb = bar.createDiv({ cls: "iplan-task-crumb" });
   const ic = crumb.createSpan({ cls: "iplan-task-crumb-icon" });
-  setIcon(ic, crumbIcon);
+  (0, import_obsidian.setIcon)(ic, crumbIcon);
   crumb.createSpan({ text: crumbText });
   const tools = bar.createDiv({ cls: "iplan-task-tools" });
   const tool = (icon3, label, fn) => {
     const b = tools.createEl("button", { cls: "iplan-task-tool ik-icon-btn", attr: { type: "button", "aria-label": label } });
-    setIcon(b, icon3);
+    (0, import_obsidian.setIcon)(b, icon3);
     b.addEventListener("click", (e) => {
       e.preventDefault();
       fn(b);
@@ -20768,7 +20834,7 @@ function pageProp(side, key, label, icon3, text, opts) {
   if (o.empty) value.addClass("is-empty");
   if (o.tone) value.addClass(`is-${o.tone}`);
   const ic = value.createSpan({ cls: "iplan-task-prop-icon" });
-  setIcon(ic, icon3);
+  (0, import_obsidian.setIcon)(ic, icon3);
   if (o.chips) {
     const chips = value.createSpan({ cls: "iplan-task-chips" });
     for (const t of o.chips) chips.createSpan({ cls: "iplan-chip ik-chip", text: t });
@@ -20779,6 +20845,9 @@ function pageProp(side, key, label, icon3, text, opts) {
   return row;
 }
 var NotePage = class {
+  /**
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;
@@ -20871,7 +20940,7 @@ var NotePage = class {
   async read() {
     const my = ++this.token;
     const file = this.app.vault.getAbstractFileByPath(this.path);
-    if (!(file instanceof TFile)) return null;
+    if (!(file instanceof import_obsidian.TFile)) return null;
     const text = await this.app.vault.cachedRead(file);
     if (my !== this.token) return null;
     const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || null;
@@ -20893,7 +20962,7 @@ var RoutineDetail = class extends NotePage {
   async render() {
     const got = await this.read();
     if (!got) {
-      if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof TFile)) this.gone("routine");
+      if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof import_obsidian.TFile)) this.gone("routine");
       return;
     }
     const routine = parseRoutineNote(got.fm, got.text, this.path);
@@ -20914,7 +20983,7 @@ var RoutineDetail = class extends NotePage {
     const st = routineDayState(routine, day, today);
     f.tool("more-horizontal", "More", (b) => {
       const r = b.getBoundingClientRect();
-      const menu = new Menu();
+      const menu = new import_obsidian.Menu();
       if (st.state === "skipped") menu.addItem((mi) => mi.setTitle("Unskip this day").setIcon("rotate-ccw").onClick(() => plugin.unskipRoutine(path, day)));
       else menu.addItem((mi) => mi.setTitle("Skip this day").setIcon("skip-forward").onClick(() => plugin.skipRoutine(path, day)));
       menu.addItem((mi) => mi.setTitle("Clear this day").setIcon("eraser").onClick(() => plugin.resetRoutineDay(path, day)));
@@ -20985,7 +21054,7 @@ var HabitDetail = class extends NotePage {
   async render() {
     const got = await this.read();
     if (!got) {
-      if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof TFile)) this.gone("habit");
+      if (!(this.app.vault.getAbstractFileByPath(this.path) instanceof import_obsidian.TFile)) this.gone("habit");
       return;
     }
     if (isHabitLogFrontmatter(got.fm)) {
@@ -21178,6 +21247,9 @@ function taskDetailRows(item, settings, today, align) {
   return rows;
 }
 var TaskDetail = class {
+  /**
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;
@@ -21253,7 +21325,7 @@ var TaskDetail = class {
     }
     host.addClass("iplan-task");
     const file = this.app.vault.getAbstractFileByPath(this.path);
-    const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+    const item = file instanceof import_obsidian.TFile ? itemFromFile(this.app, file) : null;
     this.item = item;
     if (!item) {
       const gone = host.createDiv({ cls: "iplan-task-gone" });
@@ -21288,7 +21360,7 @@ var TaskDetail = class {
     const tools = bar.createDiv({ cls: "iplan-task-tools" });
     const tool = (icon3, label, fn) => {
       const b = tools.createEl("button", { cls: "iplan-task-tool ik-icon-btn", attr: { type: "button", "aria-label": label } });
-      setIcon(b, icon3);
+      (0, import_obsidian.setIcon)(b, icon3);
       b.addEventListener("click", (e) => {
         e.preventDefault();
         fn(b);
@@ -21395,7 +21467,7 @@ var TaskDetail = class {
       if (r.tone) value.addClass(`is-${r.tone}`);
       const ic = value.createSpan({ cls: "iplan-task-prop-icon" });
       if (r.key === "source" && showsSourceMark(item.source)) ic.appendChild(sourceMarkEl(item.source));
-      else setIcon(ic, r.icon);
+      else (0, import_obsidian.setIcon)(ic, r.icon);
       if (r.chips) {
         const chips = value.createSpan({ cls: "iplan-task-chips" });
         for (const t of r.chips) chips.createSpan({ cls: "iplan-chip ik-chip", text: t });
@@ -21408,10 +21480,10 @@ var TaskDetail = class {
       }
       if (r.open) {
         const open = row.createEl("button", { cls: "iplan-task-prop-open ik-icon-btn", attr: { type: "button", "aria-label": `Open ${r.text}` } });
-        setIcon(open, "arrow-up-right");
+        (0, import_obsidian.setIcon)(open, "arrow-up-right");
         open.addEventListener("click", () => {
           const f = this.app.vault.getAbstractFileByPath(r.open);
-          if (f instanceof TFile) {
+          if (f instanceof import_obsidian.TFile) {
             if (this.ctx.close) this.ctx.close();
             this.app.workspace.getLeaf("tab").openFile(f);
           }
@@ -21422,13 +21494,13 @@ var TaskDetail = class {
       value.addEventListener("click", () => this.act(r.action, item, value, menuView));
       if (r.key === "linked" && item.linkedNote) {
         const open = row.createEl("button", { cls: "iplan-task-prop-open ik-icon-btn", attr: { type: "button", "aria-label": `Open ${item.linkedNote}` } });
-        setIcon(open, "arrow-up-right");
+        (0, import_obsidian.setIcon)(open, "arrow-up-right");
         open.addEventListener("click", () => {
           const f = linkedFileOf(this.app, item.linkedNoteTarget, item.path);
-          if (f instanceof TFile) {
+          if (f instanceof import_obsidian.TFile) {
             if (this.ctx.close) this.ctx.close();
             this.app.workspace.getLeaf("tab").openFile(f);
-          } else new Notice(`No note named ${item.linkedNote} in this vault.`);
+          } else new import_obsidian.Notice(`No note named ${item.linkedNote} in this vault.`);
         });
       }
     }
@@ -21449,9 +21521,9 @@ var TaskDetail = class {
     if (this.mountEditor(el, file, text)) return;
     const view = el.createDiv({ cls: "iplan-task-desc-view markdown-rendered" });
     if (text) {
-      this.md = new Component();
+      this.md = new import_obsidian.Component();
       this.md.load();
-      await MarkdownRenderer.render(this.app, text, view, file.path, this.md);
+      await import_obsidian.MarkdownRenderer.render(this.app, text, view, file.path, this.md);
     } else {
       view.addClass("is-empty");
       view.setText("Add a description");
@@ -21510,7 +21582,7 @@ var TaskDetail = class {
     const hint = el.createDiv({ cls: "iplan-task-desc-hint", text: "What this task is about. Type [[ to link a note." });
     const host = el.createDiv({ cls: "iplan-task-desc-editor markdown-source-view mod-cm6 is-live-preview" });
     if (!this.editorComp) {
-      this.editorComp = new Component();
+      this.editorComp = new import_obsidian.Component();
       this.editorComp.load();
     }
     let saved = text;
@@ -21585,7 +21657,7 @@ function detailsButton(tools) {
 }
 function showTaskPlanMenu(plugin, item, view, pos) {
   const today = todayStr();
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   menu.addItem((mi) => mi.setTitle("Today").setIcon("calendar-check").onClick(() => plugin.planOn(item.path, today)));
   menu.addItem((mi) => mi.setTitle("Tomorrow").setIcon("sunrise").onClick(() => plugin.planOn(item.path, addDays(today, 1))));
   menu.addItem((mi) => mi.setTitle("Next week").setIcon("calendar-plus").onClick(() => plugin.planOn(item.path, addDays(mondayOf(today), 7))));
@@ -21603,6 +21675,10 @@ function showTaskPlanMenu(plugin, item, view, pos) {
   menu.showAtPosition(pos);
 }
 var TaskDetailModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -21637,7 +21713,11 @@ var TaskDetailModal = class extends Modal {
     this.contentEl.empty();
   }
 };
-var PlannerTaskView = class extends ItemView {
+var PlannerTaskView = class extends import_obsidian.ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -21661,9 +21741,9 @@ var PlannerTaskView = class extends ItemView {
     if (state && typeof state.path === "string" && state.path !== this.path) {
       this.path = state.path;
       const file = this.app.vault.getAbstractFileByPath(this.path);
-      const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+      const item = file instanceof import_obsidian.TFile ? itemFromFile(this.app, file) : null;
       if (item) this.title = item.title;
-      else if (file instanceof TFile) this.title = titleFromBasename(file.basename);
+      else if (file instanceof import_obsidian.TFile) this.title = titleFromBasename(file.basename);
       this.mount();
     }
     return super.setState(state, result);
@@ -22136,7 +22216,7 @@ function linkedFileOf(app, raw, sourcePath) {
   const target = wikilinkTarget(raw);
   if (!target || !app || !app.metadataCache) return null;
   const file = app.metadataCache.getFirstLinkpathDest(target, sourcePath || "");
-  return file instanceof TFile ? file : null;
+  return file instanceof import_obsidian.TFile ? file : null;
 }
 function habitFromFrontmatter(fm, path, noteText, oldLogTexts) {
   if (!isHabitFrontmatter(fm)) return null;
@@ -23123,7 +23203,7 @@ function apiRoutineInput(spec, settings) {
 function showSpeedyBlockMenu(plugin, item, pos) {
   const day = item.plannedDay || todayStr();
   const blocks = plugin.speedyBlocksOn(day);
-  const menu = new Menu();
+  const menu = new import_obsidian.Menu();
   for (const b of blocks) {
     menu.addItem((mi) => mi.setTitle(`${b.name}, ${b.start}`).setIcon("layers").setChecked(item.speedyBlock === b.id).onClick(() => plugin.setSpeedyBlock(item.path, day, b.id)));
   }
@@ -23133,6 +23213,10 @@ function showSpeedyBlockMenu(plugin, item, pos) {
   menu.showAtPosition(pos);
 }
 var SpeedyBlockSuggestModal = class extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path, day) {
     super(app);
     this.plugin = plugin;
@@ -23151,6 +23235,10 @@ var SpeedyBlockSuggestModal = class extends FuzzySuggestModal {
   }
 };
 var SpeedyBatchModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, day, blockId) {
     super(app);
     this.plugin = plugin;
@@ -24006,14 +24094,14 @@ function collectItems(app, rootPath) {
   const items = [];
   const walk = (folder) => {
     for (const child of folder.children || []) {
-      if (child instanceof TFolder) walk(child);
-      else if (child instanceof TFile && child.extension === "md") {
+      if (child instanceof import_obsidian.TFolder) walk(child);
+      else if (child instanceof import_obsidian.TFile && child.extension === "md") {
         const it = itemFromFile(app, child);
         if (it) items.push(it);
       }
     }
   };
-  if (root instanceof TFolder) walk(root);
+  if (root instanceof import_obsidian.TFolder) walk(root);
   return items;
 }
 function isDone(item) {
@@ -24264,9 +24352,9 @@ function projectAddChoices(matches, typed, appProjectOf, opts) {
 }
 function fuzzyRanges(query, text) {
   const q = String(query || "").trim();
-  if (!q || typeof prepareFuzzySearch !== "function") return [];
+  if (!q || typeof import_obsidian.prepareFuzzySearch !== "function") return [];
   try {
-    const r = prepareFuzzySearch(q)(String(text || ""));
+    const r = (0, import_obsidian.prepareFuzzySearch)(q)(String(text || ""));
     return r && Array.isArray(r.matches) ? r.matches : [];
   } catch {
     return [];
@@ -24470,7 +24558,7 @@ async function todoistFetchOpen(settings, deps) {
     result.todoistUserId = mine.meId;
     result.projectNames = mine.projectNames;
     return result;
-  } catch (e) {
+  } catch {
     return degraded("todoist", "unreachable", "Todoist is unreachable.");
   }
 }
@@ -24711,7 +24799,7 @@ function todoistApiPriority(rank) {
   return r >= 5 ? 1 : 5 - r;
 }
 async function todoistWrite(token, path, payload) {
-  const res = await requestUrl({
+  const res = await (0, import_obsidian.requestUrl)({
     url: `https://api.todoist.com/api/v1${path}`,
     method: "POST",
     throw: false,
@@ -24775,7 +24863,7 @@ async function clickupSetTag(token, id, tag, on, deps) {
   if (res.status < 200 || res.status >= 300) throw new Error(`ClickUp HTTP ${res.status}`);
 }
 async function clickupWrite(token, path, payload) {
-  const res = await requestUrl({
+  const res = await (0, import_obsidian.requestUrl)({
     url: `https://api.clickup.com/api/v2${path}`,
     method: "PUT",
     throw: false,
@@ -24789,7 +24877,7 @@ var _clickupStatusCache = /* @__PURE__ */ new Map();
 async function clickupStatusName(token, listId, wantClosed) {
   const cacheKey = `${listId}`;
   if (!_clickupStatusCache.has(cacheKey)) {
-    const res = await requestUrl({
+    const res = await (0, import_obsidian.requestUrl)({
       url: `https://api.clickup.com/api/v2/list/${encodeURIComponent(listId)}`,
       method: "GET",
       throw: false,
@@ -25368,17 +25456,21 @@ function imapTlsOptions(opts, socket) {
 function imapStarttlsError(statusLine) {
   return Object.assign(new Error("server does not offer STARTTLS"), { stage: "starttls", serverText: String(statusLine || "") });
 }
+function imapNodeModules(opts, deps) {
+  if (!import_obsidian.Platform.isDesktop) return Promise.reject(new Error("tls unavailable"));
+  const tls = deps && deps.tls ? deps.tls : import("tls");
+  const net = opts.security !== "starttls" ? null : deps && deps.net ? deps.net : import("net");
+  return Promise.all([tls, net]).catch(() => {
+    throw new Error("tls unavailable");
+  });
+}
 function imapConnect(opts, deps) {
-  if (!Platform.isDesktop) return Promise.reject(new Error("tls unavailable"));
+  if (!import_obsidian.Platform.isDesktop) return Promise.reject(new Error("tls unavailable"));
+  if (deps && deps.tls && (opts.security !== "starttls" || deps.net)) return imapOpen(opts, deps.tls, deps.net);
+  return imapNodeModules(opts, deps).then(([tlsMod, netMod]) => imapOpen(opts, tlsMod, netMod));
+}
+function imapOpen(opts, tlsMod, netMod) {
   return new Promise((resolve, reject) => {
-    let tlsMod = deps && deps.tls;
-    if (!tlsMod) {
-      try {
-        tlsMod = require("tls");
-      } catch {
-        return reject(new Error("tls unavailable"));
-      }
-    }
     const secure = (plainSocket) => tlsMod.connect(imapTlsOptions(opts, plainSocket));
     if (opts.security !== "starttls") {
       let socket;
@@ -25388,14 +25480,6 @@ function imapConnect(opts, deps) {
         return reject(e);
       }
       return resolve({ socket, greeted: false });
-    }
-    let netMod = deps && deps.net;
-    if (!netMod) {
-      try {
-        netMod = require("net");
-      } catch {
-        return reject(new Error("tls unavailable"));
-      }
     }
     let plain;
     try {
@@ -25409,14 +25493,14 @@ function imapConnect(opts, deps) {
     const abort = (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       try {
         plain.destroy();
       } catch {
       }
       reject(err);
     };
-    const timer = setTimeout(() => abort(new Error("timeout")), 15e3);
+    const timer = window.setTimeout(() => abort(new Error("timeout")), 15e3);
     const onError = (err) => abort(err);
     const onData = (chunk) => {
       buffer += chunk.toString("binary");
@@ -25436,7 +25520,7 @@ function imapConnect(opts, deps) {
         if (phase === "starttls" && entry.startsWith("A0 ")) {
           if (!entry.startsWith("A0 OK")) return abort(imapStarttlsError(entry));
           settled = true;
-          clearTimeout(timer);
+          window.clearTimeout(timer);
           plain.removeListener("data", onData);
           plain.removeListener("error", onError);
           let socket;
@@ -25476,7 +25560,7 @@ function imapSession(opts, user, pass, steps, deps) {
     const fail = (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       if (socket) {
         try {
           socket.destroy();
@@ -25488,14 +25572,14 @@ function imapSession(opts, user, pass, steps, deps) {
     const finish = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       try {
         socket.end();
       } catch {
       }
       resolve(ctx);
     };
-    const timer = setTimeout(() => fail(new Error("timeout")), 2e4);
+    const timer = window.setTimeout(() => fail(new Error("timeout")), 2e4);
     const send = (cmd) => {
       tagN += 1;
       pendingTag = `A${tagN}`;
@@ -25977,7 +26061,7 @@ function normalizeVaultFolder(raw, what) {
   const label = what || "planner";
   let f = String(raw == null ? "" : raw).trim().replace(/\\/g, "/");
   f = f.replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
-  f = normalizePath(f);
+  f = (0, import_obsidian.normalizePath)(f);
   if (!f) return { ok: false, folder: null, error: `The ${label} folder cannot be empty.` };
   if (configDirName) {
     const lower = f.toLowerCase(), cfg = configDirName.toLowerCase();
@@ -26337,7 +26421,11 @@ function asanaWorkspaceSub(list2) {
 function selfSignedSub(loop) {
   return loop ? "The host is on this computer, so its own certificate can be accepted." : "Only for a host on this computer. A remote host is always verified.";
 }
-var IcorPlannerSettingTab = class extends PluginSettingTab {
+var IcorPlannerSettingTab = class extends import_obsidian.PluginSettingTab {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('./plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -26374,7 +26462,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
     writeSecret(this.plugin.settings, this.plugin.secrets, field, value);
     await this.plugin.saveSettings();
     const err = this.plugin.secrets.mode === "env-file" ? this.plugin.envStore.error : "";
-    if (err && err !== this._envWriteWarned) new Notice("Planner: the env file could not be written; the key stays in data.json until it can. See Keys under Advanced in the Planner settings.", 8e3);
+    if (err && err !== this._envWriteWarned) new import_obsidian.Notice("Planner: the env file could not be written; the key stays in data.json until it can. See Keys under Advanced in the Planner settings.", 8e3);
     this._envWriteWarned = err;
   }
   // Obsidian before 1.13: the page alone.
@@ -26511,7 +26599,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
   searchRows() {
     const plugin = this.plugin;
     const s = plugin.settings;
-    const desktop = () => !!Platform.isDesktopApp;
+    const desktop = () => !!import_obsidian.Platform.isDesktopApp;
     const outlookOff = () => !outlookSignedIn(plugin.withSecrets());
     const toggle = (key) => ({ type: "toggle", key });
     const dropdown = (key, options) => ({ type: "dropdown", key, options: Object.fromEntries(options) });
@@ -26608,7 +26696,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
   drawPage(containerEl) {
     const plugin = this.plugin;
     containerEl.classList.add("iplan-settings");
-    useObsidian({ Setting, Modal, setIcon, setTooltip, FuzzySuggestModal, Menu, Platform, Scope, ItemView });
+    useObsidian({ Setting: import_obsidian.Setting, Modal, setIcon: import_obsidian.setIcon, setTooltip: import_obsidian.setTooltip, FuzzySuggestModal, Menu: import_obsidian.Menu, Platform: import_obsidian.Platform, Scope: import_obsidian.Scope, ItemView: import_obsidian.ItemView });
     const page = settingsPage(containerEl, plugin.manifest.id);
     header(page, {
       title: "Planner",
@@ -26827,7 +26915,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
   drawEmail(host) {
     const plugin = this.plugin;
     const s = plugin.settings;
-    if (!Platform.isDesktopApp) {
+    if (!import_obsidian.Platform.isDesktopApp) {
       const b = connectBlock(host, { service: "email", name: "Starred email", logo: "mail", state: "off", status: "Connects on the desktop" });
       b.el.classList.add("iplan-set-conn");
       return;
@@ -27091,7 +27179,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
             forgetFeedSecret(feed, plugin.secrets);
             await plugin.saveSettings();
             plugin.recomputeCalendarDefs();
-            new Notice(`Planner: removed ${feed.name}.`);
+            new import_obsidian.Notice(`Planner: removed ${feed.name}.`);
             this.redraw();
           } }
         ]
@@ -27261,7 +27349,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
           menu: [
             { label: "Open", run: () => {
               const file = this.app.vault.getAbstractFileByPath(r.path);
-              if (file instanceof TFile) this.app.workspace.getLeaf("tab").openFile(file);
+              if (file instanceof import_obsidian.TFile) this.app.workspace.getLeaf("tab").openFile(file);
             } },
             { label: r.active ? "Turn off" : "Turn on", run: async () => {
               await plugin.setRoutineActive(r.path, !r.active);
@@ -27559,7 +27647,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
       for (const from of [...new Set(movable.map((m) => m.from))]) {
         moved += await plugin.moveSecretsFrom(from, movable.filter((m) => m.from === from).map((m) => m.slot));
       }
-      new Notice(`Planner: moved ${moved} ${moved === 1 ? "key" : "keys"} to ${secretsBackendLabel(selected)}.`);
+      new import_obsidian.Notice(`Planner: moved ${moved} ${moved === 1 ? "key" : "keys"} to ${secretsBackendLabel(selected)}.`);
       await plugin.envStore.load();
       this.redraw();
     });
@@ -27577,7 +27665,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
     const planFor = (next) => {
       const cur = this.app.vault.getAbstractFileByPath(current);
       const nxt = this.app.vault.getAbstractFileByPath(next);
-      return { plan: plannerFolderChangePlan({ current, next, currentExists: cur instanceof TFolder, nextExists: nxt instanceof TFolder }), cur };
+      return { plan: plannerFolderChangePlan({ current, next, currentExists: cur instanceof import_obsidian.TFolder, nextExists: nxt instanceof import_obsidian.TFolder }), cur };
     };
     confirmInPlace(apply, {
       ask: "Use this folder for the Planner?",
@@ -27593,7 +27681,7 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
           plugin.settings.plannerFolder = pending;
           await plugin.saveSettings();
           await plugin.ensureFolders();
-          new Notice(`Planner: now using "${pending}".`);
+          new import_obsidian.Notice(`Planner: now using "${pending}".`);
           this.redraw();
         } catch (e) {
           row.setDesc(`Could not use it: ${e && e.message ? e.message : e}`);
@@ -27621,6 +27709,10 @@ var IcorPlannerSettingTab = class extends PluginSettingTab {
   }
 };
 var CalendarFeedModal = class extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('./plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
@@ -27644,7 +27736,7 @@ var CalendarFeedModal = class extends Modal {
     markInkPlugin(contentEl, plugin.manifest.id);
     contentEl.createDiv({ cls: "iplan-kicker ik-meta", text: feed ? "Edit calendar" : "Add calendar" });
     const status = contentEl.createDiv({ cls: "iplan-cal-modal-said", attr: { role: "status", "aria-live": "polite" } });
-    new Setting(contentEl).setName("Name").addText((t) => {
+    new import_obsidian.Setting(contentEl).setName("Name").addText((t) => {
       t.setPlaceholder("Work, Family, …").setValue(draft.name);
       t.inputEl.setAttribute("aria-label", "Calendar name");
       t.onChange((v) => {
@@ -27653,7 +27745,7 @@ var CalendarFeedModal = class extends Modal {
       this.nameEl = t.inputEl;
     });
     if (!graph) {
-      const addr = new Setting(contentEl).setName("Address").setDesc("The calendar's secret link. Treat it like a password.");
+      const addr = new import_obsidian.Setting(contentEl).setName("Address").setDesc("The calendar's secret link. Treat it like a password.");
       addr.addText((t) => {
         t.setPlaceholder("https://…").setValue(draft.url);
         t.inputEl.type = "password";
@@ -27673,9 +27765,9 @@ var CalendarFeedModal = class extends Modal {
         }
       }
     } else {
-      new Setting(contentEl).setName("Address").setDesc("Your Microsoft account, signed in under Outlook.");
+      new import_obsidian.Setting(contentEl).setName("Address").setDesc("Your Microsoft account, signed in under Outlook.");
     }
-    const colour2 = new Setting(contentEl).setName("Colour");
+    const colour2 = new import_obsidian.Setting(contentEl).setName("Colour");
     const seg = segmented(colour2.controlEl, {
       options: CALENDAR_SWATCH_NAMES.map((n, i) => [String(i + 1), n]),
       value: String(draft.color),
@@ -27686,10 +27778,10 @@ var CalendarFeedModal = class extends Modal {
     });
     seg.classList.add("iplan-cal-swatches");
     Array.from(seg.children).forEach((b, i) => b.classList.add(`iplan-swatch-${i + 1}`));
-    new Setting(contentEl).setName("Show on the board").addToggle((t) => t.setValue(draft.enabled).onChange((v) => {
+    new import_obsidian.Setting(contentEl).setName("Show on the board").addToggle((t) => t.setValue(draft.enabled).onChange((v) => {
       draft.enabled = v;
     }));
-    const actions = new Setting(contentEl);
+    const actions = new import_obsidian.Setting(contentEl);
     actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     actions.addButton((b) => b.setButtonText(feed ? "Save" : "Add calendar").setCta().onClick(() => this.save(draft, status)));
     inkFooter(actions, { modEnter: true });
@@ -27732,7 +27824,7 @@ var CalendarFeedModal = class extends Modal {
 
 // src/plugin.js
 var BREAKING_CHANGES = [];
-var IcorPlannerPlugin = class extends Plugin {
+var IcorPlannerPlugin = class extends import_obsidian.Plugin {
   async onload() {
     this.guard = updateGuard(this, { changes: BREAKING_CHANGES, views: [BOARD_VIEW_TYPE, WEEK_VIEW_TYPE, TRAY_VIEW_TYPE] });
     await this.guard.check();
@@ -27940,8 +28032,8 @@ var IcorPlannerPlugin = class extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       const taskName = (st) => {
         const file = st && typeof st.path === "string" ? this.app.vault.getAbstractFileByPath(st.path) : null;
-        const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
-        if (!(file instanceof TFile)) return st && typeof st.path === "string" ? { title: titleFromBasename(st.path.replace(/^.*\//, "").replace(/\.md$/, "")), icon: PAGE_TYPES["planner-item"].icon } : null;
+        const item = file instanceof import_obsidian.TFile ? itemFromFile(this.app, file) : null;
+        if (!(file instanceof import_obsidian.TFile)) return st && typeof st.path === "string" ? { title: titleFromBasename(st.path.replace(/^.*\//, "").replace(/\.md$/, "")), icon: PAGE_TYPES["planner-item"].icon } : null;
         return { title: item ? item.title : titleFromBasename(file.basename), icon: (PAGE_TYPES[item && item.kind] || PAGE_TYPES["planner-item"]).icon };
       };
       nameSleepingTabs(this.app, {
@@ -28080,7 +28172,7 @@ var IcorPlannerPlugin = class extends Plugin {
   offerEnvFileMove() {
     const text = `Planner: your keys are still read from the keys file of ICOR for Life 2.x. Their new place is ${DEFAULT_ENV_FILE_PATH}.`;
     if (typeof createFragment !== "function") {
-      new Notice(`${text} Planner's settings have a button to copy them there.`, 3e4);
+      new import_obsidian.Notice(`${text} Planner's settings have a button to copy them there.`, 3e4);
       return;
     }
     const frag = createFragment((f) => {
@@ -28090,23 +28182,23 @@ var IcorPlannerPlugin = class extends Plugin {
         this.moveEnvFileFromLegacy();
       });
     });
-    new Notice(frag, 3e4);
+    new import_obsidian.Notice(frag, 3e4);
   }
   // Copy the old file to the default place and read it from there. The old
   // file stays; the Notice says where, and the settings tab can trash it.
   async moveEnvFileFromLegacy() {
     const store = this.envStore;
     const r = await store.adoptLegacy();
-    if (r === "moved") new Notice(`Planner: copied your keys file to ${store.path} and reads it from there now. The old file from ICOR for Life 2.x is still there; Planner's settings can put it in the trash once nothing else reads it.`, 15e3);
-    else if (r === "already") new Notice(`Planner: ${store.path} is already there and is the file in use.`);
-    else if (r === "none") new Notice("Planner: there is no old keys file to copy.");
-    else new Notice(`Planner: the keys file could not be copied to ${store.path}. See the Env file line in Planner's settings.`, 12e3);
+    if (r === "moved") new import_obsidian.Notice(`Planner: copied your keys file to ${store.path} and reads it from there now. The old file from ICOR for Life 2.x is still there; Planner's settings can put it in the trash once nothing else reads it.`, 15e3);
+    else if (r === "already") new import_obsidian.Notice(`Planner: ${store.path} is already there and is the file in use.`);
+    else if (r === "none") new import_obsidian.Notice("Planner: there is no old keys file to copy.");
+    else new import_obsidian.Notice(`Planner: the keys file could not be copied to ${store.path}. See the Env file line in Planner's settings.`, 12e3);
     return r;
   }
   async trashLegacyEnvFile() {
     const store = this.envStore;
     const gone = await store.trashLegacy();
-    new Notice(gone ? "Planner: moved the old keys file of ICOR for Life 2.x to the trash." : "Planner: the old keys file of ICOR for Life 2.x was not moved to the trash.");
+    new import_obsidian.Notice(gone ? "Planner: moved the old keys file of ICOR for Life 2.x to the trash." : "Planner: the old keys file of ICOR for Life 2.x was not moved to the trash.");
     return gone;
   }
   // Move the keys of the given slots from one backend into the selected
@@ -28163,14 +28255,14 @@ var IcorPlannerPlugin = class extends Plugin {
   async adoptPlannerFolder() {
     try {
       const root = this.app.vault.getRoot();
-      const names = (root && root.children ? root.children : []).filter((c) => c instanceof TFolder).map((c) => c.name);
+      const names = (root && root.children ? root.children : []).filter((c) => c instanceof import_obsidian.TFolder).map((c) => c.name);
       const d = detectPlannerFolder(names, this.paths().root);
       if (d.action === "adopt") {
         this.settings.plannerFolder = d.folder;
         await this.persistSettings();
-        new Notice(`Planner: using the folder "${d.folder}".`);
+        new import_obsidian.Notice(`Planner: using the folder "${d.folder}".`);
       } else if (d.action === "ask") {
-        new Notice(`Planner: several folders look like the planner (${d.candidates.join(", ")}). Pick one under Settings, ICOR Planner, Planner folder.`, 12e3);
+        new import_obsidian.Notice(`Planner: several folders look like the planner (${d.candidates.join(", ")}). Pick one under Settings, ICOR Planner, Planner folder.`, 12e3);
       } else if (d.action === "default") {
         this.settings.plannerFolder = d.folder;
       }
@@ -28181,7 +28273,7 @@ var IcorPlannerPlugin = class extends Plugin {
   // ICOR for Life 3.0 folders (followHabitsImportFolder).
   async adoptHabitsImportFolder() {
     try {
-      const has = (p) => this.app.vault.getAbstractFileByPath(p) instanceof TFolder;
+      const has = (p) => this.app.vault.getAbstractFileByPath(p) instanceof import_obsidian.TFolder;
       await this.vaultSchema();
       const f = followHabitsImportFolder(this.settings.habitsImportFolder, has, this.schemaFolderOf("habit"));
       if (f.folder === this.settings.habitsImportFolder) return;
@@ -28442,8 +28534,8 @@ ${missing.join("\n")}
   async loadCalendarCache() {
     if (this.calendarDefs) return;
     try {
-      const file = this.app.vault.getAbstractFileByPath(normalizePath(this.paths().cache));
-      if (!(file instanceof TFile)) return;
+      const file = this.app.vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(this.paths().cache));
+      if (!(file instanceof import_obsidian.TFile)) return;
       const text = await this.app.vault.cachedRead(file);
       const parsed = parseCalendarCache(text);
       if (!parsed) return;
@@ -28488,9 +28580,9 @@ ${missing.join("\n")}
       if (!this.calendarDefs || this.calendarStale) return;
       await this.ensureFolders();
       const content = buildCalendarCacheContent(this.calendarDefs, /* @__PURE__ */ new Date(), this.paths().root, this.calendarFeedSyncedAt);
-      const path = normalizePath(this.paths().cache);
+      const path = (0, import_obsidian.normalizePath)(this.paths().cache);
       const existing = this.app.vault.getAbstractFileByPath(path);
-      if (existing instanceof TFile) await this.app.vault.process(existing, () => content);
+      if (existing instanceof import_obsidian.TFile) await this.app.vault.process(existing, () => content);
       else await this.app.vault.create(path, content);
     } catch {
     }
@@ -28666,7 +28758,7 @@ ${missing.join("\n")}
   // The page a planner note opens as, by its type (0.23.0).
   pageKindAt(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    const fm = file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter : null;
+    const fm = file instanceof import_obsidian.TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter : null;
     return pageKindOf(fm) || "planner-item";
   }
   pageDetailFor(path) {
@@ -28702,7 +28794,7 @@ ${missing.join("\n")}
   // what is wanted. Marked so the task-page switch below leaves it be.
   async openTaskNote(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const leaf = this.app.workspace.getLeaf("tab");
     this._noteLeaves.add(leaf);
     await leaf.openFile(file, { active: true });
@@ -28718,7 +28810,7 @@ ${missing.join("\n")}
       for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
         if (this._noteLeaves.has(leaf)) continue;
         const file = leaf.view && leaf.view.file;
-        if (!(file instanceof TFile) || !this.paths().isInside(file.path)) continue;
+        if (!(file instanceof import_obsidian.TFile) || !this.paths().isInside(file.path)) continue;
         const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
         if (!pageKindOf(fm)) continue;
         const active = leaf === this.app.workspace.getMostRecentLeaf();
@@ -28731,7 +28823,7 @@ ${missing.join("\n")}
   // and a synced task's push check sees the change.
   async setItemBody(path, text) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     this.clearSyncWrite(path);
     await this.app.vault.process(file, (data) => withTaskBody(data, text));
   }
@@ -28919,7 +29011,7 @@ ${missing.join("\n")}
   // added one task by hand found six empty folders. Parents first, so a
   // planner folder that is not there yet comes with it.
   async ensureFolder(path) {
-    const target = path ? normalizePath(path) : null;
+    const target = path ? (0, import_obsidian.normalizePath)(path) : null;
     if (!target) return;
     const parts = target.split("/");
     for (let i = 1; i <= parts.length; i++) {
@@ -28938,7 +29030,7 @@ ${missing.join("\n")}
   }
   async syncNow(manual) {
     if (this.syncing) {
-      if (manual) new Notice("Planner sync already running.");
+      if (manual) new import_obsidian.Notice("Planner sync already running.");
       return;
     }
     this.syncing = true;
@@ -28967,7 +29059,7 @@ ${missing.join("\n")}
       if (manual) {
         for (const key of SYNCED_SOURCES) {
           const st = this.syncStatus[key];
-          if (st && st.reason === "misconfigured") new Notice(`${SOURCES[key].label}: ${st.message}${st.hint ? `
+          if (st && st.reason === "misconfigured") new import_obsidian.Notice(`${SOURCES[key].label}: ${st.message}${st.hint ? `
 ${st.hint}` : ""}`, 12e3);
         }
       }
@@ -29000,7 +29092,7 @@ ${st.hint}` : ""}`, 12e3);
       await this.persistSettings();
       if (manual) {
         const okCount = SYNCED_SOURCES.filter((k) => this.syncStatus[k] && this.syncStatus[k].ok).length;
-        new Notice(`Planner sync done (${okCount} task source${okCount === 1 ? "" : "s"} healthy).`);
+        new import_obsidian.Notice(`Planner sync done (${okCount} task source${okCount === 1 ? "" : "s"} healthy).`);
       }
     } finally {
       this.syncing = false;
@@ -29073,7 +29165,7 @@ ${st.hint}` : ""}`, 12e3);
         try {
           await this.keepMemberWords(prior.file, kept.description, source);
         } catch (e) {
-          new Notice(`Planner: ${e.message}`);
+          new import_obsidian.Notice(`Planner: ${e.message}`);
           continue;
         }
       }
@@ -29081,11 +29173,11 @@ ${st.hint}` : ""}`, 12e3);
       if (Object.keys(pushes).length) {
         try {
           await CONNECTORS[source].pushFields(s, t, pushes);
-          new Notice(`Planner: pushed ${Object.keys(pushes).join(", ")} to ${SOURCES[source].label}.`);
+          new import_obsidian.Notice(`Planner: pushed ${Object.keys(pushes).join(", ")} to ${SOURCES[source].label}.`);
         } catch (e) {
           if (isGoneError(e)) gone = true;
           else {
-            new Notice(`Planner: ${SOURCES[source].label} push failed (${e.message}). Will retry.`);
+            new import_obsidian.Notice(`Planner: ${SOURCES[source].label} push failed (${e.message}). Will retry.`);
             for (const f of Object.keys(pushes)) {
               finals[f] = localVals[f];
               nextShadow[f] = shadow ? shadow[f] : sourceVals[f];
@@ -29116,7 +29208,7 @@ ${st.hint}` : ""}`, 12e3);
             trashed += 1;
             continue;
           }
-          new Notice(`Planner: ${SOURCES[source].label} close failed (${e.message}). Will retry.`);
+          new import_obsidian.Notice(`Planner: ${SOURCES[source].label} close failed (${e.message}). Will retry.`);
         }
       }
       if (nextShadow.done && shadow && shadow.doneAt) nextShadow.doneAt = shadow.doneAt;
@@ -29205,14 +29297,14 @@ ${st.hint}` : ""}`, 12e3);
             trashed += 1;
             continue;
           }
-          new Notice(`Planner: ${SOURCES[source].label} reopen failed (${e.message}). Will retry.`);
+          new import_obsidian.Notice(`Planner: ${SOURCES[source].label} reopen failed (${e.message}). Will retry.`);
         }
       }
     }
     const rnote = remapNotice(SOURCES[source].label, remapped.length);
-    if (rnote) new Notice(rnote, 8e3);
+    if (rnote) new import_obsidian.Notice(rnote, 8e3);
     const gnote = goneNotice(SOURCES[source].label, trashed);
-    if (gnote) new Notice(gnote, 8e3);
+    if (gnote) new import_obsidian.Notice(gnote, 8e3);
     for (const key of pruneShadows(s._shadow, source, new Set(existing.keys()), openIds, nowMs)) {
       delete s._shadow[key];
     }
@@ -29276,7 +29368,7 @@ ${st.hint}` : ""}`, 12e3);
     const c = CONNECTORS[item.source];
     if (!c || !c.setClosed) return;
     await c.setClosed(this.withSecrets(), item, closed);
-    new Notice(c.doneNotice(closed));
+    new import_obsidian.Notice(c.doneNotice(closed));
   }
   /* ---- Outlook sign-in (2026-09-06) ---------------------------------------
    * Authorization code with PKCE, the redirect through the obsidian://
@@ -29297,7 +29389,7 @@ ${st.hint}` : ""}`, 12e3);
     const o = opts || {};
     const clientId = trimmed(this.settings.outlookClientId);
     if (!clientId) {
-      new Notice("Planner: paste your Application (client) ID under Outlook first.");
+      new import_obsidian.Notice("Planner: paste your Application (client) ID under Outlook first.");
       return;
     }
     const write = o.write === true || this.settings.completeOnSource === true;
@@ -29322,7 +29414,7 @@ ${st.hint}` : ""}`, 12e3);
     if (!parsed.ok) {
       const text = `Outlook sign-in failed: ${parsed.message}`;
       if (modal) modal.setStatus(text, true);
-      else new Notice(text, 1e4);
+      else new import_obsidian.Notice(text, 1e4);
       return;
     }
     this._outlookPending = null;
@@ -29340,7 +29432,7 @@ ${st.hint}` : ""}`, 12e3);
     } catch (e) {
       const text = `Outlook sign-in failed: ${e && e.message || e}${e && e.hint ? ` ${e.hint}` : ""}`;
       if (modal) modal.setStatus(text, true);
-      new Notice(text, 12e3);
+      new import_obsidian.Notice(text, 12e3);
     }
   }
   // The fallback: a code typed on any device, polled here until Microsoft
@@ -29362,7 +29454,7 @@ ${st.hint}` : ""}`, 12e3);
       if (e && e.reason === "cancelled") return;
       const text = `Outlook sign-in failed: ${e && e.message || e}${e && e.hint ? ` ${e.hint}` : ""}`;
       if (!modal.closed) modal.setStatus(text, true);
-      new Notice(text, 12e3);
+      new import_obsidian.Notice(text, 12e3);
     }
   }
   async outlookFinishSignIn(tokens, pending) {
@@ -29383,7 +29475,7 @@ ${st.hint}` : ""}`, 12e3);
       this._outlookModal.close();
       this._outlookModal = null;
     }
-    new Notice(`Planner: signed in to Outlook${account ? ` as ${account}` : ""}.`);
+    new import_obsidian.Notice(`Planner: signed in to Outlook${account ? ` as ${account}` : ""}.`);
     if (pending && pending.onDone) pending.onDone();
     this.syncNow(false);
   }
@@ -29398,7 +29490,7 @@ ${st.hint}` : ""}`, 12e3);
     delete this.syncStatus.outlook;
     await this.saveSettings();
     this.recomputeCalendarDefs();
-    new Notice("Planner: signed out of Outlook. The token is gone from this vault; to revoke the app on Microsoft's side too, use the link in settings.", 8e3);
+    new import_obsidian.Notice("Planner: signed out of Outlook. The token is gone from this vault; to revoke the app on Microsoft's side too, use the link in settings.", 8e3);
   }
   // A sync run announcing its own hand. Called by every write a sync makes
   // to an item note, and by nothing else: a card action is the person acting
@@ -29413,11 +29505,11 @@ ${st.hint}` : ""}`, 12e3);
       const slash = file.path.lastIndexOf("/");
       const dir = slash >= 0 ? file.path.slice(0, slash) : "";
       const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const taken = (name2) => !!this.app.vault.getAbstractFileByPath(normalizePath(dir ? `${dir}/${name2}` : name2));
+      const taken = (name2) => !!this.app.vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(dir ? `${dir}/${name2}` : name2));
       const name = keptNoteName(file.basename, day, taken);
-      const path = normalizePath(dir ? `${dir}/${name}` : name);
+      const path = (0, import_obsidian.normalizePath)(dir ? `${dir}/${name}` : name);
       await this.app.vault.create(path, keptNoteText(file.basename, (/* @__PURE__ */ new Date()).toISOString(), words));
-      new Notice(`Planner: "${file.basename}" changed in ${SOURCES[source] ? SOURCES[source].label : source} while you were writing in it. Your words are kept in "${name.replace(/\.md$/, "")}".`);
+      new import_obsidian.Notice(`Planner: "${file.basename}" changed in ${SOURCES[source] ? SOURCES[source].label : source} while you were writing in it. Your words are kept in "${name.replace(/\.md$/, "")}".`);
     } catch (e) {
       throw new Error(`could not keep your words from "${file.basename}" (${e.message}); the note was left as it is`);
     }
@@ -29465,7 +29557,7 @@ ${st.hint}` : ""}`, 12e3);
     if (this.isSyncWrite(path)) return;
     const s = this.withSecrets();
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const item = itemFromFile(this.app, file);
     if (!item) return;
     if (!isSyncedSource(item.source)) return;
@@ -29488,13 +29580,13 @@ ${st.hint}` : ""}`, 12e3);
           await CONNECTORS[item.source].pushFields(s, item, pushes);
           for (const f of Object.keys(pushes)) sh[f] = pushes[f];
           dirty = true;
-          new Notice(`Planner: pushed ${Object.keys(pushes).join(", ")} to ${SOURCES[item.source].label}.`);
+          new import_obsidian.Notice(`Planner: pushed ${Object.keys(pushes).join(", ")} to ${SOURCES[item.source].label}.`);
         } catch (e) {
           if (isGoneError(e)) {
             await this.removeGoneItem(item.source, item);
             return;
           }
-          new Notice(`Planner: ${SOURCES[item.source].label} push failed (${e.message}). Will retry on sync.`);
+          new import_obsidian.Notice(`Planner: ${SOURCES[item.source].label} push failed (${e.message}). Will retry on sync.`);
         }
       }
     }
@@ -29519,7 +29611,7 @@ ${st.hint}` : ""}`, 12e3);
           await this.removeGoneItem(item.source, item);
           return;
         }
-        new Notice(`Planner: ${item.doneLocal ? "close" : "reopen"} on ${SOURCES[item.source].label} failed (${e.message}). Will retry on sync.`);
+        new import_obsidian.Notice(`Planner: ${item.doneLocal ? "close" : "reopen"} on ${SOURCES[item.source].label} failed (${e.message}). Will retry on sync.`);
       }
     }
     if (dirty) {
@@ -29533,7 +29625,7 @@ ${st.hint}` : ""}`, 12e3);
   async createItemFile(folder, source, t) {
     await this.ensureFolder(folder);
     const link2 = this.mappedProjectLink(source, t);
-    const path = normalizePath(`${folder}/${manualTaskBasename(t.title, (b) => this.taskNameTaken(folder, b))}.md`);
+    const path = (0, import_obsidian.normalizePath)(`${folder}/${manualTaskBasename(t.title, (b) => this.taskNameTaken(folder, b))}.md`);
     const fmLines = [
       "---",
       "type: planner-item",
@@ -29672,7 +29764,7 @@ ${st.hint}` : ""}`, 12e3);
   /* ---- plan writes (the drag-and-drop write path) ------------------------- */
   async assignItem(path, day, half, order, after) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.planned_day = day;
       fm.planned_half = half;
@@ -29683,7 +29775,7 @@ ${st.hint}` : ""}`, 12e3);
   }
   async unassignItem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.planned_day = null;
       fm.planned_half = null;
@@ -29698,7 +29790,7 @@ ${st.hint}` : ""}`, 12e3);
   // so a checklist row that flipped optimistically can flip back.
   async toggleDoneLocal(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return false;
+    if (!(file instanceof import_obsidian.TFile)) return false;
     const item = itemFromFile(this.app, file);
     if (!item) return false;
     this.clearSyncWrite(path);
@@ -29714,7 +29806,7 @@ ${st.hint}` : ""}`, 12e3);
       synced: isSyncedSource(item.source)
     });
     if (decision === "refuse-local") {
-      new Notice(`This task is closed in ${(SOURCES[item.source] || {}).label || item.source}. Turn on Complete on source to reopen it from here.`);
+      new import_obsidian.Notice(`This task is closed in ${(SOURCES[item.source] || {}).label || item.source}. Turn on Complete on source to reopen it from here.`);
       return false;
     }
     await this.app.fileManager.processFrontMatter(file, (fm) => {
@@ -29740,7 +29832,7 @@ ${st.hint}` : ""}`, 12e3);
     const o = opts || {};
     const file = this.app.vault.getAbstractFileByPath(path);
     const item = this.itemAt(path);
-    if (!(file instanceof TFile) || !item) return false;
+    if (!(file instanceof import_obsidian.TFile) || !item) return false;
     const want = !!on;
     if (item.weeklyGoal === want) return want;
     const sixth = want && !weeklyGoalRoomFor(this.allItems(), item, todayStr()).room;
@@ -29749,7 +29841,7 @@ ${st.hint}` : ""}`, 12e3);
     });
     this.emitModelChanged(path);
     if (!o.quiet) {
-      new Notice(want ? sixth ? `Planner: "${item.title}" is a Weekly Goal, more than five this week. Five done beat ten started.` : `Planner: "${item.title}" is a Weekly Goal.` : `Planner: "${item.title}" is no longer a Weekly Goal.`);
+      new import_obsidian.Notice(want ? sixth ? `Planner: "${item.title}" is a Weekly Goal, more than five this week. Five done beat ten started.` : `Planner: "${item.title}" is a Weekly Goal.` : `Planner: "${item.title}" is no longer a Weekly Goal.`);
     }
     return want;
   }
@@ -29775,7 +29867,7 @@ ${st.hint}` : ""}`, 12e3);
   isAlignedNote(path) {
     if (!path) return false;
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return false;
+    if (!(file instanceof import_obsidian.TFile)) return false;
     const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
     return alignedType(typeOf2(fm), (t) => this.schemaExtendsOf(t));
   }
@@ -29795,7 +29887,7 @@ ${st.hint}` : ""}`, 12e3);
   // touched; the pointer lives on the planner side only.
   async setItemLinkedNote(path, raw) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return null;
+    if (!(file instanceof import_obsidian.TFile)) return null;
     const value = normalizeLinkedNote(raw);
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       if (value) fm.linked_note = value;
@@ -29809,10 +29901,10 @@ ${st.hint}` : ""}`, 12e3);
   // any file is looked up.
   weekFile(iso) {
     if (!WEEK_ISO_RE.test(String(iso == null ? "" : iso).trim())) throw new Error("not an ISO week");
-    const path = normalizePath(this.paths().weekNote(iso));
+    const path = (0, import_obsidian.normalizePath)(this.paths().weekNote(iso));
     if (!this.paths().isWeek(path)) throw new Error("week note outside the planner Weeks folder");
     const file = this.app.vault.getAbstractFileByPath(path);
-    return file instanceof TFile ? file : null;
+    return file instanceof import_obsidian.TFile ? file : null;
   }
   // This week's note, created from the template when it is missing. Creation
   // is the ONE write that touches anything outside the two sentinel blocks,
@@ -29822,7 +29914,7 @@ ${st.hint}` : ""}`, 12e3);
     const existing = this.weekFile(iso);
     if (existing) return existing;
     await this.ensureFolder(this.paths().weeks);
-    const path = normalizePath(this.paths().weekNote(iso));
+    const path = (0, import_obsidian.normalizePath)(this.paths().weekNote(iso));
     try {
       await this.app.vault.create(path, weekTemplate(iso, (/* @__PURE__ */ new Date()).toISOString()));
     } catch {
@@ -29895,17 +29987,17 @@ ${st.hint}` : ""}`, 12e3);
     const order = firstAm.length ? Math.min(...firstAm) - 1 : Date.now();
     await this.assignItem(path, day, half, order);
     const item = this.itemAt(path);
-    new Notice(`Planner: "${item ? item.title : "the Weekly Goal"}" is ${day === today ? "today's" : `${fmtDayLabelShown(day)}'s`} Highlight.`);
+    new import_obsidian.Notice(`Planner: "${item ? item.title : "the Weekly Goal"}" is ${day === today ? "today's" : `${fmtDayLabelShown(day)}'s`} Highlight.`);
   }
   // Tick the day's Highlight, or untick it (the board's box, as a command).
   async tickHighlight(day) {
     const hl = this.highlightOf(day);
     if (!hl) {
-      new Notice("Planner: there is no Highlight today yet. Plan one of this week's Weekly Goals on today first.");
+      new import_obsidian.Notice("Planner: there is no Highlight today yet. Plan one of this week's Weekly Goals on today first.");
       return;
     }
     await this.toggleDoneLocal(hl.path);
-    new Notice(!hl.done ? `Planner: done, "${hl.title}".` : `Planner: "${hl.title}" is open again.`);
+    new import_obsidian.Notice(!hl.done ? `Planner: done, "${hl.title}".` : `Planner: "${hl.title}" is open again.`);
   }
   // The task the command palette acts on: the open task page, or the
   // planner task note in the active editor. Null when there is none.
@@ -29914,13 +30006,13 @@ ${st.hint}` : ""}`, 12e3);
     const view = typeof ws.getActiveViewOfType === "function" ? ws.getActiveViewOfType(PlannerTaskView) : null;
     if (view && view.path) return view.path;
     const file = typeof ws.getActiveFile === "function" ? ws.getActiveFile() : null;
-    if (file instanceof TFile && this.paths().isInside(file.path) && itemFromFile(this.app, file)) return file.path;
+    if (file instanceof import_obsidian.TFile && this.paths().isInside(file.path) && itemFromFile(this.app, file)) return file.path;
     return null;
   }
   // The task note at `path` as the planner reads it, or null.
   itemAt(path) {
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof TFile ? itemFromFile(this.app, file) : null;
+    return file instanceof import_obsidian.TFile ? itemFromFile(this.app, file) : null;
   }
   // The task a "this task" command acts on (1.2.0): the card that has the
   // keyboard focus in the board or the tray, when that view is the active
@@ -29947,11 +30039,11 @@ ${st.hint}` : ""}`, 12e3);
     const today = todayStr();
     const h = half === "am" || half === "pm" ? half : day === today ? currentHalf(this.splitHour()) : "am";
     await this.assignItem(path, day, h, Date.now());
-    new Notice(`Planned ${day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : fmtDayLabelShown(day)}, ${h === "pm" ? "afternoon" : "morning"}.`);
+    new import_obsidian.Notice(`Planned ${day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : fmtDayLabelShown(day)}, ${h === "pm" ? "afternoon" : "morning"}.`);
   }
   async unplanAndSay(path) {
     await this.unassignItem(path);
-    new Notice("Back in the tray, not planned on a day.");
+    new import_obsidian.Notice("Back in the tray, not planned on a day.");
   }
   // The week tab, on the week containing `day` (today by default).
   async openWeek(iso) {
@@ -29978,11 +30070,11 @@ ${st.hint}` : ""}`, 12e3);
       const files = [];
       const walk = (f) => {
         for (const c of f.children || []) {
-          if (c instanceof TFolder) walk(c);
-          else if (c instanceof TFile && c.extension === "md") files.push(c);
+          if (c instanceof import_obsidian.TFolder) walk(c);
+          else if (c instanceof import_obsidian.TFile && c.extension === "md") files.push(c);
         }
       };
-      if (folder instanceof TFolder) walk(folder);
+      if (folder instanceof import_obsidian.TFolder) walk(folder);
       const seen = /* @__PURE__ */ new Set();
       for (const file of files) {
         const cache2 = this.app.metadataCache.getFileCache(file);
@@ -30021,7 +30113,7 @@ ${st.hint}` : ""}`, 12e3);
   async processRoutine(path, fn) {
     if (!this.paths().isRoutine(path)) throw new Error("routine note outside the planner folder");
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) throw new Error("the routine note is gone");
+    if (!(file instanceof import_obsidian.TFile)) throw new Error("the routine note is gone");
     await this.app.vault.process(file, fn);
   }
   toggleRoutineStep(path, day, index, next, total) {
@@ -30039,7 +30131,7 @@ ${st.hint}` : ""}`, 12e3);
   async setRoutineActive(path, active) {
     if (!this.paths().isRoutine(path)) throw new Error("routine note outside the planner folder");
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.active = !!active;
     });
@@ -30057,12 +30149,12 @@ ${st.hint}` : ""}`, 12e3);
   async newInstantRoutine() {
     try {
       const folder = this.paths().routines;
-      const name = untitledName("routine", (n) => !!this.app.vault.getAbstractFileByPath(normalizePath(`${folder}/${n}.md`)));
+      const name = untitledName("routine", (n) => !!this.app.vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(`${folder}/${n}.md`)));
       const path = await this.createRoutine(routineInstantInput(name, this.settings), { quiet: true });
       this._editRoutine = path;
       return path;
     } catch (e) {
-      new Notice(`Planner: the routine could not be made (${e && e.message || e}).`);
+      new import_obsidian.Notice(`Planner: the routine could not be made (${e && e.message || e}).`);
       return null;
     }
   }
@@ -30072,11 +30164,11 @@ ${st.hint}` : ""}`, 12e3);
     this._editRoutine = null;
     const file = this.app.vault.getAbstractFileByPath(path);
     const name = safeName(typed || "");
-    if (!(file instanceof TFile) || !name || name === file.basename) return path;
+    if (!(file instanceof import_obsidian.TFile) || !name || name === file.basename) return path;
     const dir = file.parent ? file.parent.path : "";
-    const target = normalizePath(dir && dir !== "/" ? `${dir}/${name}.md` : `${name}.md`);
+    const target = (0, import_obsidian.normalizePath)(dir && dir !== "/" ? `${dir}/${name}.md` : `${name}.md`);
     if (this.app.vault.getAbstractFileByPath(target) || takenName((file.parent && file.parent.children || []).map((c) => c.basename || c.name), name, file.basename)) {
-      new Notice(`Planner: a routine called ${name} exists already.`);
+      new import_obsidian.Notice(`Planner: a routine called ${name} exists already.`);
       return path;
     }
     await this.app.fileManager.renameFile(file, target);
@@ -30104,9 +30196,9 @@ ${st.hint}` : ""}`, 12e3);
     const folder = this.paths().routines;
     await this.ensureFolder(folder);
     const base = safeBasename(input.name);
-    let path = normalizePath(`${folder}/${base}.md`);
+    let path = (0, import_obsidian.normalizePath)(`${folder}/${base}.md`);
     for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) {
-      path = normalizePath(`${folder}/${base}-${n}.md`);
+      path = (0, import_obsidian.normalizePath)(`${folder}/${base}-${n}.md`);
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const text = routineTemplate(
@@ -30128,14 +30220,14 @@ ${st.hint}` : ""}`, 12e3);
       created_at: nowIso
     };
     const routine = parseRoutineNote(fm, text, path);
-    if (routine && file instanceof TFile) {
+    if (routine && file instanceof import_obsidian.TFile) {
       routine.file = file;
       this._routineCache.set(path, { mtime: file.stat ? file.stat.mtime : 0, routine });
       this.routines = (this.routines || []).filter((r) => r.path !== path).concat([routine]);
       this.touchApi();
     }
     this.emitModelChanged(path, "routine");
-    if (!(opts && opts.quiet)) new Notice(`Planner: created the routine "${fm.name}".`);
+    if (!(opts && opts.quiet)) new import_obsidian.Notice(`Planner: created the routine "${fm.name}".`);
     return path;
   }
   /* ---- habits (0.21.0): the My Life habit is the habit ------------------ */
@@ -30194,16 +30286,16 @@ ${st.hint}` : ""}`, 12e3);
     const o = opts || {};
     try {
       const folder = this.habitsImportFolder();
-      const at = (n) => normalizePath(folder ? `${folder}/${n}.md` : `${n}.md`);
+      const at = (n) => (0, import_obsidian.normalizePath)(folder ? `${folder}/${n}.md` : `${n}.md`);
       const name = untitledName("habit", (n) => !!this.app.vault.getAbstractFileByPath(at(n)));
       const path = await this.createHabit(habitInstantInput(name, todayStr(), o.goalPath || null), { quiet: true, exactPath: at(name) });
       const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) return path;
+      if (!(file instanceof import_obsidian.TFile)) return path;
       if (instantRemembered({ goalPath: o.goalPath })) this._fresh.remember(file, await this.app.vault.read(file));
       if (o.open !== false) await this._fresh.open(file, { where: o.where || "auto", noun: "habit" });
       return path;
     } catch (e) {
-      new Notice(`Planner: the habit could not be made (${e && e.message || e}).`);
+      new import_obsidian.Notice(`Planner: the habit could not be made (${e && e.message || e}).`);
       return null;
     }
   }
@@ -30212,14 +30304,14 @@ ${st.hint}` : ""}`, 12e3);
   // `name: {{title}}` would have. Only while `name` is still the old
   // temporary name: a name the person wrote is never overwritten.
   async nameAfterRename(file, oldPath) {
-    if (!(file instanceof TFile) || file.extension !== "md") return;
+    if (!(file instanceof import_obsidian.TFile) || file.extension !== "md") return;
     const oldBase = basenameOf(oldPath);
     if (!isTemporaryName(oldBase) || isTemporaryName(file.basename)) return;
     const key = `${oldPath}>${file.path}`;
     if (!this._namedAfter) this._namedAfter = /* @__PURE__ */ new Set();
     if (this._namedAfter.has(key)) return;
     this._namedAfter.add(key);
-    setTimeout(() => this._namedAfter.delete(key), 2e3);
+    window.setTimeout(() => this._namedAfter.delete(key), 2e3);
     try {
       await this.app.fileManager.processFrontMatter(file, (fm) => {
         const t = typeOf2(fm);
@@ -30308,17 +30400,17 @@ ${st.hint}` : ""}`, 12e3);
     const inHabits = [];
     const walk = (folder) => {
       for (const c of folder.children || []) {
-        if (c instanceof TFolder) walk(c);
-        else if (c instanceof TFile && /\.md$/i.test(c.path)) inHabits.push(c);
+        if (c instanceof import_obsidian.TFolder) walk(c);
+        else if (c instanceof import_obsidian.TFile && /\.md$/i.test(c.path)) inHabits.push(c);
       }
     };
     const dir = this.app.vault.getAbstractFileByPath(this.paths().habits);
-    if (dir instanceof TFolder) walk(dir);
+    if (dir instanceof import_obsidian.TFolder) walk(dir);
     const habitFiles = [];
     for (const n of idx.notes()) {
       if (n.type !== HABIT_TYPE) continue;
       const f = this.app.vault.getAbstractFileByPath(n.path);
-      if (f instanceof TFile) habitFiles.push(f);
+      if (f instanceof import_obsidian.TFile) habitFiles.push(f);
     }
     return { inHabits, habitFiles };
   }
@@ -30416,7 +30508,7 @@ ${st.hint}` : ""}`, 12e3);
     this.emitModelChanged();
     if (!this._habitMoveSaid) {
       this._habitMoveSaid = true;
-      new Notice("Habit check-ins now live in each habit note.");
+      new import_obsidian.Notice("Habit check-ins now live in each habit note.");
     }
   }
   // <planner folder>/Habits, removed when nothing is left in it. Obsidian
@@ -30425,7 +30517,7 @@ ${st.hint}` : ""}`, 12e3);
   // above it is what keeps a folder with anything in it.
   async removeEmptyHabitsFolder() {
     const folder = this.app.vault.getAbstractFileByPath(this.habitsFolder());
-    if (!(folder instanceof TFolder) || (folder.children || []).length) return false;
+    if (!(folder instanceof import_obsidian.TFolder) || (folder.children || []).length) return false;
     try {
       await this.app.vault.delete(folder, true);
       return true;
@@ -30456,7 +30548,7 @@ ${st.hint}` : ""}`, 12e3);
     if (typeof path !== "string" || !/\.md$/i.test(path) || this.paths().isInside(path)) throw new Error("not a My Life habit note");
     if (!habitPlaceOk(path, this.paths().root, this.templatesFolder())) throw new Error("not a My Life habit note");
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) throw new Error("the habit note is gone");
+    if (!(file instanceof import_obsidian.TFile)) throw new Error("the habit note is gone");
     const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
     if (!isHabitFrontmatter(fm)) throw new Error("not a My Life habit note");
     return file;
@@ -30527,7 +30619,7 @@ ${st.hint}` : ""}`, 12e3);
   // Habits folder by default).
   freeHabitPath(base, folder) {
     const dir = folder == null ? this.habitsImportFolder() : folder;
-    const at = (name) => normalizePath(dir ? `${dir}/${name}.md` : `${name}.md`);
+    const at = (name) => (0, import_obsidian.normalizePath)(dir ? `${dir}/${name}.md` : `${name}.md`);
     let path = at(base);
     for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) path = at(`${base}-${n}`);
     return path;
@@ -30551,19 +30643,19 @@ ${st.hint}` : ""}`, 12e3);
     const lenient = !!o.lenient;
     const goalField = await this.habitGoalField();
     const goalFile = input.goalPath ? this.app.vault.getAbstractFileByPath(input.goalPath) : null;
-    const goals = goalFile instanceof TFile ? [this.linkTo(goalFile, path)] : Array.isArray(input.goals) ? input.goals : [];
+    const goals = goalFile instanceof import_obsidian.TFile ? [this.linkTo(goalFile, path)] : Array.isArray(input.goals) ? input.goals : [];
     const spec = { ...input, goals };
     const text = habitTemplate(spec, { today, lenient, goalField });
     const file = await this.app.vault.create(path, text);
     const habit = habitFromFrontmatter(habitFrontmatterOf(spec, { today, lenient, goalField }), path, text);
-    if (habit && file instanceof TFile) {
+    if (habit && file instanceof import_obsidian.TFile) {
       habit.file = file;
       this._habitCache.set(path, { stamp: null, habit });
       this.habits = (this.habits || []).filter((h) => h.path !== path).concat([habit]);
       this.touchApi();
     }
     this.emitModelChanged(path, "habit");
-    if (!o.quiet) new Notice(`Planner: created the habit "${habit ? habit.name : input.name}" in ${folder}.`);
+    if (!o.quiet) new import_obsidian.Notice(`Planner: created the habit "${habit ? habit.name : input.name}" in ${folder}.`);
     return path;
   }
   // The move (0.21.0): each planner habit note from before 0.21.0 onto its
@@ -30596,7 +30688,7 @@ ${st.hint}` : ""}`, 12e3);
         if (!target) {
           const path = await this.createHabit({ name, cadence: normalizeCadence(lfm.cadence), cadenceDays: lfm.cadence_days, monthDay: lfm.month_day, startedOn: lfm.started_on }, { quiet: true, lenient: true });
           target = this.app.vault.getAbstractFileByPath(path);
-          if (!(target instanceof TFile)) throw new Error("the new habit note did not appear");
+          if (!(target instanceof import_obsidian.TFile)) throw new Error("the new habit note did not appear");
           result.created++;
         }
         const keyElement = linked && typeOf2(fmOf(linked)) === KEY_ELEMENT_TYPE ? linked.basename : null;
@@ -30619,7 +30711,7 @@ ${st.hint}` : ""}`, 12e3);
     }
     await this.refreshHabits();
     this.emitModelChanged();
-    new Notice(habitMoveSummaryText(result));
+    new import_obsidian.Notice(habitMoveSummaryText(result));
     return result;
   }
   /* ---- manual items: the write path with no API key in front of it ------- */
@@ -30643,11 +30735,11 @@ ${st.hint}` : ""}`, 12e3);
     if (opts && opts.linkedNote) fm.linked_note = normalizeLinkedNote(opts.linkedNote);
     if (opts && (opts.kind === "speedy" || opts.kind === "task")) fm.kind = opts.kind;
     if (opts && opts.weeklyGoal === true) fm.weekly_goal = true;
-    const path = normalizePath(`${folder}/${manualTaskBasename(clean2, (b) => this.taskNameTaken(folder, b))}.md`);
+    const path = (0, import_obsidian.normalizePath)(`${folder}/${manualTaskBasename(clean2, (b) => this.taskNameTaken(folder, b))}.md`);
     try {
       await this.app.vault.create(path, manualItemText(fm));
     } catch (e) {
-      new Notice(`Planner: could not create the task (${e && e.message || "unknown error"}).`);
+      new import_obsidian.Notice(`Planner: could not create the task (${e && e.message || "unknown error"}).`);
       return null;
     }
     this.emitModelChanged(path, "task");
@@ -30702,7 +30794,7 @@ ${st.hint}` : ""}`, 12e3);
   // same write for a hand-made task and a synced one, and no sync undoes it.
   async setItemDuration(path, minutes) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const value = durationMinutesOf(minutes);
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.duration_minutes = value;
@@ -30727,7 +30819,7 @@ ${st.hint}` : ""}`, 12e3);
   // person-made write must reach at once, so the sync stamp goes first.
   async setItemField(path, field, value) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     if (!["priority", "due", "title"].includes(field)) return;
     this.clearSyncWrite(path);
     await this.app.fileManager.processFrontMatter(file, (fm) => {
@@ -30744,20 +30836,20 @@ ${st.hint}` : ""}`, 12e3);
   taskNameTaken(folder, basename) {
     const lower = String(basename).toLowerCase();
     const dir = this.app.vault.getAbstractFileByPath(folder);
-    const kids = dir instanceof TFolder ? dir.children || [] : [];
-    if (kids.some((c) => c instanceof TFile && String(c.basename || "").toLowerCase() === lower)) return true;
-    if (this.app.vault.getAbstractFileByPath(normalizePath(`${folder}/${basename}.md`))) return true;
+    const kids = dir instanceof import_obsidian.TFolder ? dir.children || [] : [];
+    if (kids.some((c) => c instanceof import_obsidian.TFile && String(c.basename || "").toLowerCase() === lower)) return true;
+    if (this.app.vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(`${folder}/${basename}.md`))) return true;
     const mc = this.app.metadataCache;
     return !!(mc && typeof mc.getFirstLinkpathDest === "function" && mc.getFirstLinkpathDest(basename, ""));
   }
   // 1.14.0: give a task note its title as its name (" (2)" when taken).
   // Through the file manager, so links to it follow.
   async renameTaskToTitle(file, title) {
-    if (!(file instanceof TFile)) return false;
+    if (!(file instanceof import_obsidian.TFile)) return false;
     const clean2 = String(title == null ? "" : title).trim();
     if (!clean2 || taskNamedByTitle(file.basename, clean2)) return false;
     const folder = file.parent ? file.parent.path : "";
-    const next = normalizePath(`${folder}/${manualTaskBasename(clean2, (b) => b !== file.basename && this.taskNameTaken(folder, b))}.md`);
+    const next = (0, import_obsidian.normalizePath)(`${folder}/${manualTaskBasename(clean2, (b) => b !== file.basename && this.taskNameTaken(folder, b))}.md`);
     if (next === file.path || this.app.vault.getAbstractFileByPath(next)) return false;
     try {
       await this.app.fileManager.renameFile(file, next);
@@ -30776,7 +30868,7 @@ ${st.hint}` : ""}`, 12e3);
   async nameTasksByTitle() {
     const vault = this.app.vault;
     if (typeof vault.getConfig === "function" && vault.getConfig("alwaysUpdateLinks") !== true) {
-      new Notice("Turn on Settings → Files and links → Automatically update internal links first, so links to your tasks follow their new names.", 1e4);
+      new import_obsidian.Notice("Turn on Settings → Files and links → Automatically update internal links first, so links to your tasks follow their new names.", 1e4);
       return { renamed: 0, cleaned: 0, refused: true };
     }
     const files = vault.getMarkdownFiles ? vault.getMarkdownFiles() : [];
@@ -30803,7 +30895,7 @@ ${st.hint}` : ""}`, 12e3);
       } catch {
       }
     }
-    new Notice(renamed || cleaned ? `Named ${renamed} task note${renamed === 1 ? "" : "s"} by ${renamed === 1 ? "its title" : "their titles"}${cleaned ? `, ${cleaned} with no repeated title` : ""}. Links follow.` : "Every task note already shows its title once.");
+    new import_obsidian.Notice(renamed || cleaned ? `Named ${renamed} task note${renamed === 1 ? "" : "s"} by ${renamed === 1 ? "its title" : "their titles"}${cleaned ? `, ${cleaned} with no repeated title` : ""}. Links follow.` : "Every task note already shows its title once.");
     return { renamed, cleaned, refused: false };
   }
   // Rename a task: its title, and its file follows (1.14.0: any task, made
@@ -30811,7 +30903,7 @@ ${st.hint}` : ""}`, 12e3);
   async renameItem(path, title) {
     const clean2 = String(title == null ? "" : title).trim();
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!clean2 || !(file instanceof TFile)) return;
+    if (!clean2 || !(file instanceof import_obsidian.TFile)) return;
     const item = itemFromFile(this.app, file);
     if (!item) return;
     await this.setItemField(path, "title", clean2);
@@ -30821,12 +30913,12 @@ ${st.hint}` : ""}`, 12e3);
   // come back. A synced task is never deleted here (cardEditCaps).
   async deleteManualItem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const item = itemFromFile(this.app, file);
     if (!item || item.source !== MANUAL_SOURCE) return;
     if (typeof this.app.fileManager.trashFile === "function") await this.app.fileManager.trashFile(file);
     else await this.app.vault.trash(file, true);
-    new Notice(`Moved "${item.title}" to the trash.`);
+    new import_obsidian.Notice(`Moved "${item.title}" to the trash.`);
   }
   /* ---- projects (1.3.0) ---------------------------------------------------- */
   // The vault's structure, through the ICOR kit (1.5.0): bound to this
@@ -30917,7 +31009,7 @@ ${st.hint}` : ""}`, 12e3);
   pickProject(onChoose, placeholder) {
     const projects = this.projectNotes();
     if (!projects.length) {
-      new Notice(`Planner: there are no projects yet. ${projectsWhereText(this.schemaFolderOf(PROJECT_TYPE))}`);
+      new import_obsidian.Notice(`Planner: there are no projects yet. ${projectsWhereText(this.schemaFolderOf(PROJECT_TYPE))}`);
       return;
     }
     new ProjectSuggestModal(this.app, projects, onChoose, placeholder).open();
@@ -30929,7 +31021,7 @@ ${st.hint}` : ""}`, 12e3);
     const view = typeof ws.getActiveViewOfType === "function" ? ws.getActiveViewOfType(PlannerProjectsView) : null;
     if (view && view.shown) return view.shown;
     const file = typeof ws.getActiveFile === "function" ? ws.getActiveFile() : null;
-    if (file instanceof TFile && typeOf2((this.app.metadataCache.getFileCache(file) || {}).frontmatter) === PROJECT_TYPE) return file.path;
+    if (file instanceof import_obsidian.TFile && typeOf2((this.app.metadataCache.getFileCache(file) || {}).frontmatter) === PROJECT_TYPE) return file.path;
     return null;
   }
   // 1.23.3 (m3): set status or goal of a project note in front, from the palette (no Projects view open): the same
@@ -30951,7 +31043,7 @@ ${st.hint}` : ""}`, 12e3);
   }
   async setProjectFieldWithUndo(path, name, field, value) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     const before = ((this.app.metadataCache.getFileCache(file) || {}).frontmatter || {})[field];
     if (field === "status") await this.setProjectStatus(path, value);
     else await this.setProjectGoal(path, value);
@@ -30982,8 +31074,8 @@ ${st.hint}` : ""}`, 12e3);
   // Add a task to this project): api.addTask, linked to the project.
   async addProjectTask(projectPath, text) {
     const file = this.app.vault.getAbstractFileByPath(projectPath);
-    if (!(file instanceof TFile)) {
-      new Notice("Planner: that project note is no longer there.");
+    if (!(file instanceof import_obsidian.TFile)) {
+      new import_obsidian.Notice("Planner: that project note is no longer there.");
       return null;
     }
     const spec = projectTaskSpec(text, this.projectLinkOf(file), { today: todayStr(), splitHour: this.splitHour() });
@@ -30994,16 +31086,16 @@ ${st.hint}` : ""}`, 12e3);
       const day = it && it.plannedDay;
       const today = todayStr();
       const when = day ? `, planned ${day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : fmtDayLabelShown(day)} ${it.plannedHalf === "pm" ? "afternoon" : "morning"}` : "";
-      new Notice(`Added to ${file.basename}${when}.`);
+      new import_obsidian.Notice(`Added to ${file.basename}${when}.`);
       return path;
     } catch (e) {
-      new Notice(`Planner: the task could not be added (${e && e.message || e}).`);
+      new import_obsidian.Notice(`Planner: the task could not be added (${e && e.message || e}).`);
       return null;
     }
   }
   async setProjectStatus(path, status) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.status = String(status);
     });
@@ -31027,7 +31119,7 @@ ${st.hint}` : ""}`, 12e3);
   async pickProjectSource(projectPath, done) {
     const choices = await this.sourceProjectChoices();
     if (!choices.length) {
-      new Notice(this.projectSourceKinds().length ? "Planner: no Todoist projects, ClickUp lists or Asana projects to choose from yet. Sync once, then try again." : "Planner: connect Todoist, ClickUp or Asana in the Planner settings first.");
+      new import_obsidian.Notice(this.projectSourceKinds().length ? "Planner: no Todoist projects, ClickUp lists or Asana projects to choose from yet. Sync once, then try again." : "Planner: connect Todoist, ClickUp or Asana in the Planner settings first.");
       return;
     }
     new SourceProjectSuggestModal(this.app, choices, (c) => {
@@ -31042,7 +31134,7 @@ ${st.hint}` : ""}`, 12e3);
   async setProjectSource(choice, projectPath) {
     this.settings.projectSources = withProjectSource(this.settings.projectSources, { source: choice.source, id: choice.id, name: choice.name, project: projectPath });
     await this.saveSettings();
-    new Notice(`New tasks from ${projectSourceLabel(choice)} now land in ${basenameOf(projectPath)}.`);
+    new import_obsidian.Notice(`New tasks from ${projectSourceLabel(choice)} now land in ${basenameOf(projectPath)}.`);
   }
   async removeProjectSource(source, id) {
     this.settings.projectSources = withoutProjectSource(this.settings.projectSources, source, id);
@@ -31052,14 +31144,14 @@ ${st.hint}` : ""}`, 12e3);
   mappedProjectLink(source, t) {
     const target = projectSourceTarget(this.settings && this.settings.projectSources, source, t && t.projectId);
     const file = target ? this.app.vault.getAbstractFileByPath(target) : null;
-    return file instanceof TFile ? this.projectLinkOf(file) : null;
+    return file instanceof import_obsidian.TFile ? this.projectLinkOf(file) : null;
   }
   /* ---- Speedies (1.4.0) ---- */
   // A Task or a Speedy. A synced task's label goes to its source when Push
   // edits to source is on; the note keeps the kind either way.
   async setItemKind(path, kind) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+    const item = file instanceof import_obsidian.TFile ? itemFromFile(this.app, file) : null;
     if (!item) return;
     const k = kind === "speedy" ? "speedy" : "task";
     this.clearSyncWrite(path);
@@ -31074,9 +31166,9 @@ ${st.hint}` : ""}`, 12e3);
         await this.app.fileManager.processFrontMatter(file, (fm) => {
           fm.tags = tagsWithSpeedy(item.tags, k === "speedy");
         });
-        new Notice(`Planner: ${k === "speedy" ? "labelled" : "unlabelled"} "speedy" in ${SOURCES[item.source].label}.`);
+        new import_obsidian.Notice(`Planner: ${k === "speedy" ? "labelled" : "unlabelled"} "speedy" in ${SOURCES[item.source].label}.`);
       } catch (e) {
-        new Notice(`Planner: the speedy label could not be set in ${SOURCES[item.source].label} (${e && e.message || e}). It is a ${k === "speedy" ? "Speedy" : "Task"} here.`);
+        new import_obsidian.Notice(`Planner: the speedy label could not be set in ${SOURCES[item.source].label} (${e && e.message || e}). It is a ${k === "speedy" ? "Speedy" : "Task"} here.`);
       }
     }
   }
@@ -31087,7 +31179,7 @@ ${st.hint}` : ""}`, 12e3);
   // or take it out (`blockId` null).
   async setSpeedyBlock(path, day, blockId, opts) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile) || !itemFromFile(this.app, file)) return;
+    if (!(file instanceof import_obsidian.TFile) || !itemFromFile(this.app, file)) return;
     const block = blockId ? this.speedyBlocksOn(day).find((b) => b.id === blockId) : null;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.speedy_block = block ? block.id : null;
@@ -31099,7 +31191,7 @@ ${st.hint}` : ""}`, 12e3);
         delete fm.planned_after;
       }
     });
-    if (block && !(opts && opts.quiet)) new Notice(`In ${block.name}, ${block.start}.`);
+    if (block && !(opts && opts.quiet)) new import_obsidian.Notice(`In ${block.name}, ${block.start}.`);
   }
   promptSpeedyBlock(onDone) {
     new TextLineModal(this.app, this, {
@@ -31111,12 +31203,12 @@ ${st.hint}` : ""}`, 12e3);
       onSubmit: async (text) => {
         const b = speedyBlockFromText(text);
         if (!b) {
-          new Notice("Planner: say when the block starts, for example 16:30.");
+          new import_obsidian.Notice("Planner: say when the block starts, for example 16:30.");
           return;
         }
         this.settings.speedyBlocks = normalizeSpeedyBlocks([...this.settings.speedyBlocks || [], b]);
         await this.saveSettings();
-        new Notice(`Speedy block at ${b.start}, ${fmtDuration(b.minutes)}.`);
+        new import_obsidian.Notice(`Speedy block at ${b.start}, ${fmtDuration(b.minutes)}.`);
         if (onDone) onDone();
       }
     }).open();
@@ -31128,7 +31220,7 @@ ${st.hint}` : ""}`, 12e3);
   async setRoutineSpeedies(path, on) {
     if (!this.paths().isRoutine(path)) return;
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    if (!(file instanceof import_obsidian.TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm) => {
       fm.speedies = !!on;
     });
@@ -31144,7 +31236,7 @@ ${st.hint}` : ""}`, 12e3);
       const now = /* @__PURE__ */ new Date();
       const target = speedyBatchTarget(buckets, loose2, now.getHours() * 60 + now.getMinutes());
       if (!target) {
-        new Notice("Planner: no Speedies to do today.");
+        new import_obsidian.Notice("Planner: no Speedies to do today.");
         return;
       }
       id = target.id;
@@ -31158,8 +31250,8 @@ ${st.hint}` : ""}`, 12e3);
   async ensureTasksBase() {
     try {
       const root = this.paths().root;
-      if (!(this.app.vault.getAbstractFileByPath(root) instanceof TFolder)) return;
-      const path = normalizePath(`${root}/Tasks.base`);
+      if (!(this.app.vault.getAbstractFileByPath(root) instanceof import_obsidian.TFolder)) return;
+      const path = (0, import_obsidian.normalizePath)(`${root}/Tasks.base`);
       if (this.app.vault.getAbstractFileByPath(path)) return;
       await this.app.vault.create(path, tasksBaseText(root));
     } catch (e) {
@@ -31207,7 +31299,7 @@ ${st.hint}` : ""}`, 12e3);
     if (!path) throw new Error("ICOR Planner: the routine could not be made.");
     if (typeof r.speedies === "boolean" || r.linkedNote) {
       const file = this.app.vault.getAbstractFileByPath(path);
-      if (file instanceof TFile) {
+      if (file instanceof import_obsidian.TFile) {
         await this.app.fileManager.processFrontMatter(file, (fm) => {
           if (typeof r.speedies === "boolean") fm.speedies = r.speedies;
           if (r.linkedNote) fm.linked_note = r.linkedNote;
@@ -31304,7 +31396,7 @@ ${st.hint}` : ""}`, 12e3);
     const wanted = projectStatusWanted(opts);
     const mtime = (p) => {
       const f = this.app.vault.getAbstractFileByPath(p);
-      return f instanceof TFile && f.stat ? f.stat.mtime : 0;
+      return f instanceof import_obsidian.TFile && f.stat ? f.stat.mtime : 0;
     };
     return ctx.projects.filter((p) => wanted(p.status)).map((p) => {
       const tasks = ctx.byLinked.get(p.path) || [];
@@ -31343,7 +31435,7 @@ ${st.hint}` : ""}`, 12e3);
   async linkAppProject(source, id, projectPath) {
     if (!PROJECT_SOURCE_KINDS.includes(source) || id == null || id === "") throw new Error("ICOR Planner: linkAppProject needs a Todoist, ClickUp or Asana project.");
     const file = this.app.vault.getAbstractFileByPath(projectPath);
-    if (!(file instanceof TFile)) throw new Error("ICOR Planner: there is no project note at that path.");
+    if (!(file instanceof import_obsidian.TFile)) throw new Error("ICOR Planner: there is no project note at that path.");
     const sid = String(id);
     const row = this.apiAppProjects().find((p) => p.source === source && p.id === sid);
     const seenName = ((this.settings.sourceProjectsSeen || {})[source] || {})[sid];
@@ -31380,7 +31472,7 @@ ${st.hint}` : ""}`, 12e3);
     const path = this.freeHabitPath(safeBasename(name), folder);
     await this.app.vault.create(path, projectFromAppText(url, todayStr()));
     await this.linkAppProject(source, sid, path);
-    new Notice(`Planner: made the Draft project "${basenameOf(path)}" from ${SOURCES[source].label}.`);
+    new import_obsidian.Notice(`Planner: made the Draft project "${basenameOf(path)}" from ${SOURCES[source].label}.`);
     return path;
   }
   // Open tasks from every source whose title matches, best first, without
@@ -31388,7 +31480,7 @@ ${st.hint}` : ""}`, 12e3);
   searchTasks(query, opts) {
     const o = opts || {};
     const ctx = this.apiContext();
-    const fuzzy = typeof prepareFuzzySearch === "function" ? prepareFuzzySearch : null;
+    const fuzzy = typeof import_obsidian.prepareFuzzySearch === "function" ? import_obsidian.prepareFuzzySearch : null;
     return searchTaskMatches(ctx.items, query, o, fuzzy, (it) => ctx.linked.get(it.path) || null).map((m) => apiTaskOf(m.item, ctx.linked.get(m.item.path)));
   }
   // Link a task to a note (the Projects field's pick). A synced task's link
@@ -31396,7 +31488,7 @@ ${st.hint}` : ""}`, 12e3);
   async linkTask(path, notePath) {
     if (!this.itemAt(path)) throw new Error("ICOR Planner: there is no planner task at that path.");
     const file = this.app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof TFile)) throw new Error("ICOR Planner: there is no note at that path.");
+    if (!(file instanceof import_obsidian.TFile)) throw new Error("ICOR Planner: there is no note at that path.");
     const value = await this.setItemLinkedNote(path, this.linkTo(file, path));
     this.emitModelChanged(path);
     return value;
@@ -31491,13 +31583,13 @@ ${st.hint}` : ""}`, 12e3);
     try {
       const setting = this.app.setting;
       if (!setting || typeof setting.open !== "function") {
-        new Notice("Open Settings, Community plugins, ICOR Planner to add a key.");
+        new import_obsidian.Notice("Open Settings, Community plugins, ICOR Planner to add a key.");
         return;
       }
       setting.open();
       if (typeof setting.openTabById === "function") setting.openTabById(this.manifest.id);
     } catch {
-      new Notice("Open Settings, Community plugins, ICOR Planner to add a key.");
+      new import_obsidian.Notice("Open Settings, Community plugins, ICOR Planner to add a key.");
     }
   }
   splitHour() {

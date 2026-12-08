@@ -2,6 +2,13 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-08
+
+- ICOR kit 1.15.0: clean for the directory's source and CSS scan (Obsidian's createEl, no unnecessary type assertions, no text-decoration-color, clip-path, column-gap or :has in the settings look); nothing behaves differently
+- The directory's source findings: Obsidian is imported as an ES module and its types are checked (obsidian 1.11.4, the minAppVersion, as a dev dependency); IMAP loads Node's tls and net with a desktop-only dynamic import; timers run on the window; no globalThis, this-alias or unused code (the routine card, not drawn since 1.12.1, is gone)
+- The directory's CSS findings: no `all: unset` (the explicit resets instead), `gap` instead of `column-gap`, coloured underlines are a 1 px line under the link; a hover underline and the done strike-through now take the text colour, and the task title field is about 1 px shorter
+- README: What it touches names reading the list of notes and the one clipboard write (Outlook's Copy code)
+
 ## [2.0.1] - 2026-12-08
 
 - Passes the Obsidian directory's checks again: the calendar and the task page set their few fixed styles through Obsidian's own style helpers. Nothing you see changes.

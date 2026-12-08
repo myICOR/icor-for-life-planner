@@ -268,6 +268,10 @@ function withInkTooltips(Cls, rootOf) {
 }
 
 class PlannerBoardView extends ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;

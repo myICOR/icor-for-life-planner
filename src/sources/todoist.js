@@ -80,7 +80,7 @@ async function todoistFetchOpen(settings, deps) {
     result.todoistUserId = mine.meId;
     result.projectNames = mine.projectNames;
     return result;
-  } catch (e) {
+  } catch {
     return degraded('todoist', 'unreachable', 'Todoist is unreachable.');
   }
 }

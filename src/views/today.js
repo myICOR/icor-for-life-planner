@@ -513,6 +513,10 @@ function showSpeedyBlockMenu(plugin, item, pos) {
 
 // The same by keyboard: which block?
 class SpeedyBlockSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path, day) {
     super(app);
     this.plugin = plugin;
@@ -529,6 +533,10 @@ class SpeedyBlockSuggestModal extends FuzzySuggestModal {
 // ticks and goes on, the arrows move, Escape leaves; at the end it says
 // what is left today.
 class SpeedyBatchModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, day, blockId) {
     super(app);
     this.plugin = plugin;

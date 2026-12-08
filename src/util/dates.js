@@ -139,7 +139,7 @@ let displayFormatSource = null;
 function setDisplayFormatSource(fn) { displayFormatSource = typeof fn === 'function' ? fn : null; }
 function displayFormats() {
   let f = null;
-  try { f = displayFormatSource ? displayFormatSource() : null; } catch (e) { f = null; }
+  try { f = displayFormatSource ? displayFormatSource() : null; } catch { f = null; }
   return {
     date: String((f && f.date) || '').trim(),
     time: String((f && f.time) || '').trim(),
