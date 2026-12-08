@@ -1,0 +1,59 @@
+/* INKLINERL dense layer for ICOR Planner (1.14.0). Copied from the approved mockups' kit.css (vault: 08 Workbench/2026-12-04
+   Linear UI study and INKLINER upgrade/.work/mockups/css/kit.css): the components the Planner draws, every token with an
+   Obsidian fallback, so it looks right under any theme and without another plugin. Re-sync when inkline-design's
+   feat/inklinerl lands. scripts/build-styles.cjs writes it into styles.css after the kit, before the Planner's own rules. */
+:is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-quick-add, .iplan-quick-add-modal) {
+  --ik-row-dense: 32px;
+  --ik-float-sm: inset 0 1px 0 color-mix(in srgb, var(--ik-paper, var(--text-normal)) 7%, transparent), 0 0 0 1px color-mix(in srgb, var(--ik-paper, var(--text-normal)) 10%, transparent), 0 1px 2px rgb(0 0 0 / .24), 0 8px 20px -6px rgb(0 0 0 / .32);
+  /* the state glyphs: shape carries the state, colour only helps; never the marker */
+  --st-open: var(--ik-text-2, var(--text-muted));
+  --st-started: var(--ik-text, var(--text-normal));
+  --st-waiting: var(--ik-text-3, var(--text-faint));
+  --st-done: var(--ik-glow-teams, var(--color-purple));
+  --st-dropped: var(--ik-text-3, var(--text-faint));
+}
+body.theme-light :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-quick-add, .iplan-quick-add-modal) {
+  --ik-float-sm: inset 0 1px 0 rgb(255 255 255 / .9), 0 0 0 1px color-mix(in srgb, var(--ik-ink, var(--text-normal)) 10%, transparent), 0 1px 2px rgb(40 30 10 / .06), 0 8px 20px -6px rgb(40 30 10 / .14);
+}
+
+/* keys: bare inside menus and rows */
+.ik-key.ik-key--bare { background: none; box-shadow: none; border: 0; min-width: 0; padding: 0; height: auto; color: var(--ik-text-3, var(--text-faint)); font-weight: 500; font-size: var(--ik-t-meta, 12px); line-height: 16px; font-family: var(--ik-font-body, var(--font-interface)); letter-spacing: .02em; }
+
+/* dense menu items: 32 px under a mouse, 44 px on touch */
+.ik-menu__item { display: flex; align-items: center; gap: 10px; height: var(--ik-row-dense, 32px); padding: 0 8px; border-radius: var(--ik-r-xs, 6px); color: var(--ik-text, var(--text-normal)); font-size: var(--ik-t-ui, 13.5px); white-space: nowrap; cursor: var(--cursor, pointer); }
+.ik-menu__item .svg-icon { width: 16px; height: 16px; color: var(--ik-text-2, var(--text-muted)); }
+.ik-menu__item.is-sel, .ik-menu__item:hover { background: var(--ik-fill-2, var(--background-modifier-hover)); }
+.ik-menu__sep { height: 1px; margin: 4px 6px; background: var(--ik-border, var(--background-modifier-border)); }
+.ik-menu__check { margin-left: 6px; color: var(--ik-text, var(--text-normal)); display: inline-flex; }
+.ik-menu__check .svg-icon { width: 14px; height: 14px; color: inherit; }
+@media (any-pointer: coarse) { .ik-menu__item { height: auto; min-height: 44px; } }
+
+/* one picker for every property: a filter field on top, items with glyph, label, count, a check on the chosen one */
+.ik-picker { position: absolute; width: 260px; border-radius: var(--ik-r-md, 12px); background: var(--ik-float-bg, var(--background-primary)); box-shadow: var(--ik-float-sm); z-index: 60; overflow: hidden; }
+.ik-picker__filter { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--ik-border, var(--background-modifier-border)); color: var(--ik-text-3, var(--text-faint)); }
+.ik-picker__list { padding: 4px; max-height: 280px; overflow-y: auto; }
+.ik-picker .ik-menu__item .ct { margin-left: auto; color: var(--ik-text-3, var(--text-faint)); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; }
+
+/* a list group head: 34 px, caret, glyph, name, count, a + on hover; the text colour at 4 % as its fill */
+.ik-group { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: var(--ik-r-xs, 6px); background: color-mix(in srgb, var(--ik-text, var(--text-normal)) 4%, var(--ik-surface, var(--background-primary))); color: var(--ik-text, var(--text-normal)); font-weight: 500; z-index: 1; }
+.ik-group .ct { color: var(--ik-text-3, var(--text-faint)); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* dense rows and their right cluster: chips and the day, tabular figures */
+.ik-row--dense { min-height: 36px; }
+@media (any-pointer: coarse) { .ik-row--dense { min-height: 44px; } }
+.ik-row__meta { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--ik-text-3, var(--text-faint)); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; flex: none; min-width: 0; }
+.ik-row__meta .ik-chip { height: 22px; }
+
+/* create in one line: pill chips for the properties, each opening a picker */
+.ik-propchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ik-propchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--ik-r-pill, 999px); background: transparent; box-shadow: inset 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-hover)); color: var(--ik-text-2, var(--text-muted)); font-weight: 400; font-size: var(--ik-t-meta, 12px); line-height: 1; font-family: var(--ik-font-body, var(--font-interface)); white-space: nowrap; cursor: var(--cursor, pointer); }
+.ik-propchip:hover { background: var(--ik-fill, var(--background-modifier-hover)); }
+.ik-propchip.is-set { color: var(--ik-text, var(--text-normal)); }
+.ik-propchip .svg-icon { width: 14px; height: 14px; }
+@media (any-pointer: coarse) { .ik-propchip { height: 36px; padding: 0 12px; } }
+
+/* the keyboard ring is the text colour, never the marker (INKLINERL: the marker is the view's one action) */
+:is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-quick-add, .iplan-next-strip) :is(.ik-btn.ik-btn, .ik-icon-btn.ik-icon-btn, .ik-seg.ik-seg > *, .ik-row, .ik-card, .ik-chip, .ik-propchip):focus-visible {
+  outline: 1.5px solid var(--ik-text, var(--text-normal));
+  outline-offset: 2px;
+}

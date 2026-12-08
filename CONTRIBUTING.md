@@ -46,13 +46,29 @@ open the pull request.
   readable in one pass gets merged; one that mixes concerns gets bounced
   with a `too-big` label.
 - Add or update tests for the behaviour you change.
-- Styles live in `src/planner.css`. `styles.css` is built: run
-  `npm run build` after a style change and commit both. The INKLINE kit in
-  `vendor/ik-kit.css` is the theme's file: never edit it here.
-- `npm run lint` runs the plugin directory's CSS rules on the built
-  `styles.css` (after `npm install`); it must pass.
+- The code lives in `src/`: plain JavaScript modules, one per part of the
+  plugin (`src/views/board.js`, `src/sources/todoist.js`, …), with
+  `src/main.js` as the entry. `main.js` is built from them by esbuild
+  (`esbuild.config.mjs`): run `npm install` once, then `npm run build`
+  after a change, and commit `main.js` with the source. The same source
+  always builds the same `main.js`; `npm run check-build` says whether the
+  committed one is current.
+- Styles live in `src/planner.css` and `src/projects.css`. `styles.css` is
+  built by the same `npm run build`. The INKLINE kit in `vendor/ik-kit.css`
+  is the theme's file: never edit it here.
+- `src/icor-kit/` is the ICOR kit (`IcorKit`: the vault's schema, a type's
+  folder, the colours, the settings page, Context), copied from ICOR Objects
+  by `node kit/sync.mjs <this repo>`: never edit it here.
+  `test/icor-kit.verify.mjs` fails when it differs from the kit version it
+  names.
+- Code that runs while `main.js` loads (a constant built from another, a
+  class that extends one) may only use what is declared above it in the
+  bundle: a name another module reads at load lives in `src/constants.js`.
+  `npm run lint` checks it (`scripts/check-load-order.mjs`), with the
+  source's names (every name declared or imported) and the plugin
+  directory's CSS rules on the built `styles.css`; it must pass.
 - Run the gate locally and paste its output into the pull request:
-  `npm test`.
+  `npm run gate` (build, lint, then the tests on the built `main.js`).
 - Do not bump the version. Leave `manifest.json`, `package.json` and
   `versions.json` alone, and do not edit `CHANGELOG.md`: we bump the version
   and write the changelog at release, on our own cadence. A pull request

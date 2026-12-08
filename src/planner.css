@@ -12,7 +12,7 @@
  * from the scale (12 meta, 13 section, 13.5 UI, 15 reading, 22 the page
  * title), in the body face, sentence case, never mono; counts, times and
  * dates take tabular figures; the one marker in a view is its .ik-btn--marker,
- * and the keyboard ring is the one other place the marker ink appears;
+ * and the keyboard ring is the text colour (1.14.0, never the marker);
  * selected is a fill, never a border, never inverted, never orange. Under
  * reduced motion nothing here moves. */
 
@@ -20,8 +20,8 @@
 /* Every Planner surface reads the same aliases: the board, the tray, the
  * week note, the task page, the modals, the settings tab, and the strip,
  * which lives in the sidebar outside every root above. */
-.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root,
-.iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal {
+.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root, .iplan-cx,
+.iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal, .iplan-body, .modal.iplan-picker-modal {
   --iplan-paper: var(--ik-text, var(--text-normal));
   --iplan-dim: var(--ik-text-2, var(--text-muted));
   --iplan-faint: var(--ik-text-3, var(--text-faint));
@@ -37,6 +37,8 @@
   --iplan-wash: var(--ik-fill, var(--background-modifier-hover));
   --iplan-wash-2: var(--ik-fill-2, var(--background-modifier-active-hover));
   --iplan-success: var(--ik-good, var(--text-success));
+  /* 1.19.0 (INKLINERL rule 22): a work state by its shape; only done has a colour, green, from the state token */
+  --iplan-done: var(--ik-state-done, var(--ik-positive, var(--color-green)));
   --iplan-overdue: var(--ik-bad, var(--text-error));
   --iplan-body: var(--ik-font-body, var(--font-interface));
   --iplan-quick: var(--ik-quick, 140ms ease);
@@ -57,11 +59,41 @@
   /* the third priority on the task page's check and flag: a theme hue */
   --iplan-prio-3: var(--ink-hue-cyan, var(--color-blue));
   --iplan-card-radius: var(--ik-r-btn, 10px);
+  /* goals and projects (1.3.0): the ICOR for Teams purple; the Projects view
+   * sets the vault schema's own type colours over it */
+  --iplan-teams: var(--ik-glow-teams, var(--color-purple));
+  /* 1.12.0: the load's caution is the warning hue, its words pulled
+   * toward the text ink so they read in both themes; the AI's one light
+   * is the theme's cyan */
+  /* 1.12.1: amber, pulled toward the Refine orange so it never reads as
+   * the Highlight's gold; it always comes with its triangle and words, as
+   * a thin bar or a line, never a ring or a star */
+  --iplan-refine: var(--ik-glow-refine, var(--color-orange));
+  --iplan-warn: color-mix(in srgb, var(--iplan-refine) 60%, var(--iplan-goal));
+  --iplan-warn-text: color-mix(in srgb, var(--iplan-warn) 70%, var(--iplan-paper));
+  /* 1.12.1: the Highlight's gold (INKLINE's glow gold) */
+  --iplan-gold: var(--ik-glow-gold, var(--color-yellow));
+  --iplan-ai: var(--ink-hue-cyan, var(--color-cyan));
+  --iplan-float: var(--ik-float, var(--shadow-l));
   font-family: var(--iplan-body), sans-serif;
+}
+/* 1.12.1 (3 Dec 2026: "it's enough if visually distinguishable with
+ * yellow/gold"): the Highlight is marked in gold, its star, its 1.5px ring
+ * and its word; the marker is the keyboard ring's alone. On paper a deep
+ * gold: the ring and star 3.6:1 or more, the word 4.8:1 or more. */
+.iplan-body, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-quick-add, .iplan-cx, .modal.iplan-picker-modal {
+  --iplan-hl-ring: var(--iplan-gold);
+  --iplan-hl-text: var(--iplan-gold);
+}
+body.theme-light :is(.iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root, .iplan-cx,
+  .iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal, .iplan-body, .modal.iplan-picker-modal) {
+  --iplan-warn: color-mix(in srgb, var(--iplan-refine) 62%, black);
+  --iplan-hl-ring: color-mix(in srgb, var(--iplan-gold) 60%, black);
+  --iplan-hl-text: color-mix(in srgb, var(--iplan-gold) 50%, black);
 }
 
 .iplan-root {
-  padding: 24px 28px 40px;
+  padding: var(--size-4-6, 24px) 28px 40px;
   overflow-y: auto;
   container-type: inline-size;
   container-name: iplan;
@@ -69,26 +101,29 @@
 
 /* counts, times and dates take tabular figures everywhere in the Planner */
 .iplan-day-date, .iplan-week-label, .iplan-tray-count, .iplan-habits-count, .iplan-event-time,
-.iplan-split-time, .iplan-countdown-label, .iplan-next-strip-count, .iplan-cal-num, .iplan-cal-title,
-.iplan-task-section-count, .iplan-week-day, .iplan-checklist-progress, .iplan-routine-time, .iplan-card-meta {
+.iplan-split-time, .iplan-next-strip-count, .iplan-cal-num, .iplan-cal-title,
+.iplan-task-section-count, .iplan-week-day, .iplan-checklist-progress, .iplan-routine-time, .iplan-card-meta,
+.iplan-pv-frac, .iplan-pv-upd, .iplan-pv-step {
   font-variant-numeric: tabular-nums;
 }
 
-/* the keyboard ring, the one place besides the marker button that the
- * marker ink appears: 1.5px, 2px off the control */
+/* the keyboard ring: 1.5px, 2px off the control, in the text colour
+ * (1.14.0, INKLINERL: never the marker, which is the view's one action) */
 :is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-next-strip, .iplan-event-modal, .iplan-quick-add)
   :is(button, select, [role="button"], [role="tab"], a, [tabindex]):focus-visible {
-  outline: 1.5px solid var(--ik-marker, var(--interactive-accent));
+  outline: 1.5px solid var(--iplan-paper);
   outline-offset: 2px;
   box-shadow: none;
 }
 
 /* --------------------------------------------------------- masthead ---- */
-/* A kicker (the app's name, a meta line), the page title from the kit
- * (.ik-title, 22px), and the controls on the right. */
-.iplan-masthead { margin-bottom: 8px; }
+/* One layout on every Planner page (1.6.0, review #22): a kicker (the
+ * app's name, a meta line), the page title from the kit (.ik-title, 22px)
+ * on its own line, then one toolbar: the page switch on the left, the
+ * page's controls on the right, one hairline under it. */
+.iplan-masthead { margin-bottom: var(--size-4-2, 8px); }
 .iplan-kicker {
-  margin-bottom: 4px;
+  margin-bottom: var(--size-4-1, 4px);
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-dim);
 }
@@ -96,19 +131,26 @@
   display: flex;
   align-items: center;
   gap: 18px;
+  min-width: 0;
+}
+.iplan-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px) var(--size-4-3, 12px);
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--iplan-hairline);
+  margin-top: 10px;
   padding-bottom: 14px;
+  border-bottom: 1px solid var(--iplan-hairline);
 }
 .iplan-root .iplan-title, .iplan-week-root .iplan-title { border: none; }
 .iplan-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   margin-left: auto;
   flex-wrap: wrap;
 }
-.iplan-week-label { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); margin: 0 4px; }
+.iplan-week-label { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); margin: 0 var(--size-4-1, 4px); }
 /* the sync icon turns while a sync runs, in the icon's own ink; under
  * reduced motion it stays still and the label says it */
 button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinite; }
@@ -118,7 +160,7 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
 .iplan-notices { margin: 10px 0 0; }
 .iplan-notice {
   display: flex;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-dim);
   padding: 3px 0;
@@ -134,12 +176,13 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
 .iplan-root { display: flex; flex-direction: column; }
 .iplan-root > * { flex: 0 0 auto; }
 .iplan-board {
-  --iplan-col-min: 190px;
   flex: 1 0 auto;
   display: grid;
-  grid-template-columns: repeat(var(--iplan-day-count, 5), minmax(var(--iplan-col-min), 1fr));
-  grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
-  column-gap: 12px;
+  grid-template-columns: var(--iplan-cols, repeat(var(--iplan-day-count, 5), minmax(var(--iplan-col-min), 1fr)));
+  /* 1.12.0: the day's head, the Weekly Goals band, the morning, the lunch
+   * line, the afternoon (and the habits) */
+  grid-template-rows: auto auto minmax(min-content, 1fr) auto minmax(min-content, 1fr);
+  column-gap: var(--size-4-3, 12px);
   row-gap: 0;
   min-height: 460px;
   margin-top: 18px;
@@ -149,9 +192,11 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
   scroll-snap-type: x proximity;
   scroll-padding-inline: 0;
 }
-.iplan-board.has-habits { grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr) auto; }
-@container iplan (max-width: 1000px) { .iplan-board { --iplan-col-min: 230px; } }
-@container iplan (max-width: 560px) { .iplan-board { --iplan-col-min: 100%; scroll-snap-type: x mandatory; } }
+.iplan-board.has-habits { grid-template-rows: auto auto minmax(min-content, 1fr) auto minmax(min-content, 1fr) auto; }
+/* 1.12.1: the days shrink to 72px before the board would scroll (it fits
+ * down to a 700px pane, a 676px view); narrower, one day at a time, picked on the
+ * seven-day strip (boardLayoutFor in main.js holds the same numbers) */
+.iplan-board { --iplan-col-min: 72px; }
 
 .iplan-day {
   position: relative;
@@ -168,17 +213,19 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
 .iplan-day-part {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   min-width: 0;
   background: var(--iplan-surface);
   border-radius: var(--ik-r-card, 14px);
-  padding: 12px;
+  padding: var(--size-4-3, 12px);
 }
-.iplan-day-part.is-am { grid-row: 1; }
-.iplan-day-part.is-pm { grid-row: 3; }
+.iplan-day > .iplan-day-head { grid-row: 1; }
+.iplan-day > .iplan-slot { grid-row: 2; }
+.iplan-day-part.is-am { grid-row: 3; }
+.iplan-day-part.is-pm { grid-row: 5; }
 .iplan-day-part > .iplan-lane { flex: 1 1 auto; }
-.iplan-day > .iplan-split, .iplan-day > .iplan-lunch { grid-row: 2; margin: 10px 0; visibility: hidden; }
-.iplan-day > .iplan-habits { grid-row: 4; }
+.iplan-day > .iplan-split, .iplan-day > .iplan-lunch { grid-row: 4; margin: 10px 0; visibility: hidden; }
+.iplan-day > .iplan-habits { grid-row: 6; }
 /* today: a stronger ring and the day's name in full weight, no colour */
 .iplan-day.is-today .iplan-day-part {
   box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-line-rest);
@@ -195,30 +242,46 @@ button.iplan-sync-btn.is-syncing svg { animation: iplan-spin 1.1s linear infinit
 
 .iplan-day-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--size-4-1, 4px) var(--size-2-3, 6px);
   min-height: 22px;
   font-size: var(--ik-t-ui, 13.5px);
   color: var(--iplan-dim);
-  padding: 0 2px 8px;
-  border-bottom: 1px solid var(--iplan-hairline);
+  padding: var(--size-2-1, 2px) var(--size-2-1, 2px) var(--size-4-2, 8px);
 }
 .iplan-day-name { color: var(--iplan-paper); font-weight: 600; }
 .iplan-day-date { color: var(--iplan-dim); }
 .iplan-day.is-today .iplan-day-date { color: var(--iplan-paper); font-weight: 600; }
-.iplan-day-now { margin-left: auto; }
+/* The head's chips (1.2.0): one group on the right that wraps as a whole
+ * under the day's name when the column is narrow, and inside itself when
+ * even that is too narrow. Never over each other or over the date. */
+.iplan-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--size-4-1, 4px) var(--size-2-3, 6px);
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.iplan-day-chips > .ik-chip { flex: none; max-width: 100%; }
+
+/* Plan on a day (1.2.0): the half's menu wide enough for "Afternoon". */
+.iplan-quick-add select.dropdown { min-width: 9.5em; }
 
 /* all-day band */
-.iplan-allday { display: flex; flex-direction: column; gap: 4px; }
+.iplan-allday { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
 
 /* lanes */
 .iplan-lane {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   min-height: 120px;
   border-radius: var(--ik-r-btn, 10px);
-  padding: 4px;
+  padding: var(--size-4-1, 4px);
   transition: background-color var(--iplan-quick), box-shadow var(--iplan-quick);
 }
 .iplan-lane.is-drop-target {
@@ -238,8 +301,8 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .iplan-split {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 2px 0;
+  gap: var(--size-4-2, 8px);
+  margin: var(--size-2-1, 2px) 0;
 }
 .iplan-split::before, .iplan-split::after {
   content: '';
@@ -254,7 +317,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 2px 0;
+  margin: var(--size-2-1, 2px) 0;
   border-radius: var(--ik-r-row, 8px);
   background: var(--iplan-wash);
 }
@@ -264,7 +327,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   height: 2px;
   border-radius: 2px;
   background: var(--iplan-paper);
-  margin: 1px 2px;
+  margin: 1px var(--size-2-1, 2px);
   pointer-events: none;
 }
 
@@ -291,7 +354,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   background: var(--iplan-surface-2);
   box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline);
   border-radius: var(--iplan-card-radius);
-  padding: 8px 12px;
+  padding: var(--size-4-2, 8px) var(--size-4-3, 12px);
   cursor: grab;
   transition: background-color var(--iplan-quick), box-shadow var(--iplan-quick);
 }
@@ -308,7 +371,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .iplan-card.is-ghost button.iplan-check { cursor: default; }
 
 /* the second line of a failed-source note: what to do about it */
-.iplan-tray-note-hint { margin-top: 4px; color: var(--iplan-dim); }
+.iplan-tray-note-hint { margin-top: var(--size-4-1, 4px); color: var(--iplan-dim); }
 .iplan-tray-note-hint a { color: var(--iplan-paper); text-decoration: underline; text-decoration-color: var(--iplan-line-rest); text-underline-offset: 2px; }
 
 /* The check control. A task card's is a button; a checklist row's is a span
@@ -329,11 +392,11 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 }
 .iplan-root button.iplan-check:hover, .iplan-tray-root button.iplan-check:hover, .iplan-task-root button.iplan-check:hover,
 .iplan-root .iplan-checklist-row:hover .iplan-check, .iplan-tray-root .iplan-checklist-row:hover .iplan-check {
-  border-color: var(--iplan-success);
+  border-color: var(--iplan-done);
 }
 .iplan-card.is-done .iplan-check, .iplan-task-sub.is-done .iplan-check {
-  background: var(--iplan-success);
-  border-color: var(--iplan-success);
+  background: var(--iplan-done);
+  border-color: var(--iplan-done);
 }
 
 .iplan-card-body { min-width: 0; flex: 1; }
@@ -351,8 +414,8 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: var(--size-2-3, 6px);
+  margin-top: var(--size-2-3, 6px);
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-dim);
 }
@@ -362,22 +425,32 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 
 /* Chips are the kit's .ik-chip. A state is said by its word, its text ink
  * and one fill, never by a border. */
-.iplan-chip.iplan-due-overdue, .iplan-chip.iplan-prio-1, .iplan-chip.iplan-week-missed {
+.iplan-chip.iplan-prio-1 {
   color: var(--iplan-overdue);
   background: color-mix(in srgb, var(--iplan-overdue) 14%, transparent);
 }
+/* 1.21.0 (5 Dec 2026: "show overdue/past dates red proper warning
+ * coloring"): an open task past its date says it in words ("1 day over",
+ * "Yesterday") and in the warning red, never by colour alone. A done task's
+ * past date stays neutral (cardChips gives it no overdue class). A missed
+ * Weekly Goal ("Not done") is history, in text 2. */
+.iplan-chip.iplan-due-overdue { color: var(--iplan-overdue); background: color-mix(in srgb, var(--iplan-overdue) 14%, transparent); font-weight: 500; }
+.iplan-chip.iplan-week-missed { color: var(--iplan-dim); font-weight: 500; }
 .iplan-chip.iplan-due-today { color: var(--iplan-paper); background: var(--iplan-wash-2); }
 .iplan-chip.iplan-goal-chip { color: var(--iplan-goal); background: var(--iplan-goal-soft); }
 .iplan-chip.iplan-goal-chip svg, .iplan-chip.iplan-repeat-chip svg { width: 12px; height: 12px; }
+.iplan-chip .iplan-chip-icon { display: inline-flex; margin-right: 3px; }
+.iplan-chip .iplan-chip-icon svg { width: 12px; height: 12px; }
+.iplan-chip.iplan-waiting-chip { color: var(--iplan-dim); }
 
 /* ----------------------------------------------------------- events ---- */
 .iplan-event {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: var(--size-2-3, 6px);
+  padding: 5px var(--size-4-2, 8px);
   border-left: 2px solid var(--iplan-event);
-  border-radius: 6px;
+  border-radius: var(--ik-r-chip, 6px);
   background: var(--iplan-event-soft);
   cursor: default;
   min-width: 0;
@@ -434,7 +507,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 
 /* ------------------------------------------------------------- tray ---- */
 .iplan-tray-root {
-  padding: 12px 10px 24px;
+  padding: var(--size-4-3, 12px) 10px var(--size-4-6, 24px);
   overflow-y: auto;
 }
 .iplan-tray-root.is-drop-target {
@@ -445,10 +518,10 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   margin-bottom: 10px;
   border-bottom: 1px solid var(--iplan-hairline);
-  padding-bottom: 8px;
+  padding-bottom: var(--size-4-2, 8px);
 }
 .iplan-tray-head .iplan-kicker { margin-bottom: 0; }
 
@@ -457,9 +530,9 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .iplan-tray-section-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 6px;
-  padding: 4px 2px;
+  gap: var(--size-2-3, 6px);
+  margin: 0 0 var(--size-2-3, 6px);
+  padding: var(--size-4-1, 4px) var(--size-2-1, 2px);
 }
 .iplan-tray-section-head.is-clickable { cursor: pointer; border-radius: var(--ik-r-row, 8px); }
 .iplan-tray-section-head.is-clickable:hover { background: var(--iplan-wash); }
@@ -469,17 +542,17 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   font-weight: 500;
   color: var(--iplan-dim);
 }
-.iplan-tray-section-body { display: flex; flex-direction: column; gap: 6px; }
+.iplan-tray-section-body { display: flex; flex-direction: column; gap: var(--size-2-3, 6px); }
 .iplan-tray-section.is-collapsed .iplan-tray-section-body { display: none; }
 .iplan-tray-note {
   font-size: var(--ik-t-meta, 12px);
   line-height: 1.45;
   color: var(--iplan-dim);
-  padding: 6px 2px;
+  padding: var(--size-2-3, 6px) var(--size-2-1, 2px);
 }
-.iplan-tray-tabs { display: flex; margin: 0 0 12px; }
+.iplan-tray-tabs { display: flex; margin: 0 0 var(--size-4-3, 12px); }
 .iplan-tray-tabs .iplan-seg { flex: 1; }
-.iplan-tray-tabs .iplan-seg > button { flex: 1; justify-content: center; padding: 0 8px; }
+.iplan-tray-tabs .iplan-seg > button { flex: 1; justify-content: center; padding: 0 var(--size-4-2, 8px); }
 
 /* AGENDA tab (0.6.0): today's plan, chronological */
 .iplan-tray-agenda-head {
@@ -487,7 +560,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 2px 0 12px;
+  margin: var(--size-2-1, 2px) 0 var(--size-4-3, 12px);
 }
 .iplan-tray-agenda-title {
   font-size: var(--ik-t-read, 15px);
@@ -497,8 +570,8 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .iplan-tray-allday {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 0 0 12px;
+  gap: var(--size-4-1, 4px);
+  margin: 0 0 var(--size-4-3, 12px);
 }
 
 .iplan-tray-foot {
@@ -507,7 +580,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   color: var(--iplan-faint);
   line-height: 1.5;
   border-top: 1px solid var(--iplan-hairline);
-  padding-top: 8px;
+  padding-top: var(--size-4-2, 8px);
 }
 
 /* ======================================================== 2026-08-30 ====
@@ -522,14 +595,14 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
  * tray is permanent chrome beside the board, so it carries no marker at all;
  * the board's Add task is the one. This rule only lines an action's glyph
  * up with its word. */
-.iplan-tray-root button.iplan-action { gap: 6px; }
+.iplan-tray-root button.iplan-action { gap: var(--size-2-3, 6px); }
 .iplan-tray-root button.iplan-action .iplan-action-icon { display: inline-flex; }
 .iplan-tray-root button.iplan-action .iplan-action-icon svg { width: 14px; height: 14px; stroke-width: 1.75; }
 
 /* ------------------------------------------------- not-configured lead --- */
 /* No box, no fill, no border: in this state the block IS the tab body. */
 .iplan-tray-lead {
-  padding: 12px 2px 4px;
+  padding: var(--size-4-3, 12px) var(--size-2-1, 2px) var(--size-4-1, 4px);
   max-width: 44ch;
 }
 .iplan-tray-lead-text {
@@ -544,15 +617,35 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .iplan-tray-note.is-unconfigured {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   flex-wrap: wrap;
-  padding: 4px 2px;
+  padding: var(--size-4-1, 4px) var(--size-2-1, 2px);
 }
 
 /* ------------------------------------------------------ add a task ------ */
 /* The trigger is the first element below the tab strip and its position never
  * moves: it is chrome, and chrome is what does not change when the view does. */
-.iplan-tray-add { margin: 4px 0 12px; }
+.iplan-tray-add { margin: var(--size-4-1, 4px) 0 var(--size-4-3, 12px); }
+/* 1.6.0 (review #16): the foot of My tasks, a quiet row, not a second
+ * Add task button: it jots a card into this list, to plan later */
+.iplan-tray-root button.iplan-tray-jot {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
+  border-radius: var(--ik-r-row, 8px);
+  font-size: var(--ik-t-ui, 13.5px);
+  color: var(--iplan-dim);
+  cursor: pointer;
+  transition: background-color var(--iplan-quick), color var(--iplan-quick);
+}
+.iplan-tray-root button.iplan-tray-jot:hover { background: var(--iplan-wash-2); color: var(--iplan-paper); }
+.iplan-tray-jot-icon { display: inline-flex; }
+.iplan-tray-jot-icon svg { width: 14px; height: 14px; stroke-width: 1.75; }
 
 /* ------------------------------------------------- add-task input ------ */
 /* The field is the kit's well (.ik-field around the input): 36px, radius 10,
@@ -571,8 +664,8 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 /* The touch-target minimum: 44px, absolute px, never on a type scale.
  * any-pointer, never pointer, so a touchscreen laptop still qualifies. */
 @media (any-pointer: coarse) {
-  .iplan-tray-root button.iplan-action { min-height: 44px; }
-  .iplan-tray-root .ik-field.iplan-add-field { min-height: 44px; }
+  .iplan-tray-root button.iplan-action { min-height: var(--ik-touch, 44px); }
+  .iplan-tray-root .ik-field.iplan-add-field { min-height: var(--ik-touch, 44px); }
   .iplan-tray-root input.iplan-add-input {
     font-size: 16px;   /* platform correction, labelled: below 16px iOS Safari
                           zooms the viewport on focus and reflows the sidebar */
@@ -580,7 +673,7 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
   /* A checklist row (2026-09-04) is the whole target: 44px tall, the check
    * circle stays 16px and the row's own height makes up the rest. */
   .iplan-root button.iplan-checklist-row, .iplan-tray-root button.iplan-checklist-row {
-    min-height: 44px;
+    min-height: var(--ik-touch, 44px);
     align-items: center;
   }
 }
@@ -592,43 +685,42 @@ body.iplan-dragging .iplan-lane-empty { visibility: hidden; }
 .setting-item-description.is-failed { color: var(--iplan-overdue); }
 .setting-item-description.is-ok a, .setting-item-description.is-failed a { color: var(--text-accent); }
 .iplan-settings-presets { margin-right: 0; flex-wrap: wrap; }
-
+/* a quiet line under a dialog's fields (the habit dialog) */
 .iplan-settings-note {
   font-size: var(--ik-t-meta, 12px);
   color: var(--text-muted);
   line-height: 1.5;
-  margin: 4px 0 10px;
+  margin: var(--size-4-1, 4px) 0 10px;
 }
-
 /* ------------------------------------------------ event detail modal ---- */
 /* A meta line, the title, the facts as rows, the description, and the
  * actions as kit buttons: Join meeting, when there is a link, is the one
  * marker; the rest are quiet. */
-.iplan-event-modal .iplan-kicker { margin-bottom: 6px; }
+.iplan-event-modal .iplan-kicker { margin-bottom: var(--size-2-3, 6px); }
 .iplan-event-modal-title {
   font-size: var(--ik-t-read, 15px);
   font-weight: 600;
   line-height: 1.35;
-  margin: 0 0 12px;
+  margin: 0 0 var(--size-4-3, 12px);
   color: var(--iplan-paper);
 }
 .iplan-event-modal-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--size-2-1, 2px);
   font-size: var(--ik-t-ui, 13.5px);
   color: var(--iplan-dim);
-  margin-bottom: 12px;
+  margin-bottom: var(--size-4-3, 12px);
 }
 .iplan-event-modal-when { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
 /* labeled property rows: When / Where / Conference */
 .iplan-event-modal-row {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--size-4-3, 12px);
   min-width: 0;
   min-height: 28px;
-  padding: 4px 0;
+  padding: var(--size-4-1, 4px) 0;
 }
 .iplan-event-modal-row-label {
   flex: 0 0 auto;
@@ -663,8 +755,8 @@ a.iplan-event-modal-row-value:hover, .iplan-event-modal-desc a:hover { text-deco
 .iplan-event-modal .iplan-event-modal-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--size-4-2, 8px);
+  margin-top: var(--size-4-4, 16px);
 }
 
 /* ------------------------------------------------ next-event strip ---- */
@@ -687,10 +779,10 @@ a.iplan-event-modal-row-value:hover, .iplan-event-modal-desc a:hover { text-deco
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   width: 100%;
   min-height: 32px;
-  padding: 6px 12px;
+  padding: var(--size-2-3, 6px) var(--size-4-3, 12px);
   cursor: pointer;
   color: var(--iplan-paper);
   transition: background-color var(--iplan-quick);
@@ -726,91 +818,13 @@ a.iplan-event-modal-row-value:hover, .iplan-event-modal-desc a:hover { text-deco
 .iplan-next-strip.is-urgent .iplan-next-strip-count { color: var(--iplan-paper); font-weight: 600; }
 .iplan-next-strip.is-now .iplan-next-strip-count { color: var(--iplan-success); }
 
-/* --------------------------------------------- today countdown bar ---- */
-/* The day's progress: the kit's meter (.ik-meter), in the Output light. */
-.iplan-countdown {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 2px 2px 0;
-}
-.iplan-countdown .ik-meter { --place: var(--iplan-output); }
-.iplan-countdown[data-seg='lunch'] .ik-meter { --place: var(--iplan-dim); }
-/* outside a named segment the bar has nothing to say, so it is not there.
- * A class, not an inline display, stated at (0,2,0) so it beats the flex. */
-.iplan-countdown.is-hidden { display: none; }
-.iplan-countdown-label {
-  font-size: var(--ik-t-meta, 12px);
-  color: var(--iplan-dim);
-}
-
-/* settings setup list */
-ul.iplan-settings-list {
-  margin: 2px 0 12px;
-  padding-left: 18px;
-}
-ul.iplan-settings-list li { margin: 3px 0; }
-.iplan-settings-note a { color: var(--text-accent); }
-
-/* --------------------------------------- foldable setup instructions ---- */
-.vertical-tab-content details.iplan-setup {
-  background: var(--iplan-wash);
-  border-radius: var(--ik-r-btn, 10px);
-  margin: 4px 0 12px;
-}
-.vertical-tab-content details.iplan-setup summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 10px 16px;
-  font-size: var(--ik-t-section, 13px);
-  font-weight: 600;
-  color: var(--iplan-paper);
-}
-.vertical-tab-content details.iplan-setup summary::-webkit-details-marker { display: none; }
-.vertical-tab-content details.iplan-setup summary::before {
-  content: '\25B8';
-  display: inline-block;
-  margin-right: 8px;
-  color: var(--iplan-faint);
-  transition: transform var(--iplan-quick);
-}
-.vertical-tab-content details.iplan-setup[open] summary::before { transform: rotate(90deg); }
-.iplan-setup-body {
-  padding: 0 16px 12px;
-  font-size: var(--ik-t-ui, 13.5px);
-  line-height: 1.55;
-  color: var(--iplan-dim);
-}
-.iplan-setup-body ul { margin: 6px 0 0; padding-left: 18px; }
-.iplan-setup-body li { margin: 3px 0; }
-.iplan-setup-body a { color: var(--text-accent); }
+/* 1.12.1: the pink countdown under today is gone; the day's one meter is
+ * the neutral load meter in its head. */
 
 /* ------------------------------------------------- Week | Day switch ---- */
 /* Every segmented control is the kit's .ik-seg: a well, the chosen segment
  * lifted (.is-sel / aria-pressed / aria-selected), nothing orange. */
 .iplan-seg.ik-seg { flex: none; }
-
-/* ------------------------------------------- calendar rows (settings) ---- */
-/* One settings row hosts name, address, the swatch picker, the toggle and
- * remove; it wraps instead of overflowing on a narrow pane. */
-.iplan-settings-feed .setting-item-control {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.iplan-settings-feed .setting-item-control input[type="text"],
-.iplan-settings-feed .setting-item-control input[type="password"] { min-width: 0; width: 150px; }
-/* The swatch picker is the segmented control above, each segment carrying
- * its lens as a left edge: the lens is shown as an edge because that is the
- * only place it ever appears on the board. Text stays in the dim ink. */
-.iplan-settings-swatches.ik-seg > button.iplan-seg-btn {
-  padding-left: 9px;
-  border-left: 3px solid var(--iplan-event);
-}
-.iplan-settings-swatches.ik-seg > button.iplan-swatch-1 { border-left-color: var(--iplan-cal-1); }
-.iplan-settings-swatches.ik-seg > button.iplan-swatch-2 { border-left-color: var(--iplan-cal-2); }
-.iplan-settings-swatches.ik-seg > button.iplan-swatch-3 { border-left-color: var(--iplan-cal-3); }
-.iplan-settings-swatches.ik-seg > button.iplan-swatch-4 { border-left-color: var(--iplan-cal-4); }
 
 /* ----------------------------------------------- day view: zoomed in ---- */
 .iplan-board.is-day {
@@ -819,18 +833,18 @@ ul.iplan-settings-list li { margin: 3px 0; }
 }
 .iplan-board.is-day .iplan-day { min-height: 480px; }
 .iplan-board.is-day .iplan-day-head { font-size: var(--ik-t-read, 15px); padding-bottom: 10px; }
-.iplan-board.is-day .iplan-lane { min-height: 170px; gap: 8px; }
+.iplan-board.is-day .iplan-lane { min-height: 170px; gap: var(--size-4-2, 8px); }
 .iplan-board.is-day .iplan-lane-empty { font-size: var(--ik-t-ui, 13.5px); padding: 40px 0; }
-.iplan-board.is-day .iplan-card { padding: 12px 14px; gap: 12px; }
+.iplan-board.is-day .iplan-card { padding: var(--size-4-3, 12px) 14px; gap: var(--size-4-3, 12px); }
 .iplan-board.is-day .iplan-card-title { font-size: var(--ik-t-read, 15px); -webkit-line-clamp: 3; }
-.iplan-board.is-day .iplan-card-meta { gap: 8px; margin-top: 8px; }
+.iplan-board.is-day .iplan-card-meta { gap: var(--size-4-2, 8px); margin-top: var(--size-4-2, 8px); }
 .iplan-board.is-day .iplan-source-mark { width: 14px; height: 14px; }
 .iplan-board.is-day button.iplan-check,
 .iplan-board.is-day .iplan-checklist-row .iplan-check { width: 18px; height: 18px; }
-.iplan-board.is-day button.iplan-checklist-row { font-size: var(--ik-t-read, 15px); padding: 4px 6px 4px 2px; }
-.iplan-board.is-day .iplan-event { padding: 8px 12px; }
+.iplan-board.is-day button.iplan-checklist-row { font-size: var(--ik-t-read, 15px); padding: var(--size-4-1, 4px) var(--size-2-3, 6px) var(--size-4-1, 4px) var(--size-2-1, 2px); }
+.iplan-board.is-day .iplan-event { padding: var(--size-4-2, 8px) var(--size-4-3, 12px); }
 .iplan-board.is-day .iplan-event-time, .iplan-board.is-day .iplan-event-title { font-size: var(--ik-t-ui, 13.5px); }
-.iplan-board.is-day .iplan-day-part { padding: 18px; gap: 12px; }
+.iplan-board.is-day .iplan-day-part { padding: 18px; gap: var(--size-4-3, 12px); }
 
 /* ======================================================== 2026-09-04 ====
  * Routines and the shared checklist (2026-09-04).
@@ -847,7 +861,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-card.iplan-routine {
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  gap: var(--size-4-1, 4px);
   cursor: default;
   border-left: 2px solid var(--iplan-hairline);
 }
@@ -860,7 +874,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: 4px;
+  margin-top: var(--size-4-1, 4px);
 }
 /* A row is a button so the keyboard gets it for free. Stated under the two
  * roots so the theme's button rule stands down, same as every control here. */
@@ -869,10 +883,10 @@ ul.iplan-settings-list li { margin: 3px 0; }
   cursor: pointer;
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   width: 100%;
   box-sizing: border-box;
-  padding: 4px 6px 4px 2px;
+  padding: var(--size-4-1, 4px) var(--size-2-3, 6px) var(--size-4-1, 4px) var(--size-2-1, 2px);
   border-radius: var(--ik-r-row, 8px);
   font-size: var(--ik-t-meta, 12px);
   line-height: 1.35;
@@ -887,8 +901,8 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-checklist-row .iplan-check { margin-top: 0; }
 .iplan-checklist-label { flex: 1; min-width: 0; }
 .iplan-checklist-row[aria-checked="true"] .iplan-check {
-  background: var(--iplan-success);
-  border-color: var(--iplan-success);
+  background: var(--iplan-done);
+  border-color: var(--iplan-done);
 }
 .iplan-checklist-row[aria-checked="true"] .iplan-checklist-label {
   text-decoration: line-through;
@@ -908,17 +922,17 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-checklist-progress {
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-dim);
-  padding: 2px 2px 0;
+  padding: var(--size-2-1, 2px) var(--size-2-1, 2px) 0;
 }
 
 /* ------------------------------------------- weekday row and the modal -- */
 .iplan-weekdays { margin-right: 0; }
-.iplan-settings .iplan-weekdays.ik-seg > button.iplan-seg-btn { min-width: 28px; padding: 0 8px; justify-content: center; }
+.iplan-settings .iplan-weekdays.ik-seg > button.iplan-seg-btn { min-width: 28px; padding: 0 var(--size-4-2, 8px); justify-content: center; }
 .iplan-routine-modal-error {
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-overdue);
   min-height: 1.4em;
-  margin: 2px 0 6px;
+  margin: var(--size-2-1, 2px) 0 var(--size-2-3, 6px);
 }
 
 /* ======================================================== 2026-09-04 b ===
@@ -932,7 +946,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-card-parent {
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-faint);
-  margin-bottom: 2px;
+  margin-bottom: var(--size-2-1, 2px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -947,21 +961,21 @@ ul.iplan-settings-list li { margin: 3px 0; }
   white-space: nowrap;
 }
 /* The repeat chip: a glyph in the chip, labelled for the reader. */
-.iplan-chip.iplan-repeat-chip { padding: 0 6px; }
+.iplan-chip.iplan-repeat-chip { padding: 0 var(--size-2-3, 6px); }
 /* The "n of m subtasks" row: a bare button with a chevron, a fill on hover,
  * the keyboard ring on focus. */
-.iplan-card-sub { margin-top: 4px; }
+.iplan-card-sub { margin-top: var(--size-4-1, 4px); }
 .iplan-root button.iplan-card-sub-toggle, .iplan-tray-root button.iplan-card-sub-toggle {
   all: unset;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--size-4-1, 4px);
   font-size: var(--ik-t-meta, 12px);
   font-variant-numeric: tabular-nums;
   color: var(--iplan-dim);
-  padding: 2px 6px 2px 2px;
-  border-radius: 6px;
+  padding: var(--size-2-1, 2px) var(--size-2-3, 6px) var(--size-2-1, 2px) var(--size-2-1, 2px);
+  border-radius: var(--ik-r-chip, 6px);
   transition: background-color var(--iplan-quick), color var(--iplan-quick);
 }
 .iplan-root button.iplan-card-sub-toggle:hover, .iplan-tray-root button.iplan-card-sub-toggle:hover {
@@ -977,12 +991,12 @@ ul.iplan-settings-list li { margin: 3px 0; }
 @media (prefers-reduced-motion: reduce) {
   .iplan-card-sub-chevron { transition: none; }
 }
-.iplan-card-subs { margin-top: 2px; }
+.iplan-card-subs { margin-top: var(--size-2-1, 2px); }
 .iplan-card-subs .iplan-checklist { margin-top: 0; }
 
 /* ----------------------------------------------- coarse pointer (b) ---- */
 @media (any-pointer: coarse) {
-  .iplan-root button.iplan-card-sub-toggle, .iplan-tray-root button.iplan-card-sub-toggle { min-height: 44px; }
+  .iplan-root button.iplan-card-sub-toggle, .iplan-tray-root button.iplan-card-sub-toggle { min-height: var(--ik-touch, 44px); }
 }
 
 /* ----------------------------------------------------------- habits ---- */
@@ -991,18 +1005,18 @@ ul.iplan-settings-list li { margin: 3px 0; }
  * the count on the right; the rows are the shared checklist, so a habit
  * check reads as the same object as a task check and a routine step. */
 .iplan-habits {
-  margin-top: 2px;
-  padding: 6px 4px 2px;
+  margin-top: var(--size-2-1, 2px);
+  padding: var(--size-2-3, 6px) var(--size-4-1, 4px) var(--size-2-1, 2px);
   border-top: 1px solid var(--iplan-hairline);
 }
 .iplan-habits-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   font-size: var(--ik-t-section, 13px);
   font-weight: 600;
   color: var(--iplan-dim);
-  padding: 0 2px 4px;
+  padding: 0 var(--size-2-1, 2px) var(--size-4-1, 4px);
 }
 .iplan-habits-count {
   margin-left: auto;
@@ -1014,8 +1028,8 @@ ul.iplan-settings-list li { margin: 3px 0; }
 /* A day still ahead: the head takes the quiet ink too, a token step; the
  * rows say it through aria-disabled (the disabled-row rule above). */
 .iplan-habits.is-future .iplan-habits-head { color: var(--iplan-faint); }
-.iplan-board.is-day .iplan-habits { padding: 12px 6px 4px; }
-.iplan-board.is-day .iplan-habits-head { font-size: var(--ik-t-ui, 13.5px); padding-bottom: 8px; }
+.iplan-board.is-day .iplan-habits { padding: var(--size-4-3, 12px) var(--size-2-3, 6px) var(--size-4-1, 4px); }
+.iplan-board.is-day .iplan-habits-head { font-size: var(--ik-t-ui, 13.5px); padding-bottom: var(--size-4-2, 8px); }
 
 /* ------------------------------------------- HABITS tab (the tray) ---- */
 /* One row per habit: the name (a button that opens the note), the cadence
@@ -1024,14 +1038,14 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-habit-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 2px;
+  gap: var(--size-2-3, 6px);
+  padding: var(--size-4-2, 8px) var(--size-2-1, 2px);
   border-bottom: 1px solid var(--iplan-hairline-subtle);
 }
 .iplan-habit-row-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   min-width: 0;
 }
 .iplan-tray-root button.iplan-habit-name {
@@ -1046,7 +1060,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-radius: 6px;
+  border-radius: var(--ik-r-chip, 6px);
 }
 .iplan-tray-root button.iplan-habit-name:hover { text-decoration: underline; text-decoration-color: var(--iplan-line-rest); text-underline-offset: 2px; }
 .iplan-habit-row.is-quiet button.iplan-habit-name { color: var(--iplan-dim); }
@@ -1080,17 +1094,19 @@ ul.iplan-settings-list li { margin: 3px 0; }
   container-type: inline-size;
   container-name: iplan-tray;
 }
-.iplan-tray-tabs .iplan-tab-icon { display: none; }
-.iplan-tray-tabs .iplan-tab-icon svg { width: 14px; height: 14px; }
-@container iplan-tray (max-width: 299px) {
-  .iplan-tray-tabs .is-collapsible .iplan-tab-text { display: none; }
-  .iplan-tray-tabs .is-collapsible .iplan-tab-icon { display: inline-flex; }
+.iplan-tray-tabs .iplan-tab-icon { display: inline-flex; }
+.iplan-tray-tabs .iplan-tab-icon svg { width: 15px; height: 15px; }
+/* 1.12.0: every tab shows its icon, the open one its word as well */
+.iplan-tray-tabs .iplan-seg > button { gap: 5px; min-width: 0; flex: 1 1 0; }
+.iplan-tray-tabs .iplan-seg > button.is-active { flex: 2.6 1 auto; }
+.iplan-tray-tabs .iplan-tab-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container iplan-tray (max-width: 259px) {
+  .iplan-tray-tabs .iplan-tab-text { display: none; }
 }
 
 /* ----------------------------------------------- coarse pointer (c) ---- */
 @media (any-pointer: coarse) {
-  .iplan-tray-root .iplan-weekdays button.iplan-seg-btn { min-height: 44px; }
-  .iplan-tray-root button.iplan-habit-name { min-height: 44px; }
+  .iplan-tray-root button.iplan-habit-name { min-height: var(--ik-touch, 44px); }
 }
 
 /* ------------------------------------------- Outlook sign-in modal ---- */
@@ -1101,13 +1117,13 @@ ul.iplan-settings-list li { margin: 3px 0; }
   font-size: var(--ik-t-ui, 13.5px);
   line-height: 1.5;
   color: var(--iplan-dim);
-  margin: 0 0 12px;
+  margin: 0 0 var(--size-4-3, 12px);
 }
 .iplan-auth-modal .iplan-auth-status.is-failed { color: var(--iplan-overdue); }
 .iplan-auth-modal .iplan-auth-lead {
   font-size: var(--ik-t-ui, 13.5px);
   color: var(--iplan-paper);
-  margin: 0 0 6px;
+  margin: 0 0 var(--size-2-3, 6px);
 }
 .iplan-auth-modal a.iplan-auth-link {
   display: block;
@@ -1121,35 +1137,26 @@ ul.iplan-settings-list li { margin: 3px 0; }
   font-size: var(--ik-t-title, 22px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.14em;
-  padding: 8px 12px;
+  padding: var(--size-4-2, 8px) var(--size-4-3, 12px);
   margin: 0 0 10px;
   border-radius: var(--ik-r-btn, 10px);
   background: var(--iplan-wash);
   box-shadow: inset 0 0 0 1px var(--iplan-hairline);
 }
-/* The calendar row of the Outlook calendar: the account stands where the
- * address field would be. */
-.iplan-settings .iplan-settings-feed-source {
-  font-size: var(--ik-t-meta, 12px);
-  color: var(--iplan-dim);
-  white-space: nowrap;
-  align-self: center;
-}
-
 /* ============================================================ 0.10.0 ===
  * Habits managed in the HABITS tab (0.10.0). Every value below is an
  * --iplan-* alias from the token block; no colour literal is written here.
  * ====================================================================== */
 
 /* The section head carries the two actions on its right. */
-.iplan-habits-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.iplan-habits-tools { display: inline-flex; gap: var(--size-4-1, 4px); margin-left: auto; }
 /* The row head: the name fills, the chips and the menu button keep their
  * width. */
 .iplan-habit-row-head .iplan-chip { flex: none; }
 .iplan-tray-root button.iplan-habit-menu-btn { flex: none; width: 26px; height: 26px; }
 /* The schedule line: the cadence field, then the toggles or the day field
  * filling the rest. */
-.iplan-habit-sched { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.iplan-habit-sched { display: flex; align-items: center; gap: var(--size-2-3, 6px); min-width: 0; }
 .iplan-habit-sched .iplan-weekdays { flex: 1; }
 /* The cadence field and the day-of-month field: small wells, the kit's
  * field at the chip's height. Focus changes two channels, the edge and a
@@ -1159,7 +1166,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   all: unset;
   box-sizing: border-box;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--size-4-2, 8px);
   border-radius: var(--ik-r-row, 8px);
   background: var(--iplan-wash);
   box-shadow: inset 0 0 0 1px var(--iplan-hairline);
@@ -1170,7 +1177,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   transition: box-shadow var(--iplan-quick), color var(--iplan-quick);
 }
 .iplan-tray-root select.iplan-habit-select { flex: none; width: 92px; }
-.iplan-tray-root input.iplan-habit-monthday-input { width: 44px; text-align: center; cursor: text; }
+.iplan-tray-root input.iplan-habit-monthday-input { width: var(--ik-touch, 44px); text-align: center; cursor: text; }
 .iplan-tray-root select.iplan-habit-select:hover,
 .iplan-tray-root input.iplan-habit-monthday-input:hover { color: var(--iplan-paper); }
 .iplan-tray-root select.iplan-habit-select:focus-visible,
@@ -1178,7 +1185,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   box-shadow: inset 0 0 0 1px var(--iplan-line-rest), 0 0 0 3px var(--iplan-wash);
   color: var(--iplan-paper);
 }
-.iplan-habit-monthday { display: inline-flex; align-items: center; gap: 6px; }
+.iplan-habit-monthday { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); }
 .iplan-habit-monthday-label {
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-faint);
@@ -1191,8 +1198,8 @@ ul.iplan-settings-list li { margin: 3px 0; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 4px 2px 2px;
+  gap: var(--size-2-3, 6px) 10px;
+  padding: var(--size-4-1, 4px) var(--size-2-1, 2px) var(--size-2-1, 2px);
 }
 .iplan-habit-confirm-text {
   flex: 1 1 100%;
@@ -1206,27 +1213,26 @@ ul.iplan-settings-list li { margin: 3px 0; }
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--size-2-3, 6px);
   width: 100%;
   box-sizing: border-box;
   font-size: var(--ik-t-section, 13px);
   font-weight: 600;
   color: var(--iplan-dim);
-  padding: 4px 2px;
-  border-radius: 6px;
+  padding: var(--size-4-1, 4px) var(--size-2-1, 2px);
+  border-radius: var(--ik-r-chip, 6px);
 }
 .iplan-tray-root button.iplan-habits-archived-head:hover { color: var(--iplan-paper); background: var(--iplan-wash); }
 /* The modals: a row the chosen cadence does not read is not shown. */
 .iplan-habit-modal .setting-item.is-hidden { display: none; }
-/* The settings tab's Old keys file row (0.17.0), shown only while there is an old file to act on. */
-.iplan-settings .setting-item.is-hidden { display: none; }
+.iplan-habit-modal .extra-setting-button.is-hidden { display: none; }
 
 /* ----------------------------------------------- coarse pointer (d) ---- */
 @media (any-pointer: coarse) {
   .iplan-tray-root select.iplan-habit-select,
   .iplan-tray-root input.iplan-habit-monthday-input,
   .iplan-tray-root button.iplan-habit-menu-btn,
-  .iplan-tray-root button.iplan-habits-archived-head { min-height: 44px; }
+  .iplan-tray-root button.iplan-habits-archived-head { min-height: var(--ik-touch, 44px); }
   .iplan-tray-root input.iplan-habit-monthday-input { font-size: 16px; }
 }
 
@@ -1235,7 +1241,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
  * whitespace, no surfaces; today, the only row that takes input, is a fill. */
 
 .iplan-week-root {
-  padding: 24px 28px 40px;
+  padding: var(--size-4-6, 24px) 28px 40px;
   overflow-y: auto;
 }
 
@@ -1244,7 +1250,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 .iplan-week-progress {
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-dim);
-  margin: 4px 0 10px;
+  margin: var(--size-4-1, 4px) 0 10px;
 }
 
 .iplan-week-list {
@@ -1258,7 +1264,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
   align-items: center;
   gap: 10px;
   min-height: var(--ik-row, 40px);
-  padding: 6px 8px;
+  padding: var(--size-2-3, 6px) var(--size-4-2, 8px);
   border-bottom: 1px solid var(--iplan-hairline-subtle);
   font-size: var(--ik-t-ui, 13.5px);
 }
@@ -1279,14 +1285,13 @@ ul.iplan-settings-list li { margin: 3px 0; }
 
 .iplan-week-row input[type="text"] { flex: 1 1 auto; }
 
-.iplan-chip.iplan-week-done { color: var(--iplan-success); background: color-mix(in srgb, var(--iplan-success) 14%, transparent); }
+.iplan-chip.iplan-week-done { color: var(--iplan-done); background: color-mix(in srgb, var(--iplan-done) 14%, transparent); }
 .iplan-chip.iplan-week-pending,
 .iplan-chip.iplan-week-skipped,
 .iplan-chip.iplan-week-unknown { color: var(--iplan-faint); }
 
 @media (any-pointer: coarse) {
-  .iplan-week-root input[type="checkbox"],
-  .iplan-week-root .iplan-seg-btn { min-height: 44px; }
+  .iplan-week-root input[type="checkbox"] { min-height: var(--ik-touch, 44px); }
   .iplan-week-root input[type="text"] { font-size: 16px; }
 }
 
@@ -1297,7 +1302,7 @@ ul.iplan-settings-list li { margin: 3px 0; }
 /* lane add row: always there in faint ink, like a task app's "+ Add task" on
  * every day; the column's hover lifts it to dim, its own hover to paper. It
  * is the kit's ghost button, the width of the lane. */
-.iplan-root .iplan-lane-add { margin-top: 2px; }
+.iplan-root .iplan-lane-add { margin-top: var(--size-2-1, 2px); }
 .iplan-root button.iplan-lane-add-btn { width: 100%; justify-content: flex-start; color: var(--iplan-faint); }
 .iplan-root .iplan-day:hover button.iplan-lane-add-btn { color: var(--iplan-dim); }
 .iplan-root button.iplan-lane-add-btn:hover { color: var(--iplan-paper); }
@@ -1305,23 +1310,21 @@ ul.iplan-settings-list li { margin: 3px 0; }
 body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 
 /* Left over: the head carries its one action on the right */
-.iplan-tray-root .iplan-leftover .iplan-tray-section-head { display: flex; align-items: center; gap: 8px; }
-.iplan-tray-root .iplan-leftover button.iplan-leftover-action { margin-left: auto; }
 
 /* the optional-apps line sits at the foot now, after the lists */
 .iplan-tray-root .iplan-tray-lead {
   margin-top: 14px;
-  padding-top: 12px;
+  padding-top: var(--size-4-3, 12px);
   border-top: 1px solid var(--iplan-hairline-subtle);
 }
 
 /* Quick add: the field large, what it understood under it */
 .iplan-quick-add .iplan-kicker { margin-bottom: 10px; }
-.iplan-quick-add .ik-field.iplan-add-field { height: 44px; }
+.iplan-quick-add .ik-field.iplan-add-field { height: var(--ik-touch, 44px); }
 .iplan-quick-add input.iplan-quick-add-input { font-size: var(--ik-t-read, 15px); }
 .iplan-quick-add-said {
   min-height: 18px;
-  margin: 8px 2px 4px;
+  margin: var(--size-4-2, 8px) var(--size-2-1, 2px) var(--size-4-1, 4px);
   font-size: var(--ik-t-meta, 12px);
   line-height: 1.45;
   color: var(--iplan-faint);
@@ -1329,22 +1332,22 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-quick-add-said.is-read { color: var(--iplan-paper); }
 
 @media (any-pointer: coarse) {
-  .iplan-root button.iplan-lane-add-btn { min-height: 44px; color: var(--iplan-dim); }
-  .iplan-root .ik-field.iplan-add-field { min-height: 44px; }
+  .iplan-root button.iplan-lane-add-btn { min-height: var(--ik-touch, 44px); color: var(--iplan-dim); }
+  .iplan-root .ik-field.iplan-add-field { min-height: var(--ik-touch, 44px); }
   .iplan-root input.iplan-add-input { font-size: 16px; }
 }
-.iplan-quick-add .setting-item { border: none; background: none; padding: 8px 0 0; }
+.iplan-quick-add .setting-item { border: none; background: none; padding: var(--size-4-2, 8px) 0 0; }
 
 /* === 0.22.0: one lunch line across the week ============================== *
  * The days share the board's rows. The lunch line (.iplan-noon) is a single
  * element on the split row, over every column and every gap. */
 .iplan-noon {
   display: flex;
-  grid-row: 2;
+  grid-row: 4;
   grid-column: 1 / -1;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
+  gap: var(--size-4-2, 8px);
+  margin: var(--size-4-2, 8px) 0;
   padding: 0 10px;
   position: relative;
   z-index: 1;
@@ -1394,16 +1397,16 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--size-4-3, 12px);
   min-height: var(--ik-bar, 44px);
-  padding: 6px 10px 6px 22px;
+  padding: var(--size-2-3, 6px) 10px var(--size-2-3, 6px) 22px;
   border-bottom: 1px solid var(--iplan-hairline);
   flex: 0 0 auto;
 }
 .iplan-task-crumb {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   min-width: 0;
   font-size: var(--ik-t-ui, 13.5px);
   color: var(--iplan-dim);
@@ -1417,10 +1420,10 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--iplan-dim);
-  border-radius: 6px;
+  border-radius: var(--ik-r-chip, 6px);
 }
 .iplan-task-root button.iplan-task-crumb-link:hover { color: var(--iplan-paper); text-decoration: underline; text-decoration-color: var(--iplan-line-rest); }
-.iplan-task-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.iplan-task-tools { margin-left: auto; display: flex; align-items: center; gap: var(--size-2-1, 2px); }
 
 .iplan-task-body {
   flex: 1 1 auto;
@@ -1430,7 +1433,7 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 }
 .iplan-task-main {
   overflow-y: auto;
-  padding: 28px 32px 40px 22px;
+  padding: 28px var(--size-4-8, 32px) 40px 22px;
 }
 .iplan-task-page .iplan-task-main { padding: 40px 48px 60px; }
 .iplan-task-page .iplan-task-main > * { max-width: 760px; margin-left: auto; margin-right: auto; }
@@ -1438,8 +1441,11 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   overflow-y: auto;
   background: var(--iplan-surface);
   border-left: 1px solid var(--iplan-hairline-subtle);
-  padding: 12px 14px 24px;
+  padding: var(--size-4-3, 12px) 14px var(--size-4-6, 24px);
 }
+/* 1.26.0: a task, routine or habit page in a tab is one column: its properties are Context's Task part */
+.iplan-task-body.is-single { grid-template-columns: minmax(0, 1fr); }
+.iplan-task-tools .iplan-task-details { margin-right: var(--size-4-1, 4px); }
 @container (max-width: 640px) { .iplan-task-body { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
   .iplan-task-body { grid-template-columns: 1fr; overflow-y: auto; }
@@ -1448,17 +1454,17 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 }
 
 /* the check and the title (the kit's .ik-title, 22px) */
-.iplan-task-head { display: flex; align-items: flex-start; gap: 12px; }
+.iplan-task-head { display: flex; align-items: flex-start; gap: var(--size-4-3, 12px); }
 .iplan-task-root button.iplan-check.iplan-task-check {
   width: 20px;
   height: 20px;
-  margin-top: 4px;
+  margin-top: var(--size-4-1, 4px);
   border-width: 2px;
 }
 .iplan-task-root button.iplan-task-check.iplan-task-prio-1 { border-color: var(--iplan-overdue); background: color-mix(in srgb, var(--iplan-overdue) 12%, transparent); }
 .iplan-task-root button.iplan-task-check.iplan-task-prio-2 { border-color: var(--iplan-goal); background: var(--iplan-goal-soft); }
 .iplan-task-root button.iplan-task-check.iplan-task-prio-3 { border-color: var(--iplan-prio-3); background: color-mix(in srgb, var(--iplan-prio-3) 12%, transparent); }
-.iplan-task-head.is-done button.iplan-task-check { background: var(--iplan-success); border-color: var(--iplan-success); }
+.iplan-task-head.is-done button.iplan-task-check { background: var(--iplan-done); border-color: var(--iplan-done); }
 .iplan-task-title { flex: 1 1 auto; }
 .iplan-task-root textarea.iplan-task-title-input {
   all: unset;
@@ -1475,7 +1481,7 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   letter-spacing: -0.02em;
   color: var(--iplan-paper);
   border-radius: var(--ik-r-row, 8px);
-  padding: 1px 6px;
+  padding: 1px var(--size-2-3, 6px);
   margin-left: -6px;
   cursor: text;
   transition: background-color var(--iplan-quick), box-shadow var(--iplan-quick);
@@ -1485,13 +1491,13 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-head.is-done .iplan-task-title { text-decoration: line-through; color: var(--iplan-faint); }
 
 /* what the task is about: the note's body */
-.iplan-task-desc { margin: 10px 0 0 32px; }
+.iplan-task-desc { margin: 10px 0 0 var(--size-4-8, 32px); }
 .iplan-task-desc-view {
   font-size: var(--ik-t-read, 15px);
   line-height: 1.6;
   color: var(--iplan-paper);
   border-radius: var(--ik-r-row, 8px);
-  padding: 4px 6px;
+  padding: var(--size-4-1, 4px) var(--size-2-3, 6px);
   margin-left: -6px;
   cursor: text;
 }
@@ -1502,25 +1508,25 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-root textarea.iplan-task-desc-input { min-height: 120px; }
 
 /* subtasks */
-.iplan-task-subs { margin: 26px 0 0 32px; border-top: 1px solid var(--iplan-hairline); padding-top: 14px; }
-.iplan-task-section-head { gap: 8px; }
+.iplan-task-subs { margin: 26px 0 0 var(--size-4-8, 32px); border-top: 1px solid var(--iplan-hairline); padding-top: 14px; }
+.iplan-task-section-head { gap: var(--size-4-2, 8px); }
 .iplan-task-section-count { font-size: var(--ik-t-meta, 12px); font-weight: 500; color: var(--iplan-faint); }
 .iplan-task-sub {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   min-height: 36px;
-  padding: 8px 0;
+  padding: var(--size-4-2, 8px) 0;
   border-bottom: 1px solid var(--iplan-hairline-subtle);
 }
-.iplan-task-root .iplan-task-sub button.iplan-check { margin-top: 2px; }
+.iplan-task-root .iplan-task-sub button.iplan-check { margin-top: var(--size-2-1, 2px); }
 .iplan-task-root button.iplan-task-sub-title {
   all: unset;
   cursor: pointer;
   font-size: var(--ik-t-ui, 13.5px);
   line-height: 1.45;
   color: var(--iplan-paper);
-  border-radius: 6px;
+  border-radius: var(--ik-r-chip, 6px);
 }
 .iplan-task-root button.iplan-task-sub-title:hover { text-decoration: underline; text-decoration-color: var(--iplan-line-rest); }
 .iplan-task-sub.is-done .iplan-task-sub-title { text-decoration: line-through; color: var(--iplan-faint); }
@@ -1528,24 +1534,24 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 /* the properties column: each a label over a row (the kit's row, dense) */
 .iplan-task-prop {
   position: relative;
-  padding: 8px 0 10px;
+  padding: var(--size-4-2, 8px) 0 10px;
   border-bottom: 1px solid var(--iplan-hairline);
 }
 .iplan-task-prop-label {
   font-size: var(--ik-t-meta, 12px);
   font-weight: 500;
   color: var(--iplan-dim);
-  margin: 0 0 4px 0;
+  margin: 0 0 var(--size-4-1, 4px) 0;
 }
 .iplan-task-root .iplan-task-prop-value {
   all: unset;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--size-4-2, 8px);
   width: 100%;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--size-4-2, 8px);
   margin-left: -8px;
   border-radius: var(--ik-r-row, 8px);
   font-size: var(--ik-t-ui, 13.5px);
@@ -1556,7 +1562,8 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-root button.iplan-task-prop-value { cursor: pointer; }
 .iplan-task-root button.iplan-task-prop-value:hover { background: var(--iplan-wash); }
 .iplan-task-root .iplan-task-prop-value.is-empty { color: var(--iplan-faint); }
-.iplan-task-root .iplan-task-prop-value.is-overdue { color: var(--iplan-overdue); }
+/* 1.21.0: an open task's past date in the warning red, with its words ("Yesterday") */
+.iplan-task-root .iplan-task-prop-value.is-overdue { color: var(--iplan-overdue); font-weight: 500; }
 .iplan-task-root .iplan-task-prop-value.is-prio-1 .iplan-task-prop-icon { color: var(--iplan-overdue); }
 .iplan-task-root .iplan-task-prop-value.is-prio-2 .iplan-task-prop-icon { color: var(--iplan-goal); }
 .iplan-task-root .iplan-task-prop-value.is-prio-3 .iplan-task-prop-icon { color: var(--iplan-prio-3); }
@@ -1573,9 +1580,9 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   width: 26px;
   height: 26px;
 }
-.iplan-task-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.iplan-task-chips { display: flex; flex-wrap: wrap; gap: var(--size-2-3, 6px); }
 .iplan-task-made { margin-top: 14px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
-.iplan-task-gone { padding: 40px 28px; display: flex; flex-direction: column; gap: 12px; color: var(--iplan-dim); }
+.iplan-task-gone { padding: 40px 28px; display: flex; flex-direction: column; gap: var(--size-4-3, 12px); color: var(--iplan-dim); }
 
 /* === 0.23.0: routine and habit pages ===================================== *
  * The task page's frame, with the day's steps and a month calendar in the
@@ -1586,34 +1593,34 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
  * state in its label. */
 .iplan-task-crumb-icon { display: inline-flex; color: var(--iplan-dim); }
 .iplan-task-crumb-icon svg { width: 14px; height: 14px; }
-.iplan-page-rhythm { margin: 6px 0 0; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
+.iplan-page-rhythm { margin: var(--size-2-3, 6px) 0 0; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
 .iplan-page-section { margin-top: 28px; }
 .iplan-page-dayhead .iplan-cal-today { margin-left: auto; }
 .iplan-root.iplan-page-embed { padding: 0; overflow: visible; container-type: normal; display: block; }
-.iplan-task-root .iplan-page-embed button.iplan-checklist-row { font-size: var(--ik-t-ui, 13.5px); padding: 6px 6px 6px 2px; }
+.iplan-task-root .iplan-page-embed button.iplan-checklist-row { font-size: var(--ik-t-ui, 13.5px); padding: var(--size-2-3, 6px) var(--size-2-3, 6px) var(--size-2-3, 6px) var(--size-2-1, 2px); }
 .iplan-task-root .iplan-page-embed .iplan-checklist-row .iplan-check { width: 18px; height: 18px; margin-top: 0; }
 .iplan-page-hint { margin-top: 10px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
 .iplan-page-hint a { color: var(--iplan-dim); }
 
 /* the month calendar: a card (radius 14), 7 columns of 32px days, radius 8 */
 .iplan-cal {
-  margin-top: 8px;
+  margin-top: var(--size-4-2, 8px);
   border-radius: var(--ik-r-card, 14px);
-  padding: 12px 14px 10px;
+  padding: var(--size-4-3, 12px) 14px 10px;
   background: var(--iplan-surface);
   box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline);
   max-width: 340px;
 }
-.iplan-cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.iplan-cal-head { display: flex; align-items: center; gap: var(--size-4-1, 4px); margin-bottom: var(--size-4-2, 8px); }
 .iplan-cal-title { font-size: var(--ik-t-ui, 13.5px); font-weight: 600; color: var(--iplan-paper); min-width: 9.5em; text-align: center; }
 .iplan-task-root button.iplan-cal-today { margin-left: auto; }
-.iplan-cal-grid { display: flex; flex-direction: column; gap: 4px; }
-.iplan-cal-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.iplan-cal-grid { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
+.iplan-cal-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--size-4-1, 4px); }
 .iplan-cal-name {
   text-align: center;
   font-size: var(--ik-t-meta, 12px);
   color: var(--iplan-faint);
-  padding-bottom: 2px;
+  padding-bottom: var(--size-2-1, 2px);
 }
 .iplan-task-root button.iplan-cal-day {
   all: unset;
@@ -1633,11 +1640,11 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 .iplan-task-root button.iplan-cal-day.is-out { opacity: 0.35; }
 .iplan-task-root button.iplan-cal-day.is-off { color: var(--iplan-faint); }
 .iplan-task-root button.iplan-cal-day.is-done {
-  background: color-mix(in srgb, var(--iplan-success) 78%, transparent);
+  background: color-mix(in srgb, var(--iplan-done) 78%, transparent);
   color: var(--iplan-surface);
   font-weight: 600;
 }
-.iplan-task-root button.iplan-cal-day.is-partial { color: var(--iplan-paper); background: color-mix(in srgb, var(--iplan-success) 14%, transparent); }
+.iplan-task-root button.iplan-cal-day.is-partial { color: var(--iplan-paper); background: color-mix(in srgb, var(--iplan-done) 14%, transparent); }
 .iplan-cal-part {
   position: absolute;
   left: 18%;
@@ -1645,7 +1652,7 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   height: 3px;
   width: calc(64% * var(--iplan-part, 0.5));
   border-radius: 2px;
-  background: var(--iplan-success);
+  background: var(--iplan-done);
 }
 .iplan-task-root button.iplan-cal-day.is-missed { color: var(--iplan-paper); box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
 .iplan-task-root button.iplan-cal-day.is-skipped { color: var(--iplan-faint); text-decoration: line-through; }
@@ -1662,12 +1669,12 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
 /* today is bold; the selected day is lifted, as a chosen segment is */
 .iplan-task-root button.iplan-cal-day.is-today { font-weight: 700; color: var(--iplan-paper); }
 .iplan-task-root button.iplan-cal-day.is-selected:not(.is-done) { background: var(--iplan-surface-3); box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-line-rest); color: var(--iplan-paper); }
-.iplan-task-root button.iplan-cal-day.is-selected.is-done { box-shadow: 0 0 0 2px var(--iplan-surface), 0 0 0 3px var(--iplan-success); }
-.iplan-cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
-.iplan-cal-key { display: inline-flex; align-items: center; gap: 6px; }
+.iplan-task-root button.iplan-cal-day.is-selected.is-done { box-shadow: 0 0 0 2px var(--iplan-surface), 0 0 0 3px var(--iplan-done); }
+.iplan-cal-legend { display: flex; flex-wrap: wrap; gap: var(--size-4-3, 12px); margin-top: 10px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
+.iplan-cal-key { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); }
 .iplan-cal-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.iplan-cal-swatch.is-done { background: color-mix(in srgb, var(--iplan-success) 78%, transparent); }
-.iplan-cal-swatch.is-partial { background: color-mix(in srgb, var(--iplan-success) 14%, transparent); box-shadow: inset 0 -3px 0 var(--iplan-success); }
+.iplan-cal-swatch.is-done { background: color-mix(in srgb, var(--iplan-done) 78%, transparent); }
+.iplan-cal-swatch.is-partial { background: color-mix(in srgb, var(--iplan-done) 14%, transparent); box-shadow: inset 0 -3px 0 var(--iplan-done); }
 .iplan-cal-swatch.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
 .iplan-cal-swatch.is-skipped { background: var(--iplan-wash); }
 
@@ -1681,20 +1688,20 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   background: var(--iplan-surface);
   box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline);
   border-radius: var(--ik-r-card, 14px);
-  padding: 8px 12px;
+  padding: var(--size-4-2, 8px) var(--size-4-3, 12px);
   align-self: stretch;
 }
-.iplan-habits-head[role='button'] { cursor: pointer; border-radius: 6px; }
+.iplan-habits-head[role='button'] { cursor: pointer; border-radius: var(--ik-r-chip, 6px); }
 .iplan-habits-head[role='button']:hover { color: var(--iplan-paper); }
 .iplan-habits-chevron { display: inline-flex; color: var(--iplan-faint); transition: transform var(--iplan-quick); }
 .iplan-habits-chevron svg { width: 12px; height: 12px; }
 .iplan-habits.is-collapsed .iplan-habits-chevron { transform: rotate(-90deg); }
 .iplan-habits.is-collapsed .iplan-checklist { display: none; }
-.iplan-habits-dots { display: none; gap: 4px; flex-wrap: wrap; padding: 2px; }
+.iplan-habits-dots { display: none; gap: var(--size-4-1, 4px); flex-wrap: wrap; padding: var(--size-2-1, 2px); }
 .iplan-habits.is-collapsed .iplan-habits-dots { display: flex; }
 .iplan-habits-dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
-.iplan-habits-dot.is-done { background: var(--iplan-success); box-shadow: none; }
-.iplan-habits-dot.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-overdue); }
+.iplan-habits-dot.is-done { background: var(--iplan-done); box-shadow: none; }
+.iplan-habits-dot.is-missed { box-shadow: inset 0 0 0 1px var(--iplan-dim); }
 .iplan-habits.is-empty .iplan-habits-head { color: var(--iplan-faint); }
 
 /* === 0.25.0: reduced motion ============================================= *
@@ -1705,5 +1712,1610 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   .iplan-next-strip, .iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-settings, .iplan-quick-add, .iplan-task-root,
   .iplan-event-modal, .iplan-auth-modal, .iplan-habit-modal, .modal.iplan-task-modal { --iplan-quick: 0s; }
   button.iplan-sync-btn.is-syncing svg, .iplan-event.is-stale { animation: none; }
-  .iplan-root .iplan-countdown .ik-meter > i { transition: none; }
 }
+
+/* ------------------------------------------- 1.1.0: hints, hours, the day */
+/* A field's example is a hint, never typed text: the faint ink, the body
+ * weight and italic, where what you type is the card title's 500. */
+.iplan-root input::placeholder,
+.iplan-tray-root input::placeholder,
+.iplan-week-root input::placeholder,
+.iplan-quick-add input::placeholder {
+  color: var(--iplan-faint);
+  font-weight: 400;
+  font-style: italic;
+  opacity: 1;
+}
+
+/* Tomorrow's row takes input too (the evening before): the same quiet fill. */
+.iplan-week-row.is-tomorrow { background: var(--iplan-wash); border-radius: var(--ik-r-row, 8px); }
+
+/* The day's hours in its head: a neutral chip, the warning hue when the
+ * day holds more than the setting says, and the word "over" with it. */
+.iplan-day-load { color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-day-load.is-over { color: var(--iplan-goal); background: var(--iplan-goal-soft); }
+.iplan-chip.iplan-time-chip { color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+
+/* The week's priorities above the days: one compact row of boxes. */
+.iplan-prio-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-2-3, 6px) 14px;
+  margin: 0 0 14px;
+  padding: var(--size-4-2, 8px) var(--size-4-3, 12px);
+  border-radius: var(--iplan-card-radius);
+  background: var(--iplan-surface);
+  box-shadow: var(--iplan-edge);
+  font-size: var(--ik-t-ui, 13.5px);
+}
+.iplan-prio-head { display: flex; align-items: baseline; gap: var(--size-4-2, 8px); }
+.iplan-prio-title { color: var(--iplan-paper); font-weight: 600; }
+.iplan-prio-count { color: var(--iplan-dim); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; }
+.iplan-prio-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-1, 4px) 14px; flex: 1 1 auto; }
+.iplan-prio-item { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); color: var(--iplan-paper); cursor: pointer; }
+.iplan-prio-item.is-done .iplan-prio-text { color: var(--iplan-dim); text-decoration: line-through; }
+.iplan-prio-empty { color: var(--iplan-faint); font-style: italic; }
+.iplan-prio-field { min-width: 220px; flex: 1 1 220px; }
+
+/* The day's highlight under its head. */
+.iplan-hl { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); margin: var(--size-2-3, 6px) 0 var(--size-2-1, 2px); }
+.iplan-hl-kicker { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-hl-line { display: flex; align-items: flex-start; gap: var(--size-2-3, 6px); font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-paper); font-weight: 500; }
+.iplan-hl-line input[type="checkbox"] { margin-top: var(--size-2-1, 2px); flex: none; }
+.iplan-hl-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.iplan-hl-line.is-done .iplan-hl-text { color: var(--iplan-dim); text-decoration: line-through; }
+.iplan-hl-line.is-legacy { color: var(--iplan-dim); font-weight: 400; }
+.iplan-week-list.is-legacy { color: var(--iplan-dim); }
+.iplan-prio-day { color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); margin-left: var(--size-2-3, 6px); }
+.iplan-hl-edit { flex: none; opacity: 0.6; }
+.iplan-hl-edit:hover, .iplan-hl-edit:focus-visible { opacity: 1; }
+.iplan-hl-set { align-self: flex-start; }
+
+@media (any-pointer: coarse) {
+  .iplan-root input.iplan-hl-input, .iplan-root input.iplan-prio-input { font-size: 16px; }
+  .iplan-prio-item, .iplan-hl-line { min-height: var(--ik-touch, 44px); align-items: center; }
+}
+
+/* the description: an Obsidian editor of the note's body (1.3.0) */
+.iplan-task-desc.has-editor { margin-top: 14px; }
+.iplan-task-desc-label { margin: 0 0 var(--size-4-1, 4px); color: var(--iplan-dim); }
+.iplan-task-desc-hint { display: none; margin: 0 0 var(--size-4-1, 4px); font-size: var(--ik-t-meta, 12px); font-style: italic; color: var(--iplan-faint); }
+.iplan-task-desc.is-empty .iplan-task-desc-hint { display: block; }
+.iplan-task-desc-editor {
+  min-height: 96px;
+  padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
+  margin-left: -8px;
+  border-radius: var(--ik-r-row, 8px);
+  box-shadow: inset 0 0 0 1px var(--iplan-hairline);
+  font-size: var(--ik-t-read, 15px);
+  cursor: text;
+  transition: box-shadow var(--iplan-quick);
+}
+.iplan-task-desc-editor:focus-within { box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-task-desc-editor .cm-editor { min-height: 88px; }
+.iplan-task-desc-editor .cm-scroller,
+.iplan-task-root .iplan-task-desc-editor .markdown-source-view.mod-cm6 .cm-scroller { padding: 0; }
+.iplan-task-root .iplan-task-desc-editor .markdown-source-view.mod-cm6 .cm-content { padding-top: var(--size-4-1, 4px); padding-bottom: var(--size-4-1, 4px); }
+.iplan-task-desc-editor .cm-sizer { margin: 0; max-width: none; }
+
+/* a project's goal under its name, in the pickers */
+.iplan-suggest-sub { font-size: var(--ik-t-meta, 12px); color: var(--text-muted); }
+
+/* === 1.4.0: Tasks and Speedies, the Today list ============================ *
+ * Calm rows (INKLINER): no filled colour behind text. The day's meter is the
+ * Output light (the Planner's stage), the project a small dot in the type
+ * colour, the highlight a quiet outlined badge. A Speedy is a word, never a
+ * colour. */
+.iplan-chip.iplan-speedy-chip { color: var(--iplan-dim); }
+.iplan-root button.iplan-speedy-chip, .iplan-tray-root button.iplan-speedy-chip { border: 0; cursor: pointer; font-family: var(--iplan-body), sans-serif; }
+.iplan-root button.iplan-speedy-chip:hover, .iplan-tray-root button.iplan-speedy-chip:hover { color: var(--iplan-paper); }
+.iplan-day-count.is-over { color: var(--iplan-goal); background: var(--iplan-goal-soft); }
+
+.iplan-today { display: flex; flex-direction: column; gap: var(--size-2-3, 6px); max-width: 860px; padding-top: 14px; }
+.iplan-today-time { align-self: flex-end; min-width: 260px; padding: var(--size-4-3, 12px) var(--size-4-4, 16px); margin-bottom: var(--size-4-2, 8px); display: flex; flex-direction: column; gap: var(--size-4-2, 8px); }
+.iplan-today-time-line { font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
+.iplan-today-time-num { font-size: var(--ik-t-read, 15px); font-weight: 600; color: var(--iplan-paper); }
+.iplan-today-split { color: var(--iplan-dim); }
+.iplan-today-note { font-size: var(--ik-t-meta, 12px); color: var(--iplan-goal); }
+
+.iplan-today-list, .iplan-today-bucket { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
+.iplan-today-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3, 12px);
+  min-height: var(--ik-touch, 44px);
+  padding: var(--size-4-2, 8px) 14px;
+  border-radius: var(--ik-r-row, 8px);
+  background: var(--iplan-surface);
+  box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline-subtle);
+  cursor: pointer;
+  transition: background-color var(--iplan-quick);
+}
+.iplan-today-row:hover { background: var(--iplan-surface-3); }
+.iplan-today-row.is-done .iplan-today-title { text-decoration: line-through; color: var(--iplan-faint); }
+.iplan-today-row.is-done button.iplan-check, .iplan-root .iplan-today-row button.iplan-check.is-done { background: var(--iplan-done); border-color: var(--iplan-done); }
+.iplan-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-read, 15px); font-weight: 500; color: var(--iplan-paper); }
+.iplan-today-row.is-speedy .iplan-today-title { font-size: var(--ik-t-ui, 13.5px); }
+.iplan-today-end { flex: none; display: flex; align-items: center; gap: 14px; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-today-project { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 1.17.1 (final pass, rule 19): the name inside the flex row ends in an ellipsis (a flex box cuts its text bare) */
+.iplan-today-project > :not(.iplan-today-project-icon) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-today-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--iplan-faint); }
+.iplan-today-dot.is-project { background: var(--iplan-project-ink, var(--iplan-teams)); }
+.iplan-today-dur { min-width: 64px; text-align: right; }
+.iplan-today-empty, .iplan-today-bucket-empty { padding: 10px var(--size-4-1, 4px); color: var(--iplan-dim); }
+.iplan-today-speedies { margin-top: 14px; display: flex; flex-direction: column; gap: var(--size-4-2, 8px); }
+.iplan-today-section { gap: var(--size-4-2, 8px); }
+.iplan-today-hint { color: var(--iplan-dim); margin-top: -4px; }
+.iplan-today-bucket { padding-top: var(--size-4-1, 4px); }
+.iplan-today-bucket-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-1, 4px) var(--size-4-2, 8px); min-height: 32px; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-paper); }
+.iplan-today-bucket-icon { display: inline-flex; color: var(--iplan-dim); }
+.iplan-today-bucket-icon svg { width: 14px; height: 14px; }
+.iplan-today-bucket-name { font-weight: 600; }
+.iplan-today-bucket-when { color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-today-bucket-head.is-over .iplan-today-bucket-when { color: var(--iplan-goal); }
+.iplan-today-bucket-head .iplan-today-do { margin-left: auto; }
+.iplan-today-bucket.is-loose .iplan-today-bucket-name { color: var(--iplan-dim); font-weight: 500; }
+.iplan-root button.iplan-today-link { all: unset; cursor: pointer; color: var(--iplan-paper); text-decoration: underline; text-decoration-color: var(--iplan-line-rest); }
+.iplan-today-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: var(--size-4-2, 8px) 14px; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
+.iplan-today-foot-count { color: var(--iplan-paper); font-weight: 600; }
+.iplan-today-foot .ik-btn { margin-left: auto; }
+.iplan-today-move svg { width: 14px; height: 14px; }
+
+/* Do my Speedies: the block as a quick checklist */
+.iplan-batch-count { font-size: var(--ik-t-read, 15px); font-weight: 600; color: var(--iplan-paper); margin: var(--size-2-1, 2px) 0 10px; }
+.iplan-batch-list { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
+.iplan-batch-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: var(--size-2-3, 6px) 10px; border-radius: var(--ik-r-row, 8px); cursor: pointer; }
+.iplan-batch-row[aria-selected="true"] { background: var(--iplan-wash-2); }
+.iplan-batch-row.is-done .iplan-batch-title { text-decoration: line-through; color: var(--iplan-faint); }
+.iplan-quick-add .iplan-batch-row button.iplan-check {
+  all: unset; cursor: pointer; flex: none; width: 16px; height: 16px; border: 1.5px solid var(--iplan-dim); border-radius: 50%; box-sizing: border-box;
+}
+.iplan-quick-add .iplan-batch-row.is-done button.iplan-check { background: var(--iplan-done); border-color: var(--iplan-done); }
+.iplan-batch-title { flex: 1 1 auto; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-paper); }
+.iplan-batch-time { color: var(--iplan-dim); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; }
+.iplan-batch-keys.ik-hints--bar { margin-top: var(--size-4-3, 12px); }
+/* 1.6.0 (review #23): the focused row wears a 3 px marker caret on its
+ * left edge, not a ring round the whole row; the row's wash says it is
+ * the one chosen. The marker's one small sign in the view. */
+.iplan-batch-row, .iplan-today-row { position: relative; }
+:is(.iplan-quick-add, .iplan-root) :is(.iplan-batch-row, .iplan-today-row):focus-visible { outline: none; box-shadow: none; }
+.iplan-batch-row:focus-visible::before, .iplan-today-row:focus-visible::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--iplan-paper);
+}
+.iplan-today-row:focus-visible { background: var(--iplan-surface-3); box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline-subtle); }
+
+
+/* the highlight slot (1.6.0, review #16): the day's one focus, on top,
+ * the largest thing on the Today list; no colour, the size says it */
+.iplan-today-hl { display: flex; flex-direction: column; gap: var(--size-2-3, 6px); padding: var(--size-4-1, 4px) 0 10px; }
+.iplan-today-hl-kicker { color: var(--iplan-dim); }
+.iplan-today-hl-line { display: flex; align-items: center; gap: var(--size-4-3, 12px); min-height: 36px; }
+.iplan-today-hl-text { flex: 1 1 auto; min-width: 0; font-size: var(--ik-t-title, 22px); font-weight: 600; line-height: 28px; letter-spacing: -0.01em; color: var(--iplan-paper); overflow-wrap: anywhere; }
+.iplan-today-hl.is-done .iplan-today-hl-text { text-decoration: line-through; color: var(--iplan-faint); }
+.iplan-today-hl .iplan-today-hl-edit { flex: none; }
+.iplan-root .iplan-today-hl button.iplan-check.is-done { background: var(--iplan-done); border-color: var(--iplan-done); }
+
+@container iplan (max-width: 700px) {
+  .iplan-today-time { align-self: stretch; min-width: 0; }
+  .iplan-today-project { display: none; }
+  .iplan-today-dur { min-width: 0; }
+  .iplan-today-row { padding: var(--size-4-2, 8px) 10px; }
+}
+@media (any-pointer: coarse) {
+  .iplan-today { padding-bottom: 96px; }
+  .iplan-today-row, .iplan-batch-row { min-height: var(--ik-touch, 44px); }
+}
+
+/* 1.6.2: the hidden names inkTooltips gives containers stay hidden */
+span[id^="iplan-label-"][hidden], .iplan-root span[id^="iplan-label-"][hidden] { display: none; }
+
+/* ============================================================ 1.8.0 ===
+ * The settings tab on the ICOR kit (vendor/icor-kit-settings.css draws the
+ * page: header, groups, rows, connection blocks, the folded Advanced). Here
+ * only what the Planner adds: the Connections heading with Sync now, the
+ * blocks closer together, the setup rows inside a block (email, Outlook) and
+ * their own fold, and the calendar dialog's colours. Tokens only. */
+.ik-set .ik-set-group.iplan-set-heading { margin-bottom: var(--size-4-2, 8px); }
+.ik-set .iplan-set-heading .ik-set-group__head { flex-wrap: wrap; }
+.ik-set .iplan-set-sync { margin-left: auto; font-size: var(--ik-t-meta, 12px); font-weight: 400; color: var(--ik-text-2, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.ik-set .iplan-set-conns { margin: 0 0 var(--ik-set-gap, 28px); }
+.ik-set .iplan-set-conns > .ik-set-connect { margin-bottom: var(--size-4-3, 12px); }
+.ik-set .iplan-set-conns > .ik-set-connect:last-child { margin-bottom: 0; }
+/* the rows a block asks before it connects: one divider above the first */
+.ik-set .iplan-conn-setup { position: relative; }
+.ik-set .iplan-conn-setup > .ik-set-row.setting-item:first-child::before,
+.ik-set .iplan-conn-setup > .iplan-conn-fold::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--ik-border, var(--background-modifier-border));
+}
+.ik-set .iplan-conn-setup .ik-set-row__sub .ik-set-link { margin-left: var(--size-2-1, 2px); }
+/* a block's own fold (Server details, Use my own Microsoft app): no card of its own */
+.ik-set .iplan-conn-fold.ik-set-advanced { position: relative; margin: 0; }
+.ik-set .iplan-conn-fold > .ik-set-advanced__summary { margin: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.ik-set .iplan-conn-fold > .ik-set-advanced__body { padding-top: 0; }
+.ik-set .iplan-conn-note { padding: var(--size-4-1, 4px) var(--size-4-4, 16px) 10px; font-size: var(--ik-t-meta, 12px); line-height: 16px; color: var(--ik-text-2, var(--text-muted)); }
+/* a disabled switch: the kit's toggle, inert and quieter */
+.ik-set .checkbox-container.is-disabled { pointer-events: none; opacity: 0.45; }
+/* the calendar dialog: where each provider keeps its address, and the colours as an edge */
+.iplan-cal-modal .iplan-cal-modal-said:empty { display: none; }
+.iplan-cal-modal .iplan-cal-modal-said.is-failed { color: var(--iplan-overdue); font-size: var(--ik-t-meta, 12px); margin: var(--size-4-1, 4px) 0; }
+.iplan-cal-modal ul.iplan-cal-help { margin: 0 0 var(--size-4-2, 8px); padding-left: 18px; font-size: var(--ik-t-meta, 12px); line-height: 18px; color: var(--iplan-dim); }
+.iplan-cal-swatches.ik-seg > button { padding-left: 9px; border-left: 3px solid var(--iplan-event); }
+.iplan-cal-swatches.ik-seg > button.iplan-swatch-1 { border-left-color: var(--iplan-cal-1); }
+.iplan-cal-swatches.ik-seg > button.iplan-swatch-2 { border-left-color: var(--iplan-cal-2); }
+.iplan-cal-swatches.ik-seg > button.iplan-swatch-3 { border-left-color: var(--iplan-cal-3); }
+.iplan-cal-swatches.ik-seg > button.iplan-swatch-4 { border-left-color: var(--iplan-cal-4); }
+
+/* ---------------------------------------------------- calendar lens ---- */
+/* 1.11.0: the same days in hours. 52px an hour, opening at 7:30; the hours
+ * outside the working day darker, a dashed line at the split, a now line on
+ * today. Events are filled with their calendar's colour and read-only;
+ * tasks are drawn over their share of a gap with a dashed edge, routines
+ * with a dotted one. The amber is the warning hue the Planner already uses
+ * (--iplan-goal), never the marker. */
+.iplan-root.is-calendar { overflow: hidden; padding-bottom: var(--size-4-4, 16px); }
+.iplan-root > .iplan-hours { flex: 1 1 auto; }
+.iplan-lens { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); }
+.iplan-hours-range.ik-seg { margin-left: auto; flex: none; }
+.iplan-hours {
+  --iplan-hours-px: 52px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--size-4-3, 12px);
+}
+.iplan-hours-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.iplan-hours-head, .iplan-hours-body {
+  display: grid;
+  grid-template-columns: 52px var(--iplan-hours-cols, 1fr);
+}
+.iplan-hours-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--background-primary);
+  border-bottom: 1px solid var(--iplan-hairline);
+}
+.iplan-hours-dayhead { padding: var(--size-4-2, 8px) var(--size-4-2, 8px) var(--size-2-3, 6px); min-width: 0; }
+.iplan-hours-dayhead.is-today { background: var(--iplan-wash); }
+.iplan-hours-dayline { display: flex; align-items: baseline; gap: var(--size-2-3, 6px); font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
+.iplan-hours-dayhead.is-today .iplan-hours-dayline { color: var(--iplan-paper); font-weight: 600; }
+.iplan-hours-allday { display: flex; flex-wrap: wrap; gap: var(--size-4-1, 4px); margin-top: var(--size-4-1, 4px); min-height: 0; }
+.iplan-root button.iplan-hours-allday-chip {
+  height: 20px;
+  padding: 0 var(--size-2-3, 6px);
+  border: 0;
+  border-radius: var(--ik-r-chip, 6px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-paper);
+  background: color-mix(in srgb, var(--iplan-feed, var(--iplan-event)) 24%, var(--iplan-surface));
+  box-shadow: inset 2px 0 0 var(--iplan-feed, var(--iplan-event));
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iplan-hours-habits {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--size-2-3, 6px);
+  border-radius: var(--ik-r-chip, 6px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+  outline: 1px dotted var(--iplan-line-rest);
+  outline-offset: -1px;
+  font-variant-numeric: tabular-nums;
+}
+.iplan-hours-body { position: relative; height: calc(24 * var(--iplan-hours-px)); }
+.iplan-hours-gutter { position: relative; }
+.iplan-hours-hour {
+  position: absolute;
+  top: var(--iplan-hours-top, 0);
+  right: 8px;
+  transform: translateY(-50%);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.iplan-hours-col { position: relative; min-width: 0; box-shadow: inset 1px 0 0 var(--iplan-hairline); }
+.iplan-hours-col > * { position: absolute; top: var(--iplan-hours-top, 0); height: var(--iplan-hours-h, 0); }
+/* the working hours are lifted on the card surface; the hours outside them
+ * (and lunch) stay on the darker ground of the pane */
+.iplan-hours-work { left: 0; right: 0; background: var(--iplan-surface); pointer-events: none; }
+.iplan-hours-col.is-today > .iplan-hours-work { background: color-mix(in srgb, var(--iplan-paper) 4%, var(--iplan-surface)); }
+.iplan-hours-col > .iplan-hours-lines {
+  left: 0;
+  right: 0;
+  height: 100%;
+  background-image: linear-gradient(var(--iplan-hairline) 1px, transparent 1px);
+  background-size: 100% var(--iplan-hours-px);
+  pointer-events: none;
+}
+.iplan-hours-split { left: 0; right: 0; height: 0; border-top: 1px dashed var(--iplan-line-rest); pointer-events: none; }
+.iplan-hours-gap { left: 2px; right: 2px; border-radius: var(--ik-r-chip, 6px); }
+.iplan-hours-gap.is-drop { background: color-mix(in srgb, var(--iplan-paper) 6%, transparent); }
+.iplan-hours-gap.is-over { box-shadow: inset -2px 0 0 var(--iplan-warn); }
+.iplan-hours-over {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-warn);
+  font-variant-numeric: tabular-nums;
+}
+.iplan-hours-event, .iplan-hours-item, .iplan-hours-squeeze, .iplan-hours-ghost {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px var(--size-2-3, 6px);
+  border-radius: var(--ik-r-chip, 6px);
+  font-size: var(--ik-t-meta, 12px);
+  line-height: 15px;
+  overflow: hidden;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.iplan-hours-event {
+  --iplan-hours-lane: 0;
+  --iplan-hours-lanes: 1;
+  left: calc(2px + (100% - 4px) * var(--iplan-hours-lane) / var(--iplan-hours-lanes));
+  width: calc((100% - 4px) / var(--iplan-hours-lanes) - 2px);
+  z-index: 1;
+  color: var(--iplan-paper);
+  background: color-mix(in srgb, var(--iplan-feed, var(--iplan-event)) 24%, var(--iplan-surface));
+  box-shadow: inset 2px 0 0 var(--iplan-feed, var(--iplan-event));
+}
+.iplan-hours-event.iplan-cal-1, .iplan-hours-allday-chip.iplan-cal-1 { --iplan-feed: var(--iplan-cal-1); }
+.iplan-hours-event.iplan-cal-2, .iplan-hours-allday-chip.iplan-cal-2 { --iplan-feed: var(--iplan-cal-2); }
+.iplan-hours-event.iplan-cal-3, .iplan-hours-allday-chip.iplan-cal-3 { --iplan-feed: var(--iplan-cal-3); }
+.iplan-hours-event.iplan-cal-4, .iplan-hours-allday-chip.iplan-cal-4 { --iplan-feed: var(--iplan-cal-4); }
+.iplan-hours-item {
+  left: 3px;
+  right: 3px;
+  z-index: 2;
+  color: var(--iplan-paper);
+  background: var(--iplan-surface);
+  outline: 1px dashed var(--iplan-line-rest);
+  outline-offset: -1px;
+}
+.iplan-hours-item.is-routine { outline-style: dotted; outline-color: var(--iplan-output); }
+.iplan-hours-item.is-laned {
+  left: calc(2px + (100% - 4px) * var(--iplan-hours-lane) / var(--iplan-hours-lanes));
+  right: auto;
+  width: calc((100% - 4px) / var(--iplan-hours-lanes) - 2px);
+}
+.iplan-hours-item.is-done .iplan-hours-title { text-decoration: line-through; color: var(--iplan-dim); }
+.iplan-hours-item.is-dragging { opacity: 0.4; }
+.iplan-hours-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-hours-meta { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iplan-hours-event.is-short .iplan-hours-meta, .iplan-hours-item.is-short .iplan-hours-meta { display: none; }
+.iplan-hours-event.is-short, .iplan-hours-item.is-short { padding-top: 1px; padding-bottom: 1px; }
+.iplan-hours-col > .iplan-hours-squeeze {
+  left: 3px;
+  right: 3px;
+  height: 22px;
+  z-index: 2;
+  flex-direction: row;
+  align-items: center;
+  color: var(--iplan-warn);
+  background: color-mix(in srgb, var(--iplan-warn) 12%, var(--iplan-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iplan-warn) 45%, transparent);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.iplan-hours-ghost {
+  left: 3px;
+  right: 3px;
+  z-index: 4;
+  pointer-events: none;
+  outline: 1px dashed var(--iplan-paper);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--iplan-paper) 6%, transparent);
+}
+.iplan-hours-ghost.is-squeezed { outline-color: var(--iplan-warn); }
+.iplan-hours-col > .iplan-hours-now { left: 0; right: 0; height: 0; z-index: 5; border-top: 1.5px solid var(--iplan-paper); pointer-events: none; }
+.iplan-hours-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--iplan-paper);
+}
+.iplan-hours-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-2-3, 6px) 14px;
+  margin-top: 10px;
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+}
+.iplan-hours-key { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); }
+.iplan-hours-key::before { content: ""; width: 14px; height: 10px; border-radius: 3px; }
+.iplan-hours-key.is-event::before { background: color-mix(in srgb, var(--iplan-event) 24%, var(--iplan-surface)); box-shadow: inset 2px 0 0 var(--iplan-event); }
+.iplan-hours-key.is-task::before { outline: 1px dashed var(--iplan-line-rest); outline-offset: -1px; }
+.iplan-hours-key.is-routine::before { outline: 1px dotted var(--iplan-output); outline-offset: -1px; }
+.iplan-hours.is-narrow .iplan-hours-head, .iplan-hours.is-narrow .iplan-hours-body { grid-template-columns: 44px 1fr; }
+.iplan-hours.is-narrow .iplan-hours-scroll { touch-action: pan-y; }
+/* The glide between the lenses has no rules here: the names and the
+ * timing are set from main.js (runLensTransition), so the stylesheet keeps
+ * to widely available CSS. */
+
+
+/* ======================================================== 1.12.0 ======= *
+ * The overhaul: one head per view, the Weekly Goals band, the Highlight,
+ * the day's load, the tray inside the view, the pickers, the add field and
+ * the Calendar's task rail. Radii: keys 5, chips 6, rows 8, buttons 10,
+ * cards 14, panels 18. The marker is the Highlight's ring and star only. */
+
+/* ---- reset for the plain buttons drawn here (Obsidian styles <button>) */
+/* 1.12.1: :where() keeps this at one class and one element, so a later
+ * button.iplan-x rule wins; Obsidian's buttons do not wrap, these do */
+:where(.iplan-root, .iplan-tray-root, .iplan-picker, .iplan-body) button:is(.iplan-card-title, .iplan-card-more, .iplan-slot-empty,
+  .iplan-wkfold, .iplan-wg-chip, .iplan-help, .iplan-vsw, .iplan-dock-close, .iplan-choose-hl, .iplan-routine-row, .iplan-daystrip-day) {
+  appearance: none;
+  -webkit-appearance: none;
+  height: auto;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+/* ---- the head of every view: the toolbar, then the title and its status */
+.iplan-masthead .iplan-toolbar { margin-top: 0; padding-bottom: 0; border-bottom: none; }
+.iplan-masthead .iplan-title-row { flex-wrap: wrap; align-items: baseline; gap: var(--size-4-1, 4px) var(--size-4-3, 12px); margin-top: 14px; }
+.iplan-title-row h1 { display: flex; align-items: center; gap: var(--size-2-3, 6px); margin: 0; white-space: nowrap; }
+.iplan-status { font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); font-variant-numeric: tabular-nums; min-width: 0; }
+.iplan-status b { color: var(--iplan-paper); font-weight: 500; }
+.iplan-over { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); color: var(--iplan-warn-text); font-weight: 500; }
+.iplan-over-icon { display: inline-flex; }
+.iplan-over-icon svg { width: 13px; height: 13px; }
+.iplan-head-end { margin-left: auto; display: flex; align-items: center; gap: var(--size-4-2, 8px); align-self: center; }
+button.iplan-vsw { display: none; align-items: center; gap: var(--size-4-1, 4px); padding: 0 var(--size-4-1, 4px) 0 0; border-radius: var(--ik-r-chip, 6px); font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
+.iplan-vsw-icon { display: inline-flex; color: var(--iplan-dim); }
+.iplan-vsw-icon svg { width: 18px; height: 18px; }
+.iplan-hmore { display: none; }
+
+/* the "?" beside a title or a head: its words below it, on press or hover */
+.iplan-help-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+button.iplan-help {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--ik-r-chip, 6px);
+  color: var(--iplan-dim);
+  font-size: var(--ik-t-meta, 12px);
+  font-weight: 600;
+  text-align: center;
+}
+button.iplan-help:hover, button.iplan-help[aria-expanded="true"] { background: var(--iplan-wash); color: var(--iplan-paper); }
+.iplan-help-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -4px;
+  z-index: 30;
+  width: max-content;
+  max-width: min(280px, 80vw);
+  padding: var(--size-4-2, 8px) 10px;
+  border-radius: var(--ik-r-row, 8px);
+  background: var(--iplan-surface-3);
+  box-shadow: var(--iplan-float);
+  font-size: var(--ik-t-meta, 12px);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  color: var(--iplan-paper);
+}
+button.iplan-help[aria-expanded="true"] + .iplan-help-tip,
+button.iplan-help:hover + .iplan-help-tip { display: block; }
+
+/* a phone-wide view: the title is the switch, the rest goes into ⋯ */
+@container iplan (max-width: 419px) {
+  .iplan-root { padding: var(--size-4-3, 12px) var(--size-4-3, 12px) var(--size-4-6, 24px); }
+  .iplan-masthead .iplan-pages, .iplan-masthead .iplan-lens, .iplan-masthead .iplan-nav-today { display: none; }
+  .iplan-title-row h1 > .iplan-title-text { display: none; }
+  .iplan-title-row h1 > button.iplan-vsw { display: inline-flex; }
+  .iplan-masthead .iplan-hmore { display: inline-grid; }
+  .iplan-head-end .iplan-focusmap { display: none; }
+  .iplan-masthead .iplan-title-row { margin-top: var(--size-4-2, 8px); gap: var(--size-4-1, 4px) 10px; }
+  .iplan-masthead .ik-btn .ik-key { display: none; }
+}
+
+/* ---- the Weekly Goals head above the days ------------------------------ */
+.iplan-wghead { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-4-2, 8px) 10px; margin-top: 18px; min-width: 0; }
+.iplan-wghead-title { display: inline-flex; align-items: center; gap: 7px; font-size: var(--ik-t-section, 13px); font-weight: 600; color: var(--iplan-paper); white-space: nowrap; }
+.iplan-wghead-star, .iplan-wg-chip-star, .iplan-card-label-star, .iplan-today-star, .iplan-rail-star { display: inline-flex; flex: none; }
+.iplan-wghead-star svg { width: 14px; height: 14px; }
+/* 1.18.0: the rail's badge fills only a Weekly Goal's star; a task's or a habit's icon stays a line drawing */
+:is(.iplan-wghead-star, .iplan-wg-chip-star, .iplan-card-label-star, .iplan-today-star, .iplan-rail-star:not(.iplan-type-badge), .iplan-rail-star.iplan-type-badge.is-goal, .iplan-card-icon.is-star, .iplan-picker-row-icon.is-star) svg { fill: currentColor; }
+.iplan-wghead-count { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.iplan-pips { display: inline-flex; gap: 3px; }
+.iplan-pip { display: block; width: 14px; height: 4px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--iplan-line-rest); }
+.iplan-pip.is-set { background: color-mix(in srgb, var(--iplan-paper) 35%, transparent); box-shadow: none; }
+.iplan-pip.is-done { background: var(--iplan-paper); box-shadow: none; }
+.iplan-wghead-more { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); white-space: nowrap; }
+.iplan-wghead-noday { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-2-3, 6px); min-width: 0; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+button.iplan-wg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 220px;
+  min-width: 0;
+  padding: 0 var(--size-4-2, 8px);
+  border-radius: var(--ik-r-chip, 6px);
+  background: var(--iplan-surface);
+  box-shadow: 0 0 0 1px var(--iplan-line-rest);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-paper);
+  white-space: nowrap;
+  /* 1.25.0 (ICOR-83, flow qualification F06-04): the pointer, as every button the Planner draws; it still drags */
+  cursor: pointer;
+}
+button.iplan-wg-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.iplan-wg-chip-star svg { width: 12px; height: 12px; }
+.iplan-wghead-sp { flex: 1; }
+
+/* ---- a day's head: its name and date, the load meter ------------------- */
+.iplan-day-head { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--size-2-3, 6px); }
+h2.iplan-day-h { display: flex; align-items: baseline; gap: var(--size-2-3, 6px); margin: 0; font-size: var(--ik-t-meta, 12px); font-weight: 400; color: var(--iplan-dim); white-space: nowrap; }
+h2.iplan-day-h .iplan-day-name { font-size: var(--ik-t-read, 15px); font-weight: 600; color: var(--iplan-paper); }
+.iplan-day-now.ik-chip { align-self: center; }
+.iplan-load { display: flex; flex-direction: column; gap: var(--size-4-1, 4px); min-width: 0; }
+.iplan-load-meter, .iplan-loadcard-meter { position: relative; display: flex; overflow: hidden; height: 4px; border-radius: 2px; background: var(--iplan-wash-2); }
+.iplan-load-meter > i, .iplan-loadcard-meter > i { display: block; height: 100%; background: var(--iplan-dim); }
+.iplan-load-meter > i.iplan-load-ov, .iplan-loadcard-meter > i.is-over { margin-left: var(--size-2-1, 2px); background: var(--iplan-warn); }
+.iplan-loadcard-meter > i.is-speedy, .iplan-loadcard-legend i.is-speedy { margin-left: var(--size-2-1, 2px); background: repeating-linear-gradient(90deg, var(--iplan-dim) 0 2px, transparent 2px 4px); }
+.iplan-load-text { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.iplan-load-text.iplan-over { display: flex; }
+.iplan-load-text .iplan-over-icon svg { width: 12px; height: 12px; }
+
+/* ---- the band: a workday's Weekly Goal --------------------------------- */
+.iplan-slot { display: flex; flex-direction: column; min-width: 0; padding: 0 0 var(--size-4-2, 8px); }
+.iplan-board:not(.is-day) .iplan-day:not(.is-weekend) > .iplan-slot { min-height: 66px; }
+.iplan-slot.is-drop > * { background: var(--iplan-wash); }
+button.iplan-slot-empty {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+  padding: var(--size-2-3, 6px);
+  border: 1px dashed var(--iplan-line-rest);
+  border-radius: var(--ik-r-row, 8px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+  text-align: center;
+  transition: background-color var(--iplan-quick), color var(--iplan-quick);
+}
+button.iplan-slot-empty:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+
+/* ---- a folded weekend day: a 48px strip --------------------------------- */
+button.iplan-wkfold {
+  grid-column: var(--iplan-col, auto);
+  grid-row: 1 / -1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-4-1, 4px);
+  min-width: 0;
+  padding: var(--size-4-1, 4px) 0;
+  border-radius: var(--ik-r-btn, 10px);
+  color: var(--iplan-dim);
+  font-size: var(--ik-t-meta, 12px);
+  text-align: center;
+  position: relative;
+  z-index: 2;
+}
+button.iplan-wkfold:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+.iplan-wkfold-date { font-size: var(--ik-t-read, 15px); font-weight: 600; color: var(--iplan-paper); }
+.iplan-wkfold-load, .iplan-wkfold-ev { font-size: var(--ik-t-meta, 12px); line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---- lanes: four cards, then "+2 more" --------------------------------- */
+.iplan-lane button.iplan-lane-more { justify-content: flex-start; flex: none; background: var(--iplan-wash); color: var(--iplan-dim); }
+.iplan-lane button.iplan-lane-more:hover { background: var(--iplan-wash-2); color: var(--iplan-paper); }
+
+/* ---- the task card (1.12.0): rows' radius, room for its ⋯ --------------- */
+.iplan-card {
+  position: relative;
+  gap: var(--size-4-2, 8px);
+  min-width: 0;
+  padding: var(--size-4-2, 8px) var(--size-4-2, 8px) var(--size-4-2, 8px) 9px;
+  border-radius: var(--ik-r-row, 8px);
+}
+.iplan-card.is-goal { box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-line-rest); }
+.iplan-card.is-highlight, .iplan-card.is-highlight:hover { box-shadow: var(--iplan-edge), 0 0 0 1.5px var(--iplan-hl-ring); }
+.iplan-card.is-highlight.is-done, .iplan-card.is-highlight.is-done:hover { box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline); }
+.iplan-card-body { display: flex; flex-direction: column; gap: 5px; }
+.iplan-card button.iplan-card-title {
+  display: -webkit-box;
+  width: 100%;
+  padding: 0 18px 0 0;
+  border-radius: 4px;
+  font-size: var(--ik-t-section, 13px);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--iplan-paper);
+  overflow-wrap: anywhere;
+}
+.iplan-card.is-highlight button.iplan-card-title { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.iplan-card.is-done button.iplan-card-title { color: var(--iplan-dim); }
+.iplan-card button.iplan-card-title:focus-visible { outline: 1.5px solid var(--iplan-paper); outline-offset: 2px; }
+.iplan-card-label { display: flex; align-items: center; gap: 5px; font-size: var(--ik-t-meta, 12px); font-weight: 600; line-height: 14px; color: var(--iplan-dim); }
+.iplan-card-label-star { color: var(--iplan-hl-ring); }
+.iplan-card-label-star svg { width: 12px; height: 12px; }
+.iplan-card-meta { gap: var(--size-4-1, 4px) var(--size-2-3, 6px); margin-top: 0; min-width: 0; }
+.iplan-card-icon { display: inline-flex; }
+.iplan-card-icon svg, .iplan-card-flag-icon svg, .iplan-card-project-icon svg { width: 12px; height: 12px; }
+.iplan-card-icon.is-star { color: var(--iplan-paper); }
+.iplan-card-dur { white-space: nowrap; }
+.iplan-card-flag { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); font-weight: 500; white-space: nowrap; }
+.iplan-card-flag-icon { display: inline-flex; }
+.iplan-card-meta > .iplan-card-source { margin-left: auto; }
+.iplan-card-project { display: flex; align-items: center; gap: var(--size-4-1, 4px); min-width: 0; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-card-project-icon { display: inline-flex; flex: none; color: var(--iplan-teams); }
+.iplan-card-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.iplan-card button.iplan-card-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--ik-r-chip, 6px);
+  background: var(--iplan-surface-2);
+  color: var(--iplan-dim);
+  opacity: 0;
+  transition: opacity var(--iplan-quick);
+}
+.iplan-card button.iplan-card-more svg { width: 15px; height: 15px; }
+.iplan-card:hover button.iplan-card-more, .iplan-card:focus-within button.iplan-card-more { opacity: 1; }
+.iplan-card button.iplan-card-more:hover { color: var(--iplan-paper); }
+@media (hover: none) { .iplan-card button.iplan-card-more { opacity: 1; } }
+
+/* ---- Day and Today: the day's load on top ----------------------------- */
+.iplan-day-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: var(--size-4-4, 16px); }
+/* 1.17.1 (final pass, rule 14): the first section under the day's load card starts 16 px below it, not 6 */
+.iplan-day-top + .iplan-today-section { margin-top: var(--size-4-4, 16px); }
+/* 1.12.1: only the load on top now (the Highlight is in the list), as wide
+ * as the list under it: the Day view's column, the Today list */
+.iplan-root > .iplan-day-top { width: 100%; max-width: 720px; margin-inline: auto; }
+.iplan-loadcard { display: flex; flex-direction: column; gap: var(--size-4-2, 8px); min-width: 0; padding: var(--size-4-3, 12px) 14px; border-radius: var(--ik-r-card, 14px); background: var(--iplan-surface); box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline); }
+.iplan-loadcard-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--size-4-1, 4px) var(--size-4-2, 8px); font-size: var(--ik-t-meta, 12px); }
+.iplan-loadcard-big { font-size: var(--ik-t-read, 15px); font-weight: 600; color: var(--iplan-paper); font-variant-numeric: tabular-nums; }
+.iplan-loadcard-tx { color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-loadcard-meter { height: 6px; border-radius: 3px; }
+.iplan-loadcard-legend { display: flex; flex-wrap: wrap; gap: var(--size-2-3, 6px) 14px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-loadcard-legend > span { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); }
+.iplan-loadcard-note { margin-top: var(--size-4-2, 8px); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-loadcard-legend i { display: block; width: 8px; height: 8px; border-radius: 2px; background: var(--iplan-dim); }
+.iplan-loadcard-legend i.is-speedy { margin-left: 0; }
+.iplan-loadcard-legend i.is-over { background: var(--iplan-warn); }
+
+/* ---- Today's rows ------------------------------------------------------- */
+.iplan-today-star { color: var(--iplan-paper); }
+.iplan-today-star svg { width: 13px; height: 13px; }
+.iplan-today-missed { font-size: var(--ik-t-meta, 12px); font-weight: 500; color: var(--iplan-dim); white-space: nowrap; }
+.iplan-today-source { display: inline-flex; flex: none; }
+.iplan-today-left { margin-top: var(--size-4-2, 8px); }
+
+/* ---- an empty view: a badge, a line, a sentence, what to do ------------ */
+.iplan-empty { display: flex; flex-direction: column; align-items: center; gap: var(--size-2-3, 6px); padding: 40px var(--size-4-5, 20px); text-align: center; color: var(--iplan-dim); }
+.iplan-empty-badge { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-bottom: var(--size-4-2, 8px); border-radius: var(--ik-r-btn, 10px); background: var(--iplan-wash); color: var(--iplan-dim); }
+.iplan-empty-badge svg { width: 20px; height: 20px; }
+.iplan-empty-title { font-size: var(--ik-t-ui, 13.5px); font-weight: 600; color: var(--iplan-paper); }
+.iplan-empty-text { max-width: 46ch; font-size: var(--ik-t-ui, 13.5px); line-height: 1.45; }
+.iplan-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--size-4-2, 8px); margin-top: 10px; }
+
+/* ---- the tray inside the Planner's view ---------------------------------- *
+ * Docked on the right at 1200px and wider; narrower, over the view with a
+ * shadow, closed by its x or Esc. */
+.iplan-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.iplan-body > .view-content, .iplan-body > .iplan-root { flex: 1 1 auto; min-width: 0; height: auto; }
+.iplan-dock { position: relative; display: flex; flex-direction: column; flex: 0 0 336px; width: 336px; max-width: 100%; min-height: 0; border-left: 1px solid var(--iplan-hairline); background: var(--background-primary); }
+.iplan-dock[hidden] { display: none; }
+.iplan-body.is-tray-over > .iplan-dock { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; border-left: 0; box-shadow: var(--iplan-float); }
+.iplan-dock > .iplan-tray-embedded { flex: 1 1 auto; min-height: 0; height: auto; overflow-y: auto; }
+button.iplan-dock-close { display: none; align-self: flex-end; place-items: center; width: 28px; height: 28px; margin: var(--size-4-2, 8px) var(--size-4-2, 8px) 0 0; padding: 0; border-radius: var(--ik-r-row, 8px); color: var(--iplan-dim); opacity: 0.7; }
+button.iplan-dock-close svg { width: 16px; height: 16px; }
+button.iplan-dock-close:hover { opacity: 1; background: var(--iplan-wash); }
+.iplan-body.is-tray-over button.iplan-dock-close { display: inline-grid; }
+.iplan-tray-goal-where { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-tray-goal-missed { color: var(--iplan-dim); font-weight: 500; }
+.iplan-tray-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2, 8px); margin-top: var(--size-4-3, 12px); padding-top: 10px; border-top: 1px solid var(--iplan-hairline); }
+.iplan-suggest .iplan-action-icon, .iplan-suggest svg { color: var(--iplan-ai); }
+
+/* ---- the pickers: a field, groups of rows, the keys at the foot -------- */
+.modal.iplan-picker-modal { width: 600px; max-width: calc(100vw - 32px); padding: var(--size-2-3, 6px); border-radius: var(--ik-r-card, 14px); }
+.iplan-picker { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+.iplan-picker-title { margin: 0; padding: 10px var(--size-4-3, 12px) var(--size-2-3, 6px); font-size: var(--ik-t-ui, 13.5px); font-weight: 600; color: var(--iplan-paper); }
+.iplan-picker-field.ik-field { display: flex; align-items: center; gap: var(--size-4-2, 8px); height: 40px; margin: 0 var(--size-2-3, 6px); }
+.iplan-picker-find-icon { display: inline-flex; color: var(--iplan-dim); }
+.iplan-picker-find-icon svg { width: 16px; height: 16px; }
+.iplan-picker input.iplan-picker-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; font-size: var(--ik-t-read, 15px); color: var(--iplan-paper); }
+.iplan-picker-list { max-height: min(470px, 60vh); overflow-y: auto; padding: var(--size-4-1, 4px); }
+.iplan-picker-group-head { padding: 10px 10px var(--size-4-1, 4px); font-size: var(--ik-t-meta, 12px); font-weight: 600; color: var(--iplan-dim); }
+.iplan-picker-note, .iplan-picker-empty { padding: 0 10px var(--size-2-3, 6px); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+/* 1.16.0 (INKLINERL rule 17): a two-line row (title, then "Not done · Thu · afternoon")
+ * keeps its star and its source mark on the first line, never centred on both. */
+.iplan-picker-row { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; min-width: 0; padding: var(--size-2-3, 6px) 10px; border-radius: var(--ik-r-row, 8px); cursor: pointer; }
+.iplan-picker-row.is-active { background: var(--iplan-wash-2); box-shadow: var(--iplan-edge); }
+.iplan-picker-row-icon { display: inline-flex; align-items: center; flex: none; height: 20px; color: var(--iplan-dim); }
+.iplan-picker-row > .iplan-source-mark { flex: none; margin-top: var(--size-4-1, 4px); }
+.iplan-picker-row-icon svg { width: 14px; height: 14px; }
+.iplan-picker-row-icon.is-star { color: var(--iplan-paper); }
+.iplan-picker-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
+.iplan-picker-row-title { line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iplan-paper); }
+.iplan-picker-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+/* 1.13.2 (ICOR-33): a menu item's key and the Undo notice's key are the kit's quiet cap; only the space beside them is ours */
+.iplan-menu-cap { flex: none; margin-left: var(--size-4-3, 12px); }
+.iplan-undo-cap { margin-left: var(--size-2-3, 6px); vertical-align: middle; }
+/* 1.13.2 (ICOR-33): the picker's foot is the kit's quiet hints bar (.ik-hints--bar); its words on the left, the keys
+ * right-aligned. Too narrow, the keys wrap away and the words stay. */
+.iplan-picker-foot.ik-hints--bar { margin-top: var(--size-4-1, 4px); }
+.iplan-picker-foot-words { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.iplan-picker-skip { display: flex; align-items: center; gap: var(--size-4-2, 8px); padding: var(--size-4-2, 8px) 10px; border-top: 1px solid var(--iplan-hairline); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-picker-skip-words { flex: 1; min-width: 0; }
+
+/* ---- the add field: what it understood, then Add ------------------------ */
+.iplan-quick-add-top .ik-field.iplan-add-field { display: flex; align-items: center; gap: var(--size-4-2, 8px); }
+.iplan-add-icon { display: inline-flex; flex: none; color: var(--iplan-dim); }
+.iplan-add-icon svg { width: 16px; height: 16px; }
+.iplan-quick-add-said { display: flex; flex-direction: column; gap: var(--size-4-2, 8px); }
+.iplan-qa-lt, .iplan-qa-where { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-qa-pv { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.iplan-qa-ck { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--iplan-dim); border-radius: 50%; box-sizing: border-box; }
+.iplan-qa-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-paper); }
+.iplan-qa-chips { display: flex; flex-wrap: wrap; gap: var(--size-4-1, 4px); }
+.iplan-qa-chip { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); height: 20px; max-width: 100%; padding: 0 var(--size-2-3, 6px); border-radius: var(--ik-r-chip, 6px); background: var(--iplan-wash); font-size: var(--ik-t-meta, 12px); font-weight: 500; color: var(--iplan-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iplan-qa-chip.is-goal { color: var(--iplan-paper); }
+.iplan-qa-chip-icon { display: inline-flex; }
+.iplan-qa-chip-icon svg { width: 12px; height: 12px; }
+.iplan-qa-chip.is-goal .iplan-qa-chip-icon svg { fill: currentColor; }
+.iplan-quick-add-bar { display: flex; align-items: center; gap: var(--size-4-2, 8px); margin-top: 10px; padding: var(--size-4-2, 8px) 0 0; border-top: 1px solid var(--iplan-hairline); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-sp { flex: 1; }
+
+/* ---- the Calendar's task rail -------------------------------------------- *
+ * Events keep their clock time on the left of a day; the day's tasks stack
+ * in a rail on the right of each half, in their order, sized by how long
+ * they take, with no clock time. A week gives the rail 58%, a day 40%. */
+.iplan-hours-col { --iplan-rail-w: 40%; }
+.iplan-hours.is-week .iplan-hours-col { --iplan-rail-w: 58%; }
+.iplan-hours-col.has-rail > .iplan-hours-event {
+  left: calc(2px + (100% - var(--iplan-rail-w) - 6px) * var(--iplan-hours-lane) / var(--iplan-hours-lanes));
+  width: calc((100% - var(--iplan-rail-w) - 6px) / var(--iplan-hours-lanes) - 2px);
+}
+.iplan-hours-col.has-rail > .iplan-hours-item { right: calc(var(--iplan-rail-w) + 3px); }
+.iplan-hours-col > .iplan-rail {
+  left: auto;
+  right: 2px;
+  width: calc(var(--iplan-rail-w) - 4px);
+  z-index: 3;
+  border-radius: var(--ik-r-row, 8px);
+  background: var(--iplan-wash);
+  box-shadow: inset 0 0 0 1px var(--iplan-hairline);
+  overflow: hidden;
+}
+.iplan-rail.is-over { box-shadow: inset 0 0 0 1px var(--iplan-hairline), inset -2px 0 0 var(--iplan-warn); }
+.iplan-rail.is-drop { box-shadow: inset 0 0 0 1px var(--iplan-dim); }
+.iplan-rail-block {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1, 2px);
+  padding: 3px var(--size-2-3, 6px);
+  box-sizing: border-box;
+  border: 1px dashed var(--iplan-line-rest);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--iplan-surface) 70%, transparent);
+  font-size: var(--ik-t-meta, 12px);
+  line-height: 15px;
+  overflow: hidden;
+  cursor: grab;
+}
+.iplan-rail-block:hover { background: var(--iplan-surface-2); }
+.iplan-rail-block.is-highlight { border: 1.5px solid var(--iplan-line-rest); }
+.iplan-rail-block.is-highlight.is-today { border-color: var(--iplan-hl-ring); }
+.iplan-rail-block.is-done .iplan-rail-title { color: var(--iplan-dim); text-decoration: line-through; text-decoration-color: var(--iplan-faint); }
+.iplan-rail-block.is-short { padding-top: 1px; padding-bottom: 1px; }
+.iplan-rail-block.is-short .iplan-rail-meta { display: none; }
+.iplan-rail-star { position: absolute; top: 4px; right: 5px; color: var(--iplan-hl-ring); }
+.iplan-rail-star svg { width: 11px; height: 11px; }
+.iplan-rail-block.is-today .iplan-rail-title { padding-right: 14px; }
+.iplan-rail-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--iplan-paper); }
+.iplan-rail-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-rail-block > .iplan-rail-source { position: absolute; right: 5px; bottom: 4px; width: 11px; height: 11px; }
+.iplan-rail-after { position: absolute; left: 4px; right: 4px; display: flex; align-items: center; gap: var(--size-4-1, 4px); height: 15px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iplan-rail-after::before { content: ""; flex: none; width: 6px; border-top: 1px solid var(--iplan-dim); }
+.iplan-rail-over { position: absolute; left: 4px; right: 4px; display: flex; align-items: center; gap: var(--size-4-1, 4px); height: 16px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-warn-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iplan-rail-over .iplan-over-icon svg { width: 11px; height: 11px; }
+
+/* the lens switch's timings live in main.js (runLensTransition), so no
+ * stylesheet rule animates anything else */
+@media (prefers-reduced-motion: reduce) {
+  .iplan-card button.iplan-card-more, button.iplan-slot-empty, .iplan-rail-block { transition: none; }
+}
+
+/* ---- narrow: one day at a time, the head wraps -------------------------- */
+@container iplan (max-width: 699px) {
+  .iplan-wghead-noday { flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: var(--size-4-1, 4px); }
+  .iplan-wghead-noday button.iplan-wg-chip { flex: none; max-width: 200px; }
+}
+
+/* ============================================================ 1.12.1 ===
+ * 3 Dec 2026: "highlight should not sit separate from the rest. it's
+ * enough if visually distinguishable with yellow/gold." The Highlight sits
+ * in today's list with the other tasks, marked in gold: its star, a 1.5px
+ * ring and the word. Amber (over capacity) is a thin bar or line with its
+ * triangle and words, never a ring or a star.
+ * ====================================================================== */
+/* 1.22.0 (final INKLINERL pass): the word "Highlight" in text-2; its colour is on the star only (names and words in
+   the text colours, a colour on the glyph) */
+.iplan-card.is-highlight .iplan-card-label { color: var(--iplan-dim); }
+.iplan-card.is-highlight.is-done .iplan-card-label { color: var(--iplan-dim); }
+.iplan-card.is-highlight.is-done .iplan-card-label-star { color: var(--iplan-dim); }
+
+/* the Today list's Highlight row: the gold ring, star and word */
+.iplan-today-row.is-highlight { box-shadow: var(--iplan-edge), 0 0 0 1.5px var(--iplan-hl-ring); }
+.iplan-today-row.is-highlight.is-done { box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-hairline-subtle); }
+.iplan-today-star.is-highlight { color: var(--iplan-hl-ring); }
+.iplan-today-row.is-highlight.is-done .iplan-today-star.is-highlight { color: var(--iplan-dim); }
+.iplan-today-titlewrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--size-2-1, 2px); }
+.iplan-today-hl-word { font-size: var(--ik-t-meta, 12px); font-weight: 600; line-height: 14px; color: var(--iplan-dim); }
+.iplan-today-row.is-highlight.is-done .iplan-today-hl-word { color: var(--iplan-dim); }
+.iplan-today-row.is-highlight .iplan-today-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.iplan-today-project-icon { display: inline-flex; flex: none; color: var(--iplan-teams); }
+.iplan-today-project-icon svg { width: 13px; height: 13px; }
+.iplan-today-project.is-habit .iplan-today-project-icon, .iplan-card-project.is-habit .iplan-card-project-icon { color: var(--iplan-output); }
+
+/* "Choose today's Highlight": a quiet dashed line at the top of today's
+ * list, a one-line card's height; G opens the same picker */
+button.iplan-choose-hl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: none;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--size-2-3, 6px) 10px;
+  border: 1px dashed var(--iplan-line-rest);
+  border-radius: var(--ik-r-row, 8px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+  transition: background-color var(--iplan-quick), color var(--iplan-quick);
+}
+button.iplan-choose-hl:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+.iplan-today > button.iplan-choose-hl { min-height: var(--ik-touch, 44px); margin-bottom: var(--size-4-1, 4px); padding: var(--size-4-2, 8px) 14px; font-size: var(--ik-t-ui, 13.5px); }
+
+/* a routine on the board: one line, "8:00 Morning routine", neutral, its
+ * routine badge saying what it is; its steps are on its page. No outline
+ * (1.24.1, F06-01-DOM): under the empty "Choose today's Highlight" slot, or
+ * under another routine, its dotted edge was a second divider 8 px from the
+ * first. The padding takes the edge's pixel, so the row keeps its size. */
+button.iplan-routine-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-2-3, 6px);
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: calc(var(--size-4-1, 4px) + 1px) calc(var(--size-4-2, 8px) + 1px);
+  border: none;
+  border-radius: var(--ik-r-row, 8px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+  white-space: nowrap;
+}
+button.iplan-routine-row:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+.iplan-routine-row-icon { display: inline-flex; flex: none; }
+.iplan-routine-row-icon svg { width: 12px; height: 12px; }
+.iplan-routine-row-time { flex: none; font-variant-numeric: tabular-nums; }
+.iplan-routine-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--iplan-paper); }
+button.iplan-routine-row.is-done .iplan-routine-row-name { color: var(--iplan-dim); text-decoration: line-through; text-decoration-color: var(--iplan-faint); }
+button.iplan-routine-row.is-ghost { opacity: 0.6; }
+
+/* the Calendar rail: drawn only when its half has tasks (an empty one
+ * shows while a task is dragged, to drop on); the Highlight's title wraps
+ * and is never cut */
+.iplan-hours-col > .iplan-rail.is-empty { visibility: hidden; }
+body.iplan-dragging .iplan-hours-col > .iplan-rail.is-empty { visibility: visible; }
+.iplan-rail-block.is-highlight .iplan-rail-title {
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.iplan-rail-block.is-highlight { overflow: visible; }
+
+/* the Calendar's day heads: the same neutral meter as the board */
+.iplan-hours-head .iplan-load { margin-top: var(--size-4-1, 4px); }
+
+/* the Projects search: the letters that matched, underlined */
+mark.iplan-match { background: none; color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+/* the seven-day strip of a narrow pane (under 620px of content: a 676px
+ * view, a 700px pane) */
+.iplan-daystrip { display: none; }
+@container iplan (max-width: 619px) {
+  .iplan-daystrip { display: grid; grid-template-columns: repeat(var(--iplan-strip-n, 7), minmax(0, 1fr)); gap: var(--size-4-1, 4px); margin-top: 14px; }
+  .iplan-board:not(.is-day) { grid-template-columns: minmax(0, 1fr); overflow-x: visible; scroll-snap-type: none; }
+  .iplan-board:not(.is-day) > :is(.iplan-day, .iplan-wkfold):not(.is-focus-day) { display: none; }
+  .iplan-board:not(.is-day) > .iplan-day { grid-column: 1; }
+  /* one day at a time: the strip picks Saturday or Sunday, so no fold */
+  .iplan-wghead button.iplan-wghead-fold { display: none; }
+}
+button.iplan-daystrip-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-2-1, 2px);
+  min-width: 0;
+  min-height: var(--ik-touch, 44px);
+  padding: var(--size-4-1, 4px) 0;
+  border-radius: var(--ik-r-row, 8px);
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--iplan-dim);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+button.iplan-daystrip-day:hover { background: var(--iplan-wash); }
+button.iplan-daystrip-day.is-focus { background: var(--iplan-surface-2); color: var(--iplan-paper); box-shadow: var(--iplan-edge), 0 0 0 1px var(--iplan-line-rest); }
+button.iplan-daystrip-day.is-today .iplan-daystrip-date { font-weight: 600; color: var(--iplan-paper); }
+.iplan-daystrip-name, .iplan-daystrip-date { line-height: 14px; }
+.iplan-daystrip-dot { width: 4px; height: 4px; border-radius: 50%; }
+.iplan-daystrip-dot.is-on { background: var(--iplan-dim); }
+
+/* the week board as the mockup draws it: the cards sit on the board's own
+ * ground, full column width (a half is no card of its own); the Day view
+ * keeps its halves as cards */
+.iplan-board:not(.is-day) .iplan-day-part,
+.iplan-board:not(.is-day) .iplan-day.is-today .iplan-day-part { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.iplan-board:not(.is-day) .iplan-lane { min-height: 64px; padding: 0; }
+.iplan-board:not(.is-day) .iplan-lane.is-drop-target { outline: 1px solid var(--iplan-line-rest); outline-offset: 2px; }
+button.iplan-wkfold { justify-content: flex-start; padding-top: var(--size-4-2, 8px); }
+
+/* a phone-wide Today: a row's title takes the first line and wraps rather
+ * than cuts, its date and time drop to a second, so nothing scrolls
+ * sideways */
+@container iplan (max-width: 419px) {
+  .iplan-today-row { flex-wrap: wrap; row-gap: var(--size-4-1, 4px); }
+  .iplan-today-row > :is(.iplan-today-title, .iplan-today-titlewrap) { flex: 1 1 calc(100% - 64px); }
+  .iplan-today-row > .iplan-today-title { white-space: normal; overflow-wrap: anywhere; }
+  .iplan-today-row > .iplan-today-missed { margin-left: 28px; }
+  .iplan-today-row > .iplan-today-end { margin-left: auto; min-width: 0; }
+}
+
+/* the Day view: the load card on top is the day's one meter, and the
+ * title names the day, so the column needs no head of its own */
+.iplan-board.is-day > .iplan-day > .iplan-day-head { display: none; }
+
+/* 1.12.2: a Weekly Goal wears a square badge with its star, on the board,
+ * in the tray, in Today and in the Calendar rail (3 Dec: "a square
+ * badge with icon representing weekly goals"). Quiet and neutral: gold
+ * stays the Highlight's own colour, amber stays "over". */
+.iplan-wg-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 4px; color: var(--iplan-paper); background: color-mix(in srgb, var(--iplan-paper) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iplan-paper) 18%, transparent); }
+.iplan-wg-badge svg { width: 11px; height: 11px; fill: currentColor; }
+.iplan-card-icon.is-star.iplan-wg-badge svg { width: 11px; height: 11px; }
+.iplan-rail-star.iplan-wg-badge { width: 16px; height: 16px; top: 3px; right: 4px; color: var(--iplan-paper); }
+.iplan-rail-star.iplan-wg-badge svg { width: 10px; height: 10px; }
+.iplan-rail-block:has(.iplan-wg-badge) .iplan-rail-title { padding-right: 18px; }
+
+/* 1.12.3: the task's place on the My Life map: Project (or Habit), then the
+ * Goal it serves with its Key Element in a dim line under it. */
+.iplan-task-prop-textwrap { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); min-width: 0; }
+.iplan-task-prop-sub { font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-task-prop-goal .iplan-task-prop-value { align-items: flex-start; }
+
+/* 1.12.4: one small square badge per kind of work: Task, Speedy, Weekly
+ * Goal, routine, habit. The icon says the kind; routines and habits take
+ * their schema colour (Output), tasks stay neutral, gold stays the
+ * Highlight's. */
+.iplan-type-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 18px; height: 18px; padding: 0; border-radius: 4px; color: var(--iplan-dim); background: color-mix(in srgb, var(--iplan-paper) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iplan-paper) 14%, transparent); }
+/* 1.18.0 (ICOR-59): the badge's icon never shrinks. Up to 1.17.1 the Today row's badge also wore the 1.4.0 class
+ * .iplan-today-badge, a padded pill (2px 8px): inside the 18px border-box square that left a 2px content box, the
+ * icon shrank to a dot and the badge read as an empty square. That rule is gone, the badge zeroes its own padding,
+ * and its svg keeps its size whatever box it sits in. */
+.iplan-type-badge svg { flex: none; width: 11px; height: 11px; min-width: 11px; }
+.iplan-card-icon.iplan-type-badge svg, .iplan-routine-row-icon.iplan-type-badge svg { width: 11px; height: 11px; }
+.iplan-type-badge.is-routine, .iplan-type-badge.is-habit { color: var(--iplan-output); background: color-mix(in srgb, var(--iplan-output) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iplan-output) 32%, transparent); }
+body.theme-light .iplan-type-badge.is-routine, body.theme-light .iplan-type-badge.is-habit { color: color-mix(in srgb, var(--iplan-output) 62%, var(--ik-text, var(--text-normal))); }
+.iplan-rail-star.iplan-type-badge { position: absolute; width: 16px; height: 16px; top: 3px; right: 4px; }
+.iplan-rail-star.iplan-type-badge svg { width: 10px; height: 10px; }
+.iplan-rail-block:has(.iplan-type-badge) .iplan-rail-title { padding-right: 18px; }
+.iplan-hours-badge.iplan-type-badge { position: absolute; width: 16px; height: 16px; top: 3px; right: 4px; }
+.iplan-hours-badge.iplan-type-badge svg { width: 10px; height: 10px; }
+.iplan-hours-item:has(.iplan-hours-badge) .iplan-hours-title { padding-right: 18px; }
+.iplan-hours-item.is-short .iplan-hours-badge { top: 50%; transform: translateY(-50%); }
+.iplan-routine-kicker .iplan-routine-badge { margin-right: var(--size-2-1, 2px); }
+
+/* 1.12.4: an empty week or day says so in one line above its columns. */
+.iplan-empty-hint { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-3, 12px); flex-wrap: wrap; margin: 0 0 var(--size-4-3, 12px); padding: 10px var(--size-4-3, 12px); border-radius: var(--ik-r-row, 8px); background: color-mix(in srgb, var(--iplan-paper) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iplan-paper) 10%, transparent); font-size: var(--ik-t-ui, 13.5px); color: var(--iplan-dim); }
+.iplan-empty-hint-text { min-width: 0; flex: 1 1 320px; }
+.iplan-empty-hint-title { font-weight: 600; color: var(--iplan-paper); }
+.iplan-empty-hint-acts { display: flex; gap: var(--size-2-3, 6px); flex: none; }
+
+
+/* ================================================== 1.14.0 INKLINERL ==== */
+/* The approved mockups (Linear study, 4 Dec 2026): the halves are named
+ * groups, no clock line; state by its glyph; This week as groups; Add task
+ * with property chips. Components come from vendor/inklinerl.css. */
+
+/* the state glyph inside the check: the shape carries it, colour helps */
+:is(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-week-root) button:is(.iplan-check, .iplan-week-check)[data-status] {
+  all: unset;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 0;
+  background: none;
+  color: var(--st-open);
+  cursor: pointer;
+}
+:is(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-week-root) button:is(.iplan-check, .iplan-week-check)[data-status]:disabled { cursor: default; }
+button:is(.iplan-check, .iplan-week-check)[data-status="started"] { color: var(--st-started); }
+button:is(.iplan-check, .iplan-week-check)[data-status="waiting"] { color: var(--st-waiting); }
+button:is(.iplan-check, .iplan-week-check)[data-status="done"] { color: var(--st-done); }
+button:is(.iplan-check, .iplan-week-check)[data-status="dropped"] { color: var(--st-dropped); }
+:is(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-week-root) button:is(.iplan-check, .iplan-week-check)[data-status="open"]:hover { color: var(--iplan-paper); }
+.iplan-card.is-done button.iplan-check[data-status] { background: none; border: 0; }
+svg.iplan-st { width: 14px; height: 14px; display: block; }
+/* 1.20.0: the kit's glyph takes the button's colour (the same state tokens), so the open state's hover still lights it */
+button:is(.iplan-check, .iplan-week-check) > svg.ik-status { color: inherit; }
+
+/* ---- the week board: day heads as group heads, halves as named groups ---- */
+.iplan-board { grid-template-rows: auto auto auto 8px auto; align-content: start; min-height: 0; }
+.iplan-board.has-habits { grid-template-rows: auto auto auto 8px auto auto; }
+.iplan-board:not(.is-day) .iplan-day-part,
+.iplan-board:not(.is-day) .iplan-day.is-today .iplan-day-part { background: transparent; box-shadow: none; border-radius: 0; padding: 0; gap: 0; }
+.iplan-board:not(.is-day) .iplan-day-part.is-pm { border-top: 1px solid var(--iplan-hairline); }
+.iplan-board:not(.is-day) .iplan-day > .iplan-day-head {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--size-2-3, 6px);
+  height: 32px;
+  min-height: 32px;
+  margin-bottom: var(--size-4-1, 4px);
+  padding: 0 10px;
+  border-radius: var(--ik-r-xs, 6px);
+  background: color-mix(in srgb, var(--iplan-paper) 4%, var(--iplan-surface));
+}
+.iplan-board:not(.is-day) .iplan-day.is-today > .iplan-day-head { background: var(--iplan-wash-2); }
+.iplan-board:not(.is-day) .iplan-day-head h2.iplan-day-h { display: flex; color: var(--iplan-paper); align-items: baseline; gap: 5px; margin: 0; font-size: var(--ik-t-ui, 13.5px); font-weight: 500; min-width: 0; white-space: nowrap; }
+.iplan-board:not(.is-day) .iplan-day-head h2.iplan-day-h .iplan-day-name { font-size: var(--ik-t-ui, 13.5px); font-weight: 500; }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-day-date { color: var(--iplan-paper); font-weight: 500; }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-day-now.ik-chip { height: auto; padding: 0; background: none; box-shadow: none; font-size: var(--ik-t-meta, 12px); font-weight: 500; color: var(--iplan-dim); }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-load { margin-left: auto; flex: none; flex-direction: row; align-items: center; gap: var(--size-2-3, 6px); }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-load-meter { display: none; }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-load-text { font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-load.is-over .iplan-load-text { color: var(--iplan-warn-text); }
+.iplan-half { display: flex; align-items: center; height: 32px; padding: 10px var(--size-2-1, 2px) var(--size-2-3, 6px); font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
+.iplan-board:not(.is-day) .iplan-lane { min-height: 40px; padding: 0; gap: var(--size-2-3, 6px); }
+.iplan-board:not(.is-day) .iplan-day-part.is-pm .iplan-lane { min-height: 56px; }
+/* a quiet day: a narrow column, one line, the add row on hover or focus */
+.iplan-day.is-quiet .iplan-lane-empty.is-quiet-day { text-align: left; padding: var(--size-4-2, 8px) var(--size-2-1, 2px); font-size: var(--ik-t-meta, 12px); line-height: 16px; }
+.iplan-day.is-quiet .iplan-lane-add { opacity: 0; transition: opacity var(--iplan-quick); }
+.iplan-day.is-quiet:hover .iplan-lane-add, .iplan-day.is-quiet .iplan-lane-add:focus-within { opacity: 1; }
+.iplan-day.is-quiet .iplan-day-part.is-pm { border-top-color: transparent; }
+/* the Highlight's word leads the meta line */
+.iplan-card-meta .iplan-card-label { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); margin: 0; color: var(--iplan-dim); font-size: var(--ik-t-meta, 12px); font-weight: 500; }
+.iplan-card-meta .iplan-card-label .iplan-card-label-star .svg-icon { width: 12px; height: 12px; }
+
+/* ---- the Day view: Morning and Afternoon as group heads, rows dense ---- */
+.iplan-board.is-day .iplan-day-part { background: transparent; box-shadow: none; padding: 0; gap: var(--size-4-1, 4px); }
+.iplan-board.is-day .iplan-day.is-today .iplan-day-part { box-shadow: none; }
+.iplan-board.is-day .iplan-day-part.is-pm { margin-top: 10px; }
+.iplan-half-head.ik-group { position: relative; padding: 0 var(--size-4-1, 4px) 0 var(--size-2-3, 6px); gap: var(--size-4-1, 4px); }
+.iplan-half-head .iplan-half-fold { all: unset; display: flex; align-items: center; gap: var(--size-4-2, 8px); flex: 1; min-width: 0; height: 100%; padding: 0 var(--size-4-1, 4px); border-radius: var(--ik-r-xs, 6px); cursor: pointer; }
+.iplan-half-head .iplan-half-caret { display: inline-flex; color: var(--iplan-faint); }
+.iplan-half-head .iplan-half-caret .svg-icon { width: 12px; height: 12px; }
+.iplan-half-head .iplan-half-add { width: 26px; height: 26px; color: var(--iplan-faint); opacity: 0; transition: opacity var(--iplan-quick); }
+.iplan-half-head:hover .iplan-half-add, .iplan-half-head .iplan-half-add:focus-visible { opacity: 1; }
+@media (any-pointer: coarse) { .iplan-half-head .iplan-half-add { opacity: 1; width: var(--ik-touch, 44px); height: var(--ik-touch, 44px); } .iplan-half-head.ik-group { height: var(--ik-touch, 44px); } }
+/* 1.23.0 (flow qualification F06-02-DOM): 8 px between the day's cards; the Highlight's ring never touches the next card */
+.iplan-board.is-day .iplan-lane { min-height: 0; padding: 0; gap: var(--size-4-2, 8px); }
+.iplan-board.is-day .iplan-lane.is-folded { display: none; }
+.iplan-board.is-day .iplan-lane:has(> .iplan-lane-empty) { flex-direction: row; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 var(--size-2-1, 2px) 0 14px; }
+.iplan-board.is-day .iplan-lane-empty { text-align: left; padding: 0; font-size: var(--ik-t-ui, 13.5px); }
+.iplan-board.is-day .iplan-card:not(.is-highlight) { background: transparent; box-shadow: none; }
+.iplan-board.is-day .iplan-card { align-items: center; gap: 10px; min-height: 36px; padding: var(--size-4-1, 4px) var(--size-4-3, 12px); border-radius: var(--ik-r-xs, 6px); }
+.iplan-board.is-day .iplan-card:hover { background: var(--iplan-wash); }
+.iplan-board.is-day .iplan-card .iplan-check { margin-top: 0; }
+/* 1.23.0 (flow qualification F06-02-DOM): the Highlight's ring holds 12 px inside it, and its check sits on the title's
+   line, not in the middle of its two lines */
+/* every day card: its check on the title's first line when its meta wraps under it (F06-02-DOM, rule 17) */
+.iplan-board.is-day .iplan-card { align-items: flex-start; padding-block: var(--size-4-2, 8px); }
+.iplan-board.is-day .iplan-card.is-highlight { padding: var(--size-4-3, 12px); }
+.iplan-board.is-day .iplan-card.is-highlight .iplan-check { margin-top: 0; }
+.iplan-board.is-day .iplan-card-body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--size-4-3, 12px); row-gap: var(--size-4-1, 4px); }
+.iplan-board.is-day .iplan-card-title { flex: 1 1 12em; min-width: 0; font-size: var(--ik-t-read, 15px); font-weight: 400; -webkit-line-clamp: 1; }
+.iplan-board.is-day .iplan-card-meta { order: 2; margin: 0; flex: none; }
+.iplan-board.is-day .iplan-card-project { order: 3; margin: 0; flex: none; }
+.iplan-board.is-day .iplan-card-parent { flex-basis: 100%; }
+.iplan-board.is-day .iplan-card-body > :is(.iplan-subtasks, .iplan-subtask-row, .iplan-checklist) { order: 9; flex-basis: 100%; }
+.iplan-board.is-day button.iplan-check[data-status] { width: 18px; height: 18px; }
+.iplan-board.is-day button.iplan-check[data-status] svg.iplan-st { width: 16px; height: 16px; }
+@media (any-pointer: coarse) { .iplan-board.is-day .iplan-card { min-height: var(--ik-touch, 44px); } }
+
+/* ---- This week: two groups with dense rows ---- */
+.iplan-week-root { max-width: 1060px; margin: 0 auto; padding: var(--size-4-6, 24px) 28px 40px; }
+.iplan-week-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--size-4-4, 16px); }
+.iplan-week-head > .iplan-kicker { grid-column: 1 / -1; }
+.iplan-week-head > .iplan-title-row { grid-column: 1; }
+.iplan-week-head > .iplan-toolbar { grid-column: 2; grid-row: 2; margin: 0; align-self: center; }
+.iplan-week-head > .iplan-week-status { grid-column: 1 / -1; margin-top: var(--size-4-1, 4px); color: var(--iplan-dim); font-variant-numeric: tabular-nums; }
+.iplan-week-groups { display: flex; flex-direction: column; gap: var(--size-4-4, 16px); margin-top: 18px; }
+.iplan-week-section { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); margin: 0; }
+.iplan-week-group .iplan-group-fold { all: unset; display: flex; align-items: center; gap: var(--size-4-2, 8px); min-width: 0; height: 100%; cursor: pointer; border-radius: var(--ik-r-xs, 6px); }
+.iplan-week-group .iplan-group-caret, .iplan-week-group .iplan-group-icon { display: inline-flex; color: var(--iplan-faint); }
+.iplan-week-group .iplan-group-caret .svg-icon { width: 12px; height: 12px; }
+.iplan-week-group .iplan-group-icon .svg-icon { width: 14px; height: 14px; }
+.iplan-week-group .iplan-group-icon.is-gold { color: var(--iplan-hl-ring); }
+.iplan-week-group .iplan-group-note { display: inline-flex; align-items: center; gap: 5px; margin-left: var(--size-2-3, 6px); font-size: var(--ik-t-meta, 12px); font-weight: 400; color: var(--iplan-faint); white-space: nowrap; }
+.iplan-week-group .iplan-group-note-icon .svg-icon { width: 13px; height: 13px; }
+.iplan-week-group .iplan-group-add { margin-left: auto; width: 26px; height: 26px; color: var(--iplan-faint); opacity: 0; transition: opacity var(--iplan-quick); }
+.iplan-week-group:hover .iplan-group-add, .iplan-week-group .iplan-group-add:focus-visible { opacity: 1; }
+@media (any-pointer: coarse) { .iplan-week-group .iplan-group-add { opacity: 1; } }
+.iplan-week-root .iplan-week-list { display: flex; flex-direction: column; gap: 0; }
+.iplan-week-root .iplan-week-row.ik-row--dense { display: flex; align-items: center; gap: 10px; padding: 0 var(--size-4-3, 12px); border: 0; border-radius: var(--ik-r-xs, 6px); }
+.iplan-week-root .iplan-week-row.ik-row--dense:hover { background: var(--iplan-wash); }
+.iplan-week-root .iplan-week-row-label { all: unset; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iplan-paper); font-size: var(--ik-t-read, 15px); cursor: pointer; }
+.iplan-week-root .iplan-week-row-label.is-done { color: var(--iplan-faint); text-decoration: line-through; }
+.iplan-week-root .iplan-week-row-label.is-empty, .iplan-week-root .iplan-week-row-label.is-legacy { color: var(--iplan-faint); cursor: default; }
+.iplan-week-root .ik-row__meta { max-width: 52%; }
+.iplan-week-root .ik-row__meta .iplan-week-day.ik-chip { height: 22px; padding: 0 var(--size-4-2, 8px); color: var(--iplan-paper); }
+.iplan-week-part { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; }
+.iplan-week-part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-week-part-icon { display: inline-flex; flex: none; }
+.iplan-week-part-icon .svg-icon { width: 13px; height: 13px; }
+.iplan-week-row.is-day-row > .iplan-week-day { flex: 0 0 104px; color: var(--iplan-dim); font-size: var(--ik-t-ui, 13.5px); font-variant-numeric: tabular-nums; }
+.iplan-week-row.is-day-row.is-today > .iplan-week-day { color: var(--iplan-paper); font-weight: 600; }
+.iplan-week-hl-star { display: inline-flex; color: var(--iplan-hl-ring); }
+.iplan-week-hl-star .svg-icon { width: 14px; height: 14px; }
+.iplan-week-row.is-day-row .iplan-action { margin-left: auto; }
+.iplan-week-empty { padding: var(--size-4-2, 8px) var(--size-4-3, 12px); color: var(--iplan-faint); font-size: var(--ik-t-ui, 13.5px); }
+
+/* ---- Add task: the field, the property chips, the picker ---- */
+.modal.iplan-quick-add-modal, .modal.iplan-quick-add-modal .modal-content.iplan-quick-add { overflow: visible; }
+.iplan-quick-add { position: relative; }
+.iplan-qa-propchips { margin-top: var(--size-4-3, 12px); }
+.iplan-qa-propchip-icon { display: inline-flex; color: var(--iplan-dim); }
+.ik-propchip.is-set .iplan-qa-propchip-icon { color: var(--iplan-paper); }
+.ik-propchip[aria-pressed="true"] .iplan-qa-propchip-icon { color: var(--iplan-hl-ring); }
+.iplan-qa-picker { margin: 0; }
+.iplan-qa-picker .ik-picker__filter input.iplan-qa-picker-input { all: unset; flex: 1; min-width: 0; height: 100%; color: var(--iplan-paper); font-size: var(--ik-t-ui, 13.5px); }
+.iplan-qa-picker .ik-picker__filter input.iplan-qa-picker-input::placeholder { color: var(--iplan-faint); }
+.iplan-qa-picker-icon { display: inline-flex; }
+.iplan-qa-picker-icon .svg-icon, .iplan-qa-picker-item-icon .svg-icon { width: 16px; height: 16px; }
+.iplan-qa-picker-item-icon { display: inline-flex; color: var(--iplan-dim); }
+.iplan-qa-picker-label { overflow: hidden; text-overflow: ellipsis; }
+.iplan-qa-picker-none { padding: var(--size-4-2, 8px); }
+.iplan-quick-add .iplan-quick-add-said { color: var(--iplan-dim); }
+@media (prefers-reduced-motion: reduce) {
+  .iplan-half-head .iplan-half-add, .iplan-week-group .iplan-group-add, .iplan-day.is-quiet .iplan-lane-add { transition: none; }
+}
+.iplan-quick-add-top { display: flex; align-items: center; gap: var(--size-4-2, 8px); }
+.iplan-quick-add-top > .ik-field.iplan-add-field { flex: 1 1 auto; min-width: 0; }
+.iplan-quick-add .iplan-quick-add-said { display: block; }
+
+/* 1.14.0 review fixes */
+/* This week: the day chips and the projects line up in two columns */
+.iplan-week-root .iplan-week-row .ik-row__meta { display: grid; grid-template-columns: 56px minmax(0, 220px); column-gap: 10px; justify-items: start; }
+/* 1.17.1 (final pass, rule 19): a long project name ends in an ellipsis inside its column, never past the row's edge */
+.iplan-week-root .iplan-week-row .ik-row__meta > * { max-width: 100%; min-width: 0; }
+.iplan-week-root .ik-row__meta .iplan-week-day.ik-chip { justify-self: end; min-width: 0; justify-content: center; }
+/* a focused card wears the ring round the whole card, not a clipped one round its title */
+.iplan-card:has(button.iplan-card-title:focus-visible) { box-shadow: var(--iplan-edge), 0 0 0 1.5px var(--iplan-paper); }
+.iplan-card button.iplan-card-title:focus-visible { outline-color: transparent; }
+/* the typing caret is the text colour, never the marker */
+.iplan-quick-add input.iplan-add-input, .iplan-qa-picker input.iplan-qa-picker-input { caret-color: var(--iplan-paper); }
+/* on paper the group band needs a touch more ink to read */
+body.theme-light .ik-group { background: color-mix(in srgb, var(--ik-text, var(--text-normal)) 6%, var(--ik-surface, var(--background-primary))); }
+/* Obsidian's phone (and its emulation, which a mouse does not make coarse): 44 px rows and targets */
+body.is-mobile .iplan-week-root .iplan-week-row.ik-row--dense,
+body.is-mobile .iplan-board.is-day .iplan-card { min-height: var(--ik-touch, 44px); }
+body.is-mobile .ik-group, body.is-mobile .iplan-half-head.ik-group { height: var(--ik-touch, 44px); }
+body.is-mobile :is(.iplan-half-head .iplan-half-add, .iplan-week-group .iplan-group-add) { opacity: 1; width: var(--ik-touch, 44px); height: var(--ik-touch, 44px); }
+body.is-mobile .ik-propchip { height: 36px; padding: 0 var(--size-4-3, 12px); }
+body.is-mobile .ik-menu__item { height: auto; min-height: var(--ik-touch, 44px); }
+body.is-mobile .iplan-root .iplan-toolbar :is(.iplan-nav-btn, .iplan-add-task, .ik-seg > button) { min-height: var(--ik-touch, 44px); }
+.iplan-week-root button.iplan-week-part.is-unlinked { all: unset; display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--iplan-faint); cursor: pointer; border-radius: var(--ik-r-xs, 6px); }
+.iplan-week-root button.iplan-week-part.is-unlinked:hover { color: var(--iplan-paper); }
+
+/* ===== 1.17.0: the daily page's side (ICOR-64) =====
+ * The kit draws the frame and the rows (.ids-*); these are the Planner's
+ * own pieces in it: the Agenda's status line, the Highlight card (the one
+ * gold thing in the side: its 1px ring, star and word), the dashed "Choose
+ * today's Highlight", the Weekly Goals line (its star in text 2, never gold)
+ * and the end-of-day routine's "Plan tomorrow". In flow and flat: no shadow. */
+:is(.icor-daily-side [data-owner="icor-for-life-planner"], .icor-agenda, .icor-context [data-owner="icor-for-life-planner"]) {
+  --iplan-ds-gold: var(--ik-glow-gold, var(--color-yellow));
+  --iplan-ds-gold-text: var(--ik-gold-text, var(--iplan-ds-gold));
+}
+body.theme-light :is(.icor-daily-side [data-owner="icor-for-life-planner"], .icor-agenda, .icor-context [data-owner="icor-for-life-planner"]) {
+  --iplan-ds-gold: color-mix(in srgb, var(--ik-glow-gold, var(--color-yellow)) 60%, black);
+  --iplan-ds-gold-text: var(--ik-gold-text, color-mix(in srgb, var(--ik-glow-gold, var(--color-yellow)) 50%, black));
+}
+.iplan-ds-status {
+  padding: 0 var(--size-4-2, 8px);
+  margin-top: -4px;
+  font-size: var(--ik-t-meta, 12px);
+  line-height: 20px;
+  color: var(--ik-text-2, var(--text-muted));
+  font-variant-numeric: tabular-nums;
+}
+.iplan-ds-status b { font-weight: 600; color: var(--ik-text, var(--text-normal)); }
+.iplan-ds-status .ids-link { vertical-align: baseline; }
+.ids-row.iplan-ds-hl {
+  align-items: flex-start;
+  min-height: 56px;
+  padding: var(--size-4-3, 12px);
+  border-radius: var(--ik-r-sm, 8px);
+  box-shadow: inset 0 0 0 1px var(--iplan-ds-gold);
+}
+.ids-row.iplan-ds-hl > .ids-st { margin-top: 3px; }
+.ids-row.iplan-ds-hl.is-done .ids-row__t { text-decoration: line-through; color: var(--ik-text-2, var(--text-muted)); }
+/* 1.22.0: the word in text-2, the gold on the star only */
+.iplan-ds-hl__label { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); color: var(--ik-text-2, var(--text-muted)); }
+.iplan-ds-hl__star { display: inline-flex; color: var(--iplan-ds-gold); }
+.iplan-ds-hl__star svg { width: 12px; height: 12px; fill: currentColor; }
+.ids-row.iplan-ds-choose {
+  min-height: 40px;
+  padding: 0 var(--size-4-3, 12px);
+  border-radius: var(--ik-r-sm, 8px);
+  box-shadow: inset 0 0 0 1px transparent;
+  outline: 1px dashed var(--ik-border-2, var(--background-modifier-border-focus));
+  outline-offset: -1px;
+  color: var(--ik-text-2, var(--text-muted));
+  cursor: pointer;
+}
+.ids-row.iplan-ds-choose:focus-visible { outline-style: solid; }
+.ids-row.iplan-ds-choose > .ids-gi { color: var(--ik-text-2, var(--text-muted)); }
+.ids-row.iplan-ds-goals > .ids-row__main { flex: 0 0 auto; }
+.ids-row.iplan-ds-goals > .ids-row__m { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ids-row.iplan-ds-goals { cursor: pointer; }
+.ids-row.iplan-ds-goals > .ids-gi { color: var(--ik-text-2, var(--text-muted)); }
+.iplan-ds-pips { display: inline-flex; flex: none; gap: var(--size-4-1, 4px); align-items: center; }
+.iplan-ds-pips i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-focus)); }
+.iplan-ds-pips i.is-set { box-shadow: inset 0 0 0 1px var(--ik-text-2, var(--text-muted)); }
+.iplan-ds-pips i.is-on { background: var(--ik-text-2, var(--text-muted)); box-shadow: none; }
+.ids-row > .iplan-ds-plan { flex: none; line-height: 20px; }
+.ids-row--routine.is-done .ids-row__t { color: var(--ik-text-2, var(--text-muted)); }
+.iplan-ds-error .ids-link { margin-left: var(--size-2-1, 2px); }
+
+/* the empty Highlight slot: its words win, the Weekly Goals count gives way */
+.ids-row.iplan-ds-choose > .ids-row__main { flex: 0 0 auto; max-width: 100%; }
+.ids-row.iplan-ds-choose > .ids-row__m { display: block; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+
+/* ===== 1.18.0 (ICOR-59): Today, the tray and the week board on the INKLINERL mockups ======================== *
+ * 5 Dec (Demo vault): "the 'today' page layout is not correct either and on the right sidebar the left over
+ * list is also broken UI", "the week view shows broken overlaps unlike INKLINERL approach too". The mockups are
+ * planner-day.html and planner-week-board.html (08 Workbench/2026-12-04 Linear UI study and INKLINER upgrade);
+ * the Projects view's dense row is the row. Rules: dense rows not cards (18), nothing overlaps (19), room (14),
+ * padding (15), no doubles (16), icons on the first line (17), one header height (20). */
+
+/* ---- Today: one centred column, groups and dense rows ---- */
+.iplan-root > .iplan-today { width: 100%; max-width: 880px; margin-inline: auto; gap: 0; padding-top: 18px; }
+.iplan-loadline { display: flex; flex-direction: column; gap: var(--size-4-2, 8px); padding: 0 10px; margin-bottom: 18px; }
+.iplan-loadline .iplan-loadline-note { color: var(--iplan-warn-text); }
+.iplan-today-emptyline-text { flex: 1 1 auto; min-width: 0; }
+.iplan-today-emptyline button.iplan-today-emptyadd { flex: none; height: 26px; padding: 0 var(--size-4-2, 8px); color: var(--iplan-faint); }
+.iplan-today-emptyline button.iplan-today-emptyadd:hover { color: var(--iplan-paper); }
+.iplan-today-emptyline button.iplan-today-emptyadd svg { width: 13px; height: 13px; }
+.iplan-today > button.iplan-choose-hl { display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 38px; margin: 0 0 var(--size-4-4, 16px); padding: 0 var(--size-4-3, 12px); font-size: var(--ik-t-ui, 13.5px); text-align: left; }
+.iplan-choose-hl-star { display: inline-flex; flex: none; color: var(--iplan-faint); }
+.iplan-choose-hl-star svg { width: 13px; height: 13px; }
+.iplan-choose-hl-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-choose-hl-from { flex: none; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
+.iplan-tgroup { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); }
+.iplan-tgroup + .iplan-tgroup { margin-top: var(--size-4-4, 16px); }
+.iplan-tgroup-head.ik-group { position: relative; gap: var(--size-4-2, 8px); }
+.iplan-tgroup-icon { display: inline-flex; flex: none; color: var(--iplan-dim); }
+.iplan-tgroup-icon svg { width: 13px; height: 13px; }
+.iplan-tgroup-name { flex: none; }
+.iplan-tgroup-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-meta, 12px); font-weight: 400; color: var(--iplan-faint); }
+.iplan-tgroup-head .iplan-tgroup-act { margin-left: auto; flex: none; }
+.iplan-tgroup .iplan-today-list, .iplan-tgroup .iplan-today-bucket { gap: var(--size-2-1, 2px); }
+/* room under a group head (rule 14): 8px to its first row, line or block */
+.iplan-tgroup > :is(.iplan-half-head, .iplan-tgroup-head) + * { margin-top: var(--size-4-2, 8px); }
+.iplan-today-row {
+  min-height: 36px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--ik-r-xs, 6px);
+  background: transparent;
+  box-shadow: none;
+}
+.iplan-today-row:hover, .iplan-today-row:focus-visible { background: var(--iplan-wash); box-shadow: none; }
+.iplan-today-row:focus-visible { outline: 1.5px solid var(--iplan-dim); outline-offset: -1.5px; }
+.iplan-today-row .iplan-today-title { font-size: var(--ik-t-ui, 13.5px); font-weight: 400; line-height: 20px; }
+.iplan-today-row.is-highlight { box-shadow: inset 0 0 0 1.5px var(--iplan-hl-ring); }
+.iplan-today-row .iplan-today-titlewrap { flex: 1 1 auto; min-width: 0; display: flex; }
+.iplan-today-row > .iplan-today-end { flex: 0 1 auto; min-width: 0; max-width: 55%; gap: 10px; margin-left: auto; overflow: hidden; white-space: nowrap; }
+.iplan-today-end > * { flex: none; }
+.iplan-today-end > .iplan-today-project { flex: 0 1 auto; max-width: 230px; color: var(--iplan-faint); }
+.iplan-today-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-today-project-icon svg { width: 13px; height: 13px; }
+.iplan-today-kind, .iplan-today-hl-star { display: inline-flex; color: var(--iplan-faint); }
+.iplan-today-kind svg, .iplan-today-hl-star svg { width: 13px; height: 13px; }
+.iplan-today-hl-star { color: var(--iplan-hl-ring); }
+.iplan-today-hl-star svg { fill: currentColor; }
+.iplan-today-hl-word { color: var(--iplan-dim); font-weight: 500; }
+/* 1.23.0 (flow qualification F03-06; 5 Dec): Overdue at the top of Today, in warning red with the word, never the
+   colour alone; the rows keep their own look */
+.iplan-tgroup-icon.is-overdue, .iplan-tgroup-name.is-overdue, .iplan-today-overdue-when { color: var(--iplan-overdue); }
+.iplan-tgroup-name.is-overdue, .iplan-today-overdue-when { font-weight: 500; }
+.iplan-today > .iplan-today-overdue { margin-bottom: var(--size-4-6, 24px); }
+.iplan-today-overdue > button.iplan-today-more { align-self: flex-start; margin-top: var(--size-4-1, 4px); color: var(--iplan-dim); }
+/* 1.25.0 (ICOR-83): "N older than a month", folded under the recent ones; its chevron says which way it goes */
+.iplan-today-overdue > button.iplan-today-older { display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); }
+.iplan-today-older-chev { display: inline-flex; }
+.iplan-today-older-chev svg { width: 14px; height: 14px; }
+.iplan-today-overdue > .iplan-today-older-list { margin-top: var(--size-4-1, 4px); }
+.iplan-today-missed { color: var(--iplan-dim); font-weight: 400; }
+.iplan-today-end .iplan-today-dur { min-width: 0; text-align: right; }
+.iplan-today-row > button.iplan-today-move { flex: none; }
+.iplan-today-emptyline { display: flex; align-items: center; gap: var(--size-4-1, 4px); min-height: 36px; padding: 0 10px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
+.iplan-today-emptyline button.iplan-today-link { all: unset; color: var(--iplan-dim); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.iplan-today-emptyline button.iplan-today-link:focus-visible { outline: 1.5px solid var(--iplan-dim); outline-offset: 2px; border-radius: 3px; }
+.iplan-tgroup .iplan-lane-add { margin: 0; }
+.iplan-tgroup .iplan-lane-add:has(input) { display: block; padding: var(--size-4-1, 4px) 10px; }
+.iplan-tgroup .iplan-lane-add-btn { height: 32px; padding: 0 10px; font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); }
+.iplan-today-bucket-head { display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 32px; padding: 0 10px; margin-top: var(--size-4-1, 4px); font-size: var(--ik-t-meta, 12px); color: var(--iplan-dim); }
+.iplan-today-bucket-head .iplan-today-do { margin-left: auto; }
+.iplan-today-bucket-icon { display: inline-flex; color: var(--iplan-faint); }
+.iplan-today-bucket-icon svg { width: 12px; height: 12px; }
+@media (any-pointer: coarse) { .iplan-today-row { min-height: var(--ik-touch, 44px); } }
+body.is-mobile .iplan-today-row { min-height: var(--ik-touch, 44px); }
+@container (max-width: 560px) {
+  .iplan-today-row > .iplan-today-end { max-width: 45%; }
+  .iplan-today-end > .iplan-today-project { max-width: 120px; }
+}
+
+/* ---- cards: one meta line (time, project), no badge square ---- */
+.iplan-card-meta { flex-wrap: nowrap; overflow: hidden; }
+.iplan-card-meta > * { flex: none; }
+/* what has words shrinks to an ellipsis, the project first; nothing is cut bare */
+.iplan-card-meta > :is(.iplan-card-flag, .ik-chip, [class*="iplan-chip"]) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-card-flag > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-card-meta > .iplan-card-project { flex: 0 4 auto; min-width: 0; color: var(--iplan-faint); order: 1; }
+/* "Not done" keeps its two words; the project gives way first */
+.iplan-card-meta > .iplan-card-flag.is-missed { flex: none; }
+.iplan-card-meta > .iplan-card-source { order: 2; }
+.iplan-board.is-day .iplan-card-meta { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.iplan-board.is-day .iplan-card-meta > .iplan-card-project { flex: 0 4 auto; min-width: 0; }
+.iplan-card-meta > .iplan-card-label { flex: none; }
+.iplan-card-kind { color: var(--iplan-faint); }
+.iplan-card-kind svg { width: 12px; height: 12px; }
+
+/* ---- the tray: dense rows, one line a task, the meta at the right ---- */
+.iplan-tray-root .iplan-card {
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 var(--size-4-2, 8px);
+  border-radius: var(--ik-r-xs, 6px);
+  background: transparent;
+  box-shadow: none;
+}
+.iplan-tray-root .iplan-card:hover { background: var(--iplan-wash); box-shadow: none; }
+.iplan-tray-root .iplan-card.is-goal, .iplan-tray-root .iplan-card.is-goal:hover { box-shadow: none; }
+.iplan-tray-root .iplan-card.is-highlight { box-shadow: inset 0 0 0 1.5px var(--iplan-hl-ring); }
+.iplan-tray-root .iplan-card .iplan-check { margin-top: 0; }
+.iplan-tray-root .iplan-card-body { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 0; min-width: 0; }
+.iplan-tray-root .iplan-card button.iplan-card-title { display: block; flex: 1 1 8em; width: auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-ui, 13.5px); font-weight: 400; line-height: 20px; -webkit-line-clamp: unset; }
+.iplan-tray-root .iplan-card-meta { flex: 0 1 auto; max-width: 50%; margin: 0; gap: var(--size-4-2, 8px); }
+.iplan-tray-root .iplan-card-meta > .iplan-card-project { max-width: 140px; }
+.iplan-tray-root .iplan-card-meta > .iplan-card-project .iplan-card-project-icon { display: none; }
+.iplan-tray-root .iplan-card-parent { flex-basis: 100%; order: -1; padding-top: var(--size-4-1, 4px); }
+.iplan-tray-root .iplan-card-body > :is(.iplan-card-sub, .iplan-card-subs, .iplan-subtasks, .iplan-subtask-row, .iplan-checklist) { flex-basis: 100%; }
+.iplan-tray-root .iplan-card button.iplan-card-more { top: 50%; right: 4px; transform: translateY(-50%); }
+/* the row's ⋯ never sits on its meta: its room is kept on every row, so nothing moves when it shows */
+.iplan-tray-root .iplan-card { padding-right: var(--size-4-8, 32px); }
+/* a narrow tray drops "Not done" (the star and Left over already say it) before it squeezes the title */
+.iplan-tray-root .iplan-tray-panel { container-type: inline-size; }
+@container (max-width: 420px) { .iplan-tray-root .iplan-card-meta > .iplan-card-flag.is-missed { display: none; } }
+.iplan-tray-root .iplan-tray-section-body { gap: var(--size-2-1, 2px); }
+/* a row says "Not done" and "Not linked" quietly; they end in an ellipsis when the row is short of room */
+.iplan-tray-root .iplan-card-meta > .iplan-card-flag { font-weight: 400; }
+@media (any-pointer: coarse) { .iplan-tray-root .iplan-card { min-height: var(--ik-touch, 44px); } }
+body.is-mobile .iplan-tray-root .iplan-card { min-height: var(--ik-touch, 44px); }
+
+/* ---- the week board: floors, a slim quiet day, never an overlap ---- */
+.iplan-board:not(.is-day) { --iplan-col-min: 180px; }
+.iplan-board:not(.is-day) .iplan-day > .iplan-day-head { overflow: hidden; }
+.iplan-board:not(.is-day) .iplan-day-head h2.iplan-day-h { overflow: hidden; text-overflow: ellipsis; }
+.iplan-board:not(.is-day) .iplan-day-head .iplan-load { min-width: 0; }
+.iplan-board:not(.is-day) .iplan-day-head.is-quiet { padding: 0 var(--size-4-2, 8px); gap: var(--size-4-1, 4px); }
+.iplan-board:not(.is-day) .iplan-day.is-quiet .iplan-lane-empty.is-quiet-day { padding: var(--size-4-2, 8px) var(--size-4-2, 8px); }
+.iplan-lane button.iplan-lane-more { background: none; color: var(--iplan-faint); }
+.iplan-lane button.iplan-lane-more:hover { background: var(--iplan-wash); color: var(--iplan-paper); }
+/* the habits at the foot: one quiet line a day (Habits, 1 of 3, a dot each), no card; open, the list under it */
+/* the habits block is the size container (a container on the day column would break the board's subgrid) */
+.iplan-board:not(.is-day) .iplan-day > .iplan-habits { container-type: inline-size; margin-top: var(--size-4-3, 12px); padding: 0; background: none; box-shadow: none; border-radius: 0; border-top: 1px solid var(--iplan-hairline); }
+.iplan-board:not(.is-day) .iplan-day > .iplan-habits .iplan-habits-head { flex-wrap: nowrap; gap: var(--size-2-3, 6px); height: 32px; padding: 0 var(--size-4-2, 8px); font-size: var(--ik-t-meta, 12px); font-weight: 500; white-space: nowrap; overflow: hidden; }
+.iplan-board:not(.is-day) .iplan-habits-head .iplan-habits-count { margin-left: 0; flex: none; }
+.iplan-board:not(.is-day) .iplan-habits-head .iplan-habits-word { flex: none; }
+.iplan-board:not(.is-day) .iplan-habits-head .iplan-habits-dots { display: none; flex-wrap: nowrap; gap: 3px; margin-left: auto; min-width: 0; overflow: hidden; padding: 0; }
+.iplan-board:not(.is-day) .iplan-habits.is-collapsed .iplan-habits-head .iplan-habits-dots { display: flex; }
+.iplan-board:not(.is-day) .iplan-habits-dot { flex: none; width: 6px; height: 6px; }
+.iplan-board:not(.is-day) .iplan-day > .iplan-habits:not(.is-collapsed) .iplan-checklist { padding: 0 var(--size-2-1, 2px) var(--size-2-3, 6px); }
+/* a slim day: the count and the chevron stay (it still opens); the badge and the dots go, never half the dots */
+@container (max-width: 150px) {
+  .iplan-habits-head .iplan-habits-badge, .iplan-board:not(.is-day) .iplan-habits.is-collapsed .iplan-habits-head .iplan-habits-dots { display: none; }
+  .iplan-board:not(.is-day) .iplan-day > .iplan-habits .iplan-habits-head { padding: 0 var(--size-4-1, 4px); gap: var(--size-4-1, 4px); }
+}
+/* rule 14 and 15 on the week: 8px under a day's head and a half's name, 8px between cards, 12px inside a card */
+.iplan-board:not(.is-day) .iplan-day > .iplan-day-head { margin-bottom: var(--size-4-2, 8px); }
+.iplan-board:not(.is-day) .iplan-half { height: auto; padding: var(--size-4-2, 8px) var(--size-2-1, 2px) 0; margin-bottom: var(--size-4-2, 8px); line-height: 16px; }
+.iplan-board:not(.is-day) .iplan-lane { gap: var(--size-4-2, 8px); }
+.iplan-board:not(.is-day) .iplan-card { padding: var(--size-4-3, 12px); }
+.iplan-board:not(.is-day) .iplan-card button.iplan-card-more { top: 8px; right: 8px; }
+
+/* ===== 1.19.0 (ICOR-71): the Agenda tab and the Planner's parts in Context ===================================== *
+ * Spec "design - Agenda and Context sidebar" (5 Dec 2026). The Agenda is the tray's view: one section.icor-agenda
+ * with a 40 px bar level with the main view's crumb row (no divider), one tree of the kit's rows, the key hints at
+ * the foot only while focus is in it. On the sidebar's own surface, flat (rule 18): only menus and toasts float.
+ * The keyboard ring is the text colour (the kit's), gold stays the Highlight's. */
+.iplan-tray-root.iplan-agenda-host { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.icor-agenda { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; font-family: var(--ik-font-body, var(--font-interface)); font-size: var(--ik-t-ui, 13.5px); line-height: 20px; color: var(--ik-text, var(--text-normal)); }
+.icor-agenda button { font: inherit; }
+.icor-agenda__bar { flex: none; display: flex; align-items: center; gap: var(--size-4-2, 8px); height: 40px; padding: 0 var(--size-4-2, 8px) 0 var(--size-4-3, 12px); }
+.icor-agenda__segs { display: flex; align-items: center; gap: var(--size-2-1, 2px); flex: 1; min-width: 0; overflow: hidden; }
+/* 1.20.0 (ICOR-70): the segments are the kit's one segmented control (.ik-seg--sm --fill); long names end in an ellipsis */
+.icor-agenda__segs > .ik-seg > .icor-agenda__seg .ik-seg__label { overflow: hidden; text-overflow: ellipsis; }
+.icor-agenda .icor-agenda__open { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--ik-text-3, var(--text-faint)); }
+.icor-agenda .icor-agenda__open svg { width: 14px; height: 14px; }
+.icor-agenda__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--size-4-1, 4px) var(--size-4-3, 12px) var(--size-4-4, 16px); scroll-padding: 8px 0; container-type: inline-size; }
+.icor-agenda__tree { display: flex; flex-direction: column; gap: var(--size-4-2, 8px); }
+.icor-agenda__foot.icor-agenda__foot { flex: none; max-height: 36px; padding: 9px var(--size-4-3, 12px); margin: 0; }
+.icor-agenda__foot[hidden] { display: none; }
+.icor-agenda .iplan-ds-status { margin-top: 0; }
+/* the folded Left over line at the Today segment's foot: a group head's look, it opens the Planner */
+.icor-agenda .ids-row.iplan-ag-leftline { cursor: pointer; background: color-mix(in srgb, var(--ik-text, var(--text-normal)) 4%, transparent); font-weight: 500; }
+.icor-agenda .ids-row.iplan-ag-leftline .ids-row__main { flex: 0 1 auto; }
+.icor-agenda .ids-row.iplan-ag-leftline .ids-row__t { display: inline; }
+.icor-agenda .ids-row.iplan-ag-leftline .ids-group__ct { margin-left: var(--size-4-2, 8px); }
+.icor-agenda .ids-row.iplan-ag-leftline > .ids-row__m { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* My tasks, Weekly Goals and Habits keep their sections inside the tree */
+.icor-agenda .iplan-tray-section + .iplan-tray-section { margin-top: var(--size-4-1, 4px); }
+@media (any-pointer: coarse) {
+  .icor-agenda__bar { height: 52px; }
+  .icor-agenda .icor-agenda__open { width: var(--ik-touch, 44px); height: var(--ik-touch, 44px); }
+}
+
+/* ---- the Task part and the Project part: the top line, a 17 px title, the properties, Do ---- */
+.iplan-cx-top, .iplan-cx .iplan-pv-top { display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 28px; padding: 0 var(--size-4-1, 4px) 0 var(--size-4-2, 8px); color: var(--ik-text-2, var(--text-muted)); font-size: var(--ik-t-meta, 12px); }
+.iplan-cx-from { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-cx .clickable-icon.iplan-cx-icon, .iplan-cx .iplan-pv-top .clickable-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--ik-text-3, var(--text-faint)); }
+.iplan-cx .iplan-cx-icon svg, .iplan-cx .iplan-pv-top svg { width: 14px; height: 14px; }
+.iplan-cx .iplan-pv-step { font-variant-numeric: tabular-nums; }
+.iplan-cx .iplan-pv-spacer { flex: 1 1 auto; }
+.iplan-cx-title { display: flex; align-items: flex-start; gap: var(--size-4-2, 8px); padding: var(--size-4-1, 4px) var(--size-4-2, 8px); border-radius: var(--ik-r-xs, 6px); font-family: var(--ik-font-display, var(--font-interface)); font-size: var(--ik-t-detail, 17px); font-weight: 600; line-height: 24px; letter-spacing: -0.01em; color: var(--ik-text, var(--text-normal)); outline: none; }
+.iplan-cx-title .ik-badge { margin-top: var(--size-2-1, 2px); flex: none; }
+.iplan-cx .iplan-cx-props, .iplan-cx .iplan-pv-props { margin: 0; }
+.iplan-cx .ik-prop { position: relative; outline: none; border-radius: var(--ik-r-xs, 6px); }
+.iplan-cx .ik-prop.is-clickable { cursor: pointer; }
+.iplan-cx .ik-prop__v { display: inline-flex; align-items: center; gap: var(--size-2-3, 6px); min-width: 0; overflow: hidden; }
+.iplan-cx .ik-prop__v > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-cx .ik-prop__v .ids-st { cursor: default; }
+.iplan-cx-picon { display: inline-flex; flex: none; color: var(--iplan-project-ink, var(--ik-text-2, var(--text-muted))); }
+.iplan-cx-picon svg { width: 13px; height: 13px; }
+.iplan-cx .iplan-cx-key { margin-left: auto; padding-right: var(--size-4-2, 8px); }
+/* 1.26.0: a row with something at its end (the W key, the open arrow) keeps it on its line, in a third column */
+.iplan-cx .ik-prop:has(> .iplan-cx-key, > .iplan-cx-open) { grid-template-columns: 96px minmax(0, 1fr) auto; }
+.iplan-cx .clickable-icon.iplan-cx-open { width: 24px; height: 24px; }
+.iplan-cx .ik-prop__v.is-overdue { color: var(--iplan-overdue); font-weight: 500; }
+.iplan-cx .ik-prop__v .iplan-cx-sub { flex: 0 1 auto; color: var(--ik-text-3, var(--text-faint)); font-size: var(--ik-t-meta, 12px); }
+.iplan-cx .ik-prop__v .iplan-cx-text { flex: 0 1 auto; }
+.iplan-cx .iplan-cx-chips { display: inline-flex; flex-wrap: nowrap; gap: var(--size-2-2, 4px); overflow: hidden; }
+.iplan-cx-made { padding: 0 calc(var(--size-4-3, 12px) + var(--size-2-3, 6px)) var(--size-4-2, 8px); font-size: var(--ik-t-meta, 12px); color: var(--ik-text-3, var(--text-faint)); }
+.iplan-cx-page .iplan-cx-props { margin-top: var(--size-4-1, 4px); }
+.iplan-cx-label { padding: 0 var(--size-4-2, 8px); font-size: var(--ik-t-meta, 12px); font-weight: 500; color: var(--ik-text-2, var(--text-muted)); }
+.icor-context .iplan-cx [role="treeitem"]:focus-visible, .icor-context .iplan-cx-title:focus-visible { outline: 1.5px solid var(--ik-text-2, var(--text-muted)); outline-offset: -1.5px; background: var(--ik-fill, var(--background-modifier-hover)); }
+/* the Project part reuses the pane's add line and lede, at the sidebar's width */
+.iplan-pv-cx .iplan-pv-lede { margin: 0; padding: 0 var(--size-4-2, 8px); color: var(--ik-text-2, var(--text-muted)); font-size: var(--ik-t-meta, 12px); line-height: 16px; }
+.iplan-pv-cx .iplan-pv-ops-icon { display: inline-flex; color: var(--ik-text-3, var(--text-faint)); }
+.iplan-pv-cx .iplan-pv-add { margin: 0 0 var(--size-2-3, 6px); } /* rule 14: 6px + the rows' 2px gap = 8px to the first task */
+.icor-context .iplan-pv-picker { position: absolute; z-index: 60; }
+
+/* ---- a board card or Today row that is selected (Context shows it): a fill, never the marker ---- */
+.iplan-root .iplan-card.is-selected, .iplan-root .iplan-today-row.is-selected { background: var(--ik-fill-2, var(--background-modifier-active-hover)); }
+/* "⌘⇧J details" in a view's foot while the sidebar does not open on a selection */
+button.iplan-ctx-hint { all: unset; display: inline-flex; align-items: center; gap: var(--size-4-1, 4px); margin-left: var(--size-4-2, 8px); color: var(--ik-text-2, var(--text-muted)); font-size: var(--ik-t-meta, 12px); cursor: pointer; }
+button.iplan-ctx-hint:focus-visible { outline: 1.5px solid var(--ik-text-2, var(--text-muted)); outline-offset: 2px; border-radius: 4px; }
+.iplan-pv-root > button.iplan-pv-ctxhint { margin: var(--size-4-2, 8px) var(--size-4-5, 20px) var(--size-4-3, 12px); }
+
+/* ===== 1.19.0: work states by shape, only done green (INKLINERL rule 22, inkline feat/inklinerl 4b95a80) ======== *
+ * The state glyphs on the board, the week, the day, Today, the tray and the Projects list read the kit's state
+ * tokens. Over the vendored layer's --st-* (its done was the Teams purple): a stage colour marks a place, never a
+ * state. Planned and captured in text 2, started in the text colour, paused and dropped in text 3. */
+:is(.iplan-root, .iplan-tray-root, .iplan-week-root, .iplan-task-root, .iplan-quick-add, .iplan-quick-add-modal, .iplan-cx) {
+  --st-open: var(--ik-state-open, var(--ik-text-2, var(--text-muted)));
+  --st-started: var(--ik-state-started, var(--ik-text, var(--text-normal)));
+  --st-waiting: var(--ik-state-paused, var(--ik-text-3, var(--text-faint)));
+  --st-done: var(--ik-state-done, var(--ik-positive, var(--color-green)));
+  --st-dropped: var(--ik-state-dropped, var(--ik-state-paused, var(--ik-text-3, var(--text-faint))));
+}
+
+/* ===== 1.21.0: tasks in their own colour, done as a tick (5 Dec 2026) ===================================== *
+ * "also tasks are not pink yet and I think the checkbox circle could be this color too": an open task's circle
+ * wears the task type's colour, --icp-task-ring, which the Planner sets from the schema (planner-item, Output pink)
+ * through the kit; never a hex here. The words stay in the text colour. "make it an actual tick not a green dot on
+ * task completion": a done task is the kit's done glyph (a green ring with a drawn tick, --st-done), never a fill. */
+:is(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-week-root) button:is(.iplan-check, .iplan-week-check)[data-status="open"] { color: var(--icp-task-ring, var(--st-open)); }
+:where(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-quick-add) button.iplan-check:not([data-status]) { border-color: var(--icp-task-ring, var(--iplan-dim)); }
+.iplan-quick-add .iplan-batch-row button.iplan-check:not([data-status]) { border-color: var(--icp-task-ring, var(--iplan-dim)); }
+:is(.iplan-root, .iplan-tray-root, .iplan-task-root, .iplan-week-root, .iplan-quick-add) button.iplan-check[data-status="done"],
+.iplan-quick-add .iplan-batch-row button.iplan-check[data-status="done"],
+.iplan-task-head.is-done button.iplan-check.iplan-task-check[data-status="done"] {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--st-done);
+}
+.iplan-task-root button.iplan-task-check[data-status="done"] svg.iplan-st { width: 20px; height: 20px; }
+
+/* ===== 1.22.0 (final INKLINERL pass, rule 14): 8 px between stacked things of different kinds ===================== *
+ * the status line and "Where the week went" when the title row wraps; a half-day's head and its lane; the last card
+ * and "Add to the morning". Rows of one list keep their 2 px. */
+.iplan-masthead .iplan-title-row { row-gap: var(--size-4-2, 8px); }
+.iplan-board.is-day .iplan-day-part { gap: var(--size-4-2, 8px); }
+.iplan-root .iplan-lane-add { margin-top: var(--size-4-2, 8px); }
+
+/* ===== 1.23.1: the hand on everything you can click (6 Dec 2026) ============================================== *
+ * "hovering tasks in the projects sidebar doesn't change the mouse to a click hand". The kit draws its rows and group
+ * heads with the default cursor; a row the Planner draws with something to open carries iplan-click (clickRow,
+ * cxTreeItem), and every group head folds on a click. The quiet fill on hover is the kit's own. */
+.ids-row.iplan-click, .iplan-click { cursor: pointer; }
+:is(.iplan-cx, .icor-agenda, .iplan-tray-root) .ids-group__head { cursor: pointer; }
+:is(.iplan-cx, .icor-agenda, .iplan-tray-root) .ids-group__head:hover { background: var(--ik-fill, var(--background-modifier-hover)); }
+/* The project's tasks: the title has the room up to the meta; on a row whose title is cut, " · left over" goes. */
+.iplan-pv-task.is-tight .iplan-pv-late { display: none; }

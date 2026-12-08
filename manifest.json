@@ -1,10 +1,10 @@
 {
   "id": "icor-for-life-planner",
   "name": "ICOR Planner",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "minAppVersion": "1.11.4",
-  "description": "Plan your week on one board inside your vault: Todoist, ClickUp, starred email and Google Calendar sync in as markdown notes you drag onto your days, with two-way sync behind explicit toggles. Part of the ICOR for Life suite.",
-  "author": "myICOR",
+  "description": "Plan your week on one board in your vault. Todoist, ClickUp, Asana, starred email and Google Calendar sync in as notes you drag onto your days. Part of the ICOR for Life suite. Works best with the free ICOR for Life folder from myicor.com.",
+  "author": "Paperless Movement S.L.",
   "isDesktopOnly": false,
   "authorUrl": "https://myicor.com"
 }

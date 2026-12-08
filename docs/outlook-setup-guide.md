@@ -57,13 +57,13 @@ Open **Overview** in the left menu. Copy the value under **Application (client) 
 
 ## Part 2: connect it inside the Planner
 
-1. Open the Planner's settings tab in Obsidian, section **Outlook**, and paste your **Application (client) ID** (from Step 6 above) into the **Application (client) ID** field.
-2. Leave **Account type** on the default, `common`, unless you know you only ever want to sign in with a work or school account (choose `organizations`) or only ever with a personal account (choose `consumers`). When unsure, keep `common`.
-3. Click **Sign in**. Your browser opens, you sign in and approve the permissions, and you're returned to Obsidian signed in. The Planner then fetches your flagged emails into the tray and adds an "Outlook calendar" row under Calendars, so your Outlook events show on the board.
+1. Open the Planner's settings tab in Obsidian. In the **Outlook** block under **Connections**, open **Use my own Microsoft app** and paste your **Application (client) ID** (from Step 6 above) into the **Application (client) ID** field.
+2. Leave **Account type** on the default, **Any Microsoft account** (`common`), unless you know you only ever want to sign in with a work or school account (**Work or school only**, `organizations`) or only ever with a personal account (**Personal only**, `consumers`). When unsure, keep the default.
+3. Click **Sign in with Microsoft**. Your browser opens, you sign in and approve the permissions, and you're returned to Obsidian signed in. The Planner then fetches your flagged emails into the tray and adds an "Outlook calendar" row under Calendars, so your Outlook events show on the board.
 
 If the browser cannot bring you back to Obsidian (some managed devices block custom links), click **Use a code instead** in the sign-in window: you get a short code and a Microsoft page to type it into, on any device.
 
-**About the permissions.** The first sign-in asks for reading mail and calendars only. The one thing the Planner can write is the flag on an email (marking it complete when you check the card), and that needs the extra `Mail.ReadWrite` permission. It is asked for only when you switch **Complete on source** on in the settings: a second, short sign-in opens to grant it. If you never turn that toggle on, you never grant it.
+**About the permissions.** The first sign-in asks for reading mail and calendars only. The one thing the Planner can write is the flag on an email (marking it complete when you check the card), and that needs the extra `Mail.ReadWrite` permission. It is asked for only when you switch **Complete the flag** (Complete on source) on in the Outlook block: a second, short sign-in opens to grant it. If you never turn that toggle on, you never grant it.
 
 ## FAQ
 
@@ -80,7 +80,7 @@ The redirect address doesn't match. Go back to Step 3 and check that the value i
 One of the permissions hasn't been consented to yet. Try connecting again and approve every permission on the consent screen. On a work account where this keeps happening, ask your admin to grant consent for the app.
 
 **My connection stopped working after a while and I'm asked to sign in again.**
-This is normal. Microsoft's tokens expire after a period of inactivity or after a set time. Just click **Sign in** again in the Planner's settings; you'll sign in once more and it picks up where it left off.
+This is normal. Microsoft's tokens expire after a period of inactivity or after a set time. Just click **Sign in again** in the Planner's settings; you'll sign in once more and it picks up where it left off.
 
 **Can I disconnect later?**
 Yes. Click **Sign out** under Outlook in the Planner's settings, which removes the tokens from wherever they live (Obsidian's keychain on Obsidian 1.11.4 or newer, or the env file if you chose that; see the README section "Where your keys live"). To also revoke access on Microsoft's side, visit `myaccount.microsoft.com` (or `account.live.com/consent/Manage` for a personal account) and remove the app from your list of connected apps. The settings tab links to both.
