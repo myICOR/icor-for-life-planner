@@ -1,0 +1,51 @@
+# Your tasks, in plain Obsidian (Bases). Made by ICOR Planner; edit freely.
+# Tick "Done" to finish a task; the Planner reads the same field.
+filters:
+  and:
+    - file.inFolder("07 Planner")
+    - file.ext == "md"
+    - note.type == "planner-item"
+properties:
+  note.title:
+    displayName: Task
+  note.done_local:
+    displayName: Done
+  note.planned_day:
+    displayName: Day
+  note.duration_minutes:
+    displayName: Minutes
+  note.linked_note:
+    displayName: Project
+  note.kind:
+    displayName: Kind
+  note.due:
+    displayName: Due
+views:
+  - type: table
+    name: Open tasks
+    filters:
+      and:
+        - note.done_local != true
+        - note.status != "done"
+    order:
+      - note.done_local
+      - note.title
+      - note.planned_day
+      - note.duration_minutes
+      - note.linked_note
+      - note.kind
+      - note.due
+    sort:
+      - property: note.planned_day
+        direction: ASC
+  - type: table
+    name: Done
+    filters:
+      or:
+        - note.done_local == true
+        - note.status == "done"
+    order:
+      - note.done_local
+      - note.title
+      - note.planned_day
+      - note.linked_note

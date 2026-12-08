@@ -1,0 +1,196 @@
+/* === 1.16.0: Projects, the INKLINERL way (Linear's list) ================== *
+ * Built into styles.css after src/planner.css (scripts/build-styles.cjs).
+ * Projects as 36 px rows in groups, full width (1.19.0: the selected project
+ * is the Planner's part in Context), one floating picker. Flat: nothing in the flow has a soft shadow; only the
+ * picker floats. Selected is a fill, the keyboard ring the text colour,
+ * never the marker; the one marker is the empty view's Start a project.
+ * Columns follow the list's own width (container queries). */
+
+.iplan-root.iplan-pv-root { position: relative; display: flex; flex-direction: column; height: 100%; padding: 0; overflow: hidden; }
+.iplan-pv-root > * { flex: none; }
+
+/* the bar: the page switch, then Group by, New project and more on the right */
+.iplan-pv-bar { display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 36px; padding: var(--size-4-3, 12px) var(--size-4-5, 20px) 0; }
+.iplan-pv-spacer { flex: 1 1 auto; min-width: 0; }
+.iplan-pv-groupby { display: flex; align-items: center; gap: var(--size-4-2, 8px); }
+.iplan-pv-groupby-label { color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); white-space: nowrap; }
+.iplan-pv-btn-icon { display: inline-flex; }
+.iplan-pv-btn-icon svg { width: 14px; height: 14px; }
+.iplan-pv-root button.iplan-pv-new { gap: var(--size-2-3, 6px); }
+.iplan-pv-status { padding: 10px var(--size-4-5, 20px) var(--size-4-3, 12px); color: var(--iplan-dim); font-size: var(--ik-t-ui, 13.5px); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.iplan-pv-status b { color: var(--iplan-paper); font-weight: 500; }
+/* rule 14: 8px between the bar and the status line (the status's own room stays inside it) */
+.iplan-pv-root > .iplan-pv-bar + .iplan-pv-status { margin-top: var(--size-4-2, 8px); padding-top: var(--size-2-1, 2px); }
+@container iplan (max-width: 560px) {
+  .iplan-pv-groupby, .iplan-pv-root button.iplan-pv-new { display: none; }
+  .iplan-pv-status { white-space: normal; }
+}
+
+/* the list: the whole view (1.19.0: the selected project is in Context, not in a pane beside) */
+.iplan-pv-list { flex: 1 1 auto; min-width: 0; min-height: 0; border-top: 1px solid var(--iplan-hairline); overflow-y: auto; padding: 10px var(--size-4-3, 12px) var(--size-4-6, 24px); display: flex; flex-direction: column; gap: 10px; container-type: inline-size; container-name: pvlist; }
+.iplan-pv-group { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); }
+/* rule 14: 8px from a group head to its first row (2px gap + 6px); rows of one list keep 2px */
+.iplan-pv-group > .iplan-pv-head + .iplan-pv-row { margin-top: var(--size-2-3, 6px); }
+
+/* a group head: caret, glyph, name, count, its small print; + on hover; it sticks with an opaque fill */
+.iplan-pv-root .iplan-pv-head { position: sticky; top: 0; z-index: 2; min-height: 34px; padding: 0 var(--size-2-3, 6px) 0 10px; gap: var(--size-4-2, 8px); background: color-mix(in srgb, var(--iplan-paper) 4%, var(--background-primary)); }
+.iplan-pv-root button.iplan-pv-fold { all: unset; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 34px; cursor: var(--cursor, pointer); color: var(--iplan-paper); font-weight: 500; font-size: var(--ik-t-ui, 13.5px); }
+.iplan-pv-root button.iplan-pv-fold:focus-visible { outline: 1.5px solid var(--iplan-dim); outline-offset: -1.5px; border-radius: var(--ik-r-xs, 6px); }
+.iplan-pv-head .ik-group__caret svg { width: 12px; height: 12px; }
+.iplan-pv-head-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-pv-head-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iplan-faint); font-weight: 400; font-size: var(--ik-t-meta, 12px); }
+.iplan-pv-root .iplan-pv-head .ik-group__count { font-weight: 400; }
+.iplan-pv-root .iplan-pv-head button.iplan-pv-head-add { width: 24px; height: 24px; flex: none; margin-left: auto; }
+.iplan-pv-head-add svg { width: 14px; height: 14px; }
+.iplan-pv-glyph, .iplan-pv-lead, .iplan-pv-goal-icon, .iplan-pv-ke-icon, .iplan-pv-ops-icon { display: inline-grid; place-items: center; flex: none; }
+.iplan-pv-goal-icon { color: var(--iplan-goalnote-ink, var(--iplan-refine)); }
+.iplan-pv-goal-icon.is-none { color: var(--iplan-faint); }
+.iplan-pv-goal-icon svg { width: 13px; height: 13px; }
+.iplan-pv-ke-icon { color: var(--iplan-ke-ink, var(--iplan-dim)); }
+.iplan-pv-ke-icon svg { width: 14px; height: 14px; }
+
+/* state by shape, colour only helps (the status glyphs' own colours) */
+.iplan-pv-root :is(.is-draft) > svg.iplan-st { color: var(--st-open); }
+.iplan-pv-root :is(.is-active) > svg.iplan-st { color: var(--st-started); }
+.iplan-pv-root :is(.is-paused) > svg.iplan-st { color: var(--st-waiting); }
+.iplan-pv-root :is(.is-done) > svg.iplan-st { color: var(--st-done); }
+.iplan-pv-root :is(.is-dropped) > svg.iplan-st { color: var(--st-dropped); }
+
+/* a project row: status, name, Goal, next task (when there is room), progress, star, the day it last changed */
+.iplan-pv-row {
+  display: grid;
+  grid-template-columns: 14px minmax(120px, 1fr) var(--iplan-pv-goal, 190px) 92px 14px 46px;
+  align-items: center;
+  column-gap: var(--size-4-3, 12px);
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--ik-r-xs, 6px);
+  color: var(--iplan-paper);
+  cursor: var(--cursor, pointer);
+}
+.iplan-pv-row:hover { background: var(--iplan-wash); }
+.iplan-pv-row[aria-selected="true"], .iplan-pv-row.is-picked { background: var(--iplan-wash-2); }
+.iplan-pv-root .iplan-pv-row.iplan-pv-row:focus-visible { outline: 1.5px solid var(--iplan-dim); outline-offset: -1.5px; }
+.iplan-pv-row.is-under-goal { grid-template-columns: 14px minmax(120px, 1fr) 92px 14px 46px; }
+.iplan-pv-row.is-under-goal .iplan-pv-goal { display: none; }
+.iplan-pv-lead { width: 14px; height: 14px; }
+.iplan-pv-check { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; background: var(--iplan-paper); color: var(--iplan-surface-2); }
+.iplan-pv-check svg { width: 11px; height: 11px; stroke-width: 2.4; }
+.iplan-pv-row.is-ops .iplan-pv-lead { color: var(--iplan-faint); }
+.iplan-pv-row.is-ops .iplan-pv-lead svg { width: 14px; height: 14px; }
+.iplan-pv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+.iplan-pv-row.is-ops .iplan-pv-name { color: var(--iplan-dim); }
+.iplan-pv-goal, .iplan-pv-next { min-width: 0; display: flex; align-items: center; gap: var(--size-2-3, 6px); overflow: hidden; white-space: nowrap; color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); }
+.iplan-pv-goal > span:last-child, .iplan-pv-next > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.iplan-pv-next { display: none; }
+.iplan-pv-next-glyph { display: inline-grid; place-items: center; flex: none; color: var(--st-open); }
+.iplan-pv-next-glyph svg.iplan-st { width: 12px; height: 12px; }
+.iplan-pv-prog { display: flex; align-items: center; gap: var(--size-4-2, 8px); color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iplan-pv-meter { display: block; flex: none; width: 40px; height: 4px; border-radius: 2px; background: var(--iplan-wash-2); overflow: hidden; }
+.iplan-pv-meter > i { display: block; height: 100%; border-radius: 2px; background: var(--iplan-dim); }
+.iplan-pv-wg { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--iplan-dim); }
+.iplan-pv-wg svg { width: 13px; height: 13px; fill: currentColor; }
+.iplan-pv-wg.is-highlight { color: var(--iplan-hl-ring, var(--iplan-gold)); }
+.iplan-pv-upd { text-align: right; white-space: nowrap; color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; }
+.iplan-pv-row.is-ops .iplan-pv-goal { grid-column: 3; }
+.iplan-pv-row.is-ops .iplan-pv-ops-count { grid-column: -4 / -3; }
+
+/* columns by the list's own width */
+@container pvlist (min-width: 860px) {
+  .iplan-pv-row { grid-template-columns: 14px minmax(160px, 1fr) 200px 220px 92px 14px 46px; }
+  .iplan-pv-row.is-under-goal { grid-template-columns: 14px minmax(160px, 1fr) 220px 92px 14px 46px; }
+  .iplan-pv-next { display: flex; }
+}
+@container pvlist (max-width: 700px) { .iplan-pv-row { --iplan-pv-goal: 150px; } }
+@container pvlist (max-width: 560px) {
+  .iplan-pv-row, .iplan-pv-row.is-under-goal { grid-template-columns: 14px minmax(100px, 1fr) 92px 14px; }
+  .iplan-pv-goal, .iplan-pv-upd, .iplan-pv-next, .iplan-pv-row.is-ops .iplan-pv-goal { display: none; }
+  .iplan-pv-row.is-ops .iplan-pv-ops-count { grid-column: -3 / -2; }
+}
+/* a phone: two lines, the glyph, name, star and "1/10" on the first, the Goal under it; everything on the first line's height */
+@container pvlist (max-width: 440px) {
+  .iplan-pv-row, .iplan-pv-row.is-under-goal { grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: start; row-gap: var(--size-4-2, 8px); min-height: 64px; padding: 10px; } /* 1.23.0: 8 px between the name and its goal (F06-03-DOM) */
+  .iplan-pv-lead, .iplan-pv-wg { height: 20px; }
+  .iplan-pv-prog { height: 20px; }
+  .iplan-pv-prog .iplan-pv-meter { display: none; }
+  .iplan-pv-row .iplan-pv-goal { display: flex; grid-column: 2 / 5; grid-row: 2; line-height: 16px; }
+  .iplan-pv-row.is-under-goal .iplan-pv-goal { display: none; }
+  .iplan-pv-row.is-ops .iplan-pv-goal { display: flex; grid-column: 2 / 5; }
+  .iplan-pv-row .iplan-pv-name { grid-column: 2; grid-row: 1; }
+  .iplan-pv-row .iplan-pv-wg { grid-column: 3; grid-row: 1; }
+  .iplan-pv-row .iplan-pv-prog, .iplan-pv-row.is-ops .iplan-pv-ops-count { grid-column: 4; grid-row: 1; }
+  .iplan-pv-root .iplan-pv-head { min-height: var(--ik-touch, 44px); }
+}
+
+/* the selected project, in Context (1.19.0) */
+.iplan-pv-top { display: flex; align-items: center; gap: var(--size-4-2, 8px); height: var(--ik-touch, 44px); padding: 0 var(--size-4-3, 12px) 0 var(--size-4-5, 20px); flex: none; color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); }
+.iplan-pv-step { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iplan-pv-ops-icon { width: 24px; height: 26px; color: var(--iplan-faint); }
+.iplan-pv-ops-icon svg { width: 18px; height: 18px; }
+
+/* the add line: one field, then the chips */
+.iplan-pv-add { display: flex; flex-direction: column; gap: var(--size-4-2, 8px); margin-bottom: 10px; padding: 10px var(--size-4-3, 12px); border-radius: var(--ik-r-sm, 8px); box-shadow: inset 0 0 0 1px var(--iplan-hairline); }
+.iplan-pv-add:focus-within { box-shadow: inset 0 0 0 1px var(--iplan-line-rest, var(--iplan-hairline)); }
+.iplan-pv-add-line { display: flex; align-items: center; gap: var(--size-4-2, 8px); min-height: 22px; color: var(--iplan-faint); }
+.iplan-pv-add-icon { display: inline-flex; flex: none; }
+.iplan-pv-add-icon svg { width: 14px; height: 14px; }
+:is(.iplan-pv-root, .iplan-pv-cx) input.iplan-pv-add-input.iplan-pv-add-input,
+:is(.iplan-pv-root, .iplan-pv-cx) input.iplan-pv-add-input.iplan-pv-add-input:hover,
+:is(.iplan-pv-root, .iplan-pv-cx) input.iplan-pv-add-input.iplan-pv-add-input:focus { flex: 1 1 auto; min-width: 0; height: 22px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--iplan-paper); font: inherit; font-size: var(--ik-t-ui, 13.5px); }
+:is(.iplan-pv-root, .iplan-pv-cx) input.iplan-pv-add-input::placeholder { color: var(--iplan-faint); }
+:is(.iplan-pv-root, .iplan-pv-cx) .iplan-pv-chips button.ik-propchip { background: transparent; border: 0; box-shadow: inset 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-hover)); }
+:is(.iplan-pv-root, .iplan-pv-cx) .iplan-pv-chips button.ik-propchip:hover { background: var(--iplan-wash); }
+.iplan-pv-chips .ik-propchip span { display: inline-flex; }
+.iplan-pv-chips .ik-propchip svg { width: 14px; height: 14px; }
+.iplan-pv-suggest { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); margin: -2px 0 10px; padding: var(--size-4-1, 4px); border-radius: var(--ik-r-sm, 8px); box-shadow: inset 0 0 0 1px var(--iplan-hairline); }
+.iplan-pv-suggest.is-hidden { display: none; }
+.iplan-pv-suggest-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: var(--size-4-1, 4px) var(--size-4-2, 8px); border-radius: var(--ik-r-xs, 6px); cursor: var(--cursor, pointer); }
+.iplan-pv-suggest-row.is-selected { background: var(--iplan-wash-2); }
+.iplan-pv-suggest-icon { display: inline-flex; flex: none; align-self: flex-start; height: 20px; align-items: center; color: var(--iplan-faint); }
+.iplan-pv-suggest-icon svg { width: 14px; height: 14px; }
+.iplan-pv-suggest-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--size-4-1, 4px); }
+.iplan-pv-suggest-title { line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-pv-suggest-sub { font-size: var(--ik-t-meta, 12px); color: var(--iplan-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iplan-proj-suggest-foot.ik-hints--bar { margin: var(--size-4-1, 4px) -4px -4px; }
+
+/* the picker floats (the one thing that does), under what it acts on */
+.iplan-pv-root .iplan-pv-picker { position: absolute; z-index: 60; }
+.iplan-pv-picker .ik-picker__icon.is-goal { color: var(--iplan-goalnote-ink, var(--iplan-refine)); }
+.iplan-pv-picker .ik-picker__icon svg.iplan-st { width: 14px; height: 14px; }
+.iplan-pv-picker .ik-picker__icon.is-draft { color: var(--st-open); }
+.iplan-pv-picker .ik-picker__icon.is-active { color: var(--st-started); }
+.iplan-pv-picker .ik-picker__icon.is-paused { color: var(--st-waiting); }
+.iplan-pv-picker .ik-picker__icon.is-done { color: var(--st-done); }
+.iplan-pv-picker .ik-picker__icon.is-dropped { color: var(--st-dropped); }
+.iplan-pv-pick-key { margin-left: auto; }
+
+/* the empty view: an invitation */
+.iplan-pv-empty { flex: 1 1 auto; min-height: 0; display: grid; justify-items: center; align-content: center; gap: var(--size-4-3, 12px); padding: var(--size-4-6, 24px); border-top: 1px solid var(--iplan-hairline); text-align: center; color: var(--iplan-dim); }
+.iplan-pv-empty-draw { width: 64px; height: 64px; stroke: var(--iplan-faint); fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.iplan-pv-empty-title { color: var(--iplan-paper); font-weight: 500; font-size: var(--ik-t-read, 15px); }
+.iplan-pv-empty-text { max-width: 380px; line-height: 20px; }
+.iplan-pv-root button.iplan-pv-start { gap: var(--size-2-3, 6px); }
+.iplan-pv-empty-foot { color: var(--iplan-faint); font-size: var(--ik-t-meta, 12px); }
+
+/* the keys sheet */
+.iplan-pv-keysheet-list { display: flex; flex-direction: column; gap: var(--size-2-1, 2px); }
+.iplan-pv-keysheet-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; column-gap: var(--size-4-3, 12px); min-height: 32px; }
+.iplan-pv-keysheet-keys { display: flex; align-items: center; gap: var(--size-4-1, 4px); flex-wrap: wrap; }
+.iplan-pv-keysheet-or { color: var(--text-faint); font-size: var(--ik-t-meta, 12px); }
+.iplan-pv-keysheet-what { color: var(--text-muted); }
+.iplan-pv-keysheet-foot { margin-top: var(--size-4-3, 12px); color: var(--text-faint); font-size: var(--ik-t-meta, 12px); }
+
+/* touch: 44 px */
+@media (any-pointer: coarse) {
+  .iplan-pv-row { min-height: var(--ik-touch, 44px); }
+  .iplan-pv-root .iplan-pv-head, .iplan-pv-root button.iplan-pv-fold { min-height: var(--ik-touch, 44px); }
+  .iplan-cx .iplan-pv-top .clickable-icon { width: var(--ik-touch, 44px); height: var(--ik-touch, 44px); }
+  :is(.iplan-pv-root, .iplan-pv-cx) input.iplan-pv-add-input.iplan-pv-add-input { font-size: 16px; }
+  .iplan-pv-list { padding-bottom: 96px; }
+}
+
+/* 1.23.0 (flow qualification F04-05): empty fields folded behind one quiet row, as in the note's own Context */
+.iplan-pv-props .ik-prop.iplan-pv-folded { display: none; }
+.iplan-pv-props.is-showing-empty .ik-prop.iplan-pv-folded { display: grid; }
+.iplan-pv-props > button.iplan-pv-more { justify-self: start; align-self: flex-start; }
+.iplan-pv-props > button.iplan-pv-more[hidden] { display: none; }

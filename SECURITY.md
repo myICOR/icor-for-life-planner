@@ -88,8 +88,8 @@ backend is an env file inside the vault (`envFilePath`, default
 `.icor-for-life/.env` since 0.17.0, in the vault's hidden system folder,
 which Obsidian does not index): one `KEY=value` line per secret,
 read and written through the vault adapter only, edited one line at a time with every
-other byte preserved. Before 0.17.0 the default was
-`06 AI Team/AI Team Knowledge/.env`; while the new file is missing and
+other byte preserved. Before 0.17.0 the default was a `.env` in the AI
+folder of an ICOR for Life 2.x vault; while the new file is missing and
 that one exists, the old file is the one read and written, and the
 settings tab offers to copy it to the new place (byte for byte, read back
 before it is used). The old file is never deleted by the plugin; a second
@@ -130,21 +130,21 @@ moment the toggle is switched on and never before). Write-back is off by
 default and sits behind two explicit user-facing toggles. The one mailbox argument that comes from
 the vault, a note's `external_id`, is refused before a socket opens unless it
 is a plain IMAP UID. In the vault it writes the planner folder (a setting;
-changing it moves the folder through Obsidian's own rename), which since
-0.10.0 includes `<planner folder>/Habits/`: the habit notes it creates,
-renames (through Obsidian's own rename), moves to Obsidian's trash on
-delete, and edits in the frontmatter (`name`, `cadence`, `cadence_days`,
-`month_day`, `status`, each through Obsidian's frontmatter editor) and in
-the body (one log row per check-in). Outside the planner folder it writes
-exactly one thing, once per note and only when you press "Import from My
-Life": in a habit note of the My Life Habits folder (a setting, validated
-the same way) it replaces the `habit-log` table with one pointer line and,
-in the frontmatter, removes `cadence`, `cadence_days`, `started_on` and
-`since`, writes `type: habit` when the note had no type, and writes
-`planner_habit` (a wikilink to the planner note).
-Nothing else in that folder is ever written, and a note whose frontmatter
-already carries `planner_habit` is not touched again. The modal and the
-settings button say exactly this before you confirm.
+changing it moves the folder through Obsidian's own rename). Outside it, it
+writes the habit notes (`type: habit`, never under the planner folder,
+`_System` or the templates folder): their `name`, `cadence`,
+`cadence_days`, `month_day` and `status`, each through Obsidian's
+frontmatter editor, and since 1.9.0 one row per check-in in the
+`## Check-ins` table at the end of the note (the section is added on the
+first check-in); no other part of the body. New habit creates a habit note
+in the My Life Habits folder (a setting); Rename renames one through
+Obsidian's own rename. Once, a vault from before 1.9.0 has each old log note
+under `<planner folder>/Habits/` merged into its habit note's check-ins,
+then moved to Obsidian's trash, and that folder removed when it is empty; a
+merge that cannot be written or checked leaves the old note in place. The
+Move to My Life button (vaults from before 0.21.0) also removes the old
+pointer line from a habit note's body and `planner_habit` from its
+frontmatter.
 
 **In scope, and we want to hear about it:**
 

@@ -1,17 +1,23 @@
 {
   "name": "icor-for-life-planner",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "private": true,
-  "description": "Headless gates and the stylesheet build for the ICOR for Life - Planner plugin. main.js has no build step; `npm run build` writes styles.css from the INKLINE kit (vendor/ik-kit.css) and src/planner.css.",
+  "description": "Plan your week on one board in your vault. Todoist, ClickUp, Asana, starred email and Google Calendar sync in as notes you drag onto your days. Part of the ICOR for Life suite. Works best with the free ICOR for Life folder from myicor.com.",
+  "author": "Paperless Movement S.L.",
   "scripts": {
-    "build": "node scripts/build-styles.cjs",
-    "lint": "eslint styles.css",
-    "pretest": "node -e \"const fs=require('fs');let f=[];try{f=fs.readdirSync('test').filter(n=>n.endsWith('.test.cjs'))}catch(e){};if(f.length<6){console.error('SUITE INCOMPLETE: found '+f.length+' test files, expected at least 6. An empty run is not a pass.');process.exit(1)}\"",
-    "test": "node --test \"test/*.test.cjs\""
+    "build": "node esbuild.config.mjs",
+    "check-build": "node esbuild.config.mjs --check",
+    "lint": "eslint src styles.css && node scripts/check-load-order.mjs",
+    "pretest": "node esbuild.config.mjs --check && node -e \"const fs=require('fs');let f=[];try{f=fs.readdirSync('test').filter(n=>n.endsWith('.test.cjs'))}catch(e){};if(f.length<6){console.error('SUITE INCOMPLETE: found '+f.length+' test files, expected at least 6. An empty run is not a pass.');process.exit(1)}\"",
+    "test": "node --test \"test/*.test.cjs\"",
+    "gate": "npm run build && npm run lint && npm test"
   },
   "license": "PolyForm-Shield-1.0.0",
   "devDependencies": {
     "@eslint/css": "^2.0.0",
-    "eslint": "^10.10.0"
+    "acorn": "^8.19.0",
+    "esbuild": "0.28.2",
+    "eslint": "^10.10.0",
+    "eslint-scope": "^9.1.2"
   }
 }

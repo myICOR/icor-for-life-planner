@@ -1,0 +1,17 @@
+{
+  "//": "1.24.1: the Planner is plain JavaScript (src/*.js) with one TypeScript folder, the ICOR kit (src/icor-kit/, copied by ICOR Objects' kit/sync.mjs). esbuild reads this for the kit (ES2022 class fields, as the kit's own build compiles them), and its presence tells kit/sync.mjs that the Planner has a build step, so the kit goes to src/icor-kit/ and never into the built main.js.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.js"]
+}
