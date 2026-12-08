@@ -620,7 +620,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
 // like a task; skipped is a ghost with its rows disabled. The type is said
 // by the kicker word and by the lane half it sits in, never by a colour.
 // Not drawn since 1.12.1 (a routine is one row on the board, renderRoutineRow); kept while source tests still read it.
-// eslint-disable-next-line no-unused-vars
+// eslint-disable-next-line no-unused-vars -- kept while source tests still read it
 function renderRoutineCard(plugin, occ, view) {
   const state = routineCardState(occ);
   const routine = occ.routine;

@@ -37,6 +37,14 @@ import * as IcorKit from '../icor-kit/index.ts';
  * ========================================================================== */
 
 
+// Clears a text box's height before it is measured, through Obsidian's
+// setCssStyles (the directory's rule); plain elements (tests) drop the
+// inline height instead.
+function autoHeight(el) {
+  if (typeof el.setCssStyles === 'function') el.setCssStyles({ height: 'auto' });
+  else el.style.removeProperty('height');
+}
+
 // A day the way a task page says it: Today, Tomorrow, Yesterday, else the
 // weekday and the date.
 function taskDayText(day, today) {
@@ -261,7 +269,7 @@ class TaskDetail {
         attr: { rows: '1', 'aria-label': 'Task name', spellcheck: 'true' },
       });
       title.value = item.title;
-      const fit = () => { if (!title.isConnected || !title.clientWidth) return; title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
+      const fit = () => { if (!title.isConnected || !title.clientWidth) return; autoHeight(title); title.style.height = `${title.scrollHeight}px`; };
       // 1.26.0: fitted in its own window's next frame, and again when the page is resized: in a pop-out the first frame
       // came before the page had its width, and the title stood 730 px tall over an empty page
       const W = title.ownerDocument.defaultView;
@@ -394,7 +402,7 @@ class TaskDetail {
       el.empty();
       const area = el.createEl('textarea', { cls: 'iplan-task-desc-input', attr: { 'aria-label': 'Description', placeholder: 'What this task is about' } });
       area.value = text;
-      const fit = () => { area.style.height = 'auto'; area.style.height = `${Math.max(120, area.scrollHeight)}px`; };
+      const fit = () => { autoHeight(area); area.style.height = `${Math.max(120, area.scrollHeight)}px`; };
       area.addEventListener('input', fit);
       window.requestAnimationFrame(() => { fit(); area.focus(); });
       let cancelled = false;

@@ -12619,9 +12619,13 @@ function calendarVtIdOf(node) {
 var CAL_VT_CARD_MS = 300;
 var CAL_VT_CARD_EASE = "cubic-bezier(.2,.9,.25,1)";
 var CAL_VT_REST_MS = 180;
+function calendarSetCss(node, prop, value) {
+  if (typeof node.setCssProps === "function") node.setCssProps({ [prop]: value });
+  else node.style.setProperty(prop, value);
+}
 function calendarStyleOff(node, prop) {
   if (node.style.removeProperty) node.style.removeProperty(prop);
-  else node.style.setProperty(prop, "");
+  else calendarSetCss(node, prop, "");
 }
 function calendarVtNameCards(view) {
   const root = view.contentEl;
@@ -12635,7 +12639,7 @@ function calendarVtNameCards(view) {
     if (used.has(name)) continue;
     used.add(name);
     node.style.setProperty("view-transition-name", name);
-    node.style.setProperty("view-transition-class", "tcard");
+    calendarSetCss(node, "view-transition-class", "tcard");
     node.classList.add("iplan-vt-item");
     named.push(name);
   }
@@ -21083,6 +21087,10 @@ function tidyPlannerNoteText(text, opts) {
 }
 
 // src/views/task-detail.js
+function autoHeight(el) {
+  if (typeof el.setCssStyles === "function") el.setCssStyles({ height: "auto" });
+  else el.style.removeProperty("height");
+}
 function taskDayText(day, today) {
   if (!day) return "";
   if (day === today) return "Today";
@@ -21316,7 +21324,7 @@ var TaskDetail = class {
       title.value = item.title;
       const fit = () => {
         if (!title.isConnected || !title.clientWidth) return;
-        title.style.height = "auto";
+        autoHeight(title);
         title.style.height = `${title.scrollHeight}px`;
       };
       const W = title.ownerDocument.defaultView;
@@ -21457,7 +21465,7 @@ var TaskDetail = class {
       const area = el.createEl("textarea", { cls: "iplan-task-desc-input", attr: { "aria-label": "Description", placeholder: "What this task is about" } });
       area.value = text;
       const fit = () => {
-        area.style.height = "auto";
+        autoHeight(area);
         area.style.height = `${Math.max(120, area.scrollHeight)}px`;
       };
       area.addEventListener("input", fit);

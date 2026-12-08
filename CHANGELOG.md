@@ -2,6 +2,10 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-08
+
+- Passes the Obsidian directory's checks again: the calendar and the task page set their few fixed styles through Obsidian's own style helpers. Nothing you see changes.
+
 ## [2.0.0] - 2026-12-08
 
 - **The ICOR for Life 3.0 launch version.** Planner is rebuilt for the ICOR kit and the INKLINERL design, and works with inline objects in every note and the Context sidebar across the suite. Nothing in your notes, settings or data changes.
