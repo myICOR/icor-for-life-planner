@@ -456,9 +456,16 @@ const CAL_VT_CARD_MS = 300;
 const CAL_VT_CARD_EASE = 'cubic-bezier(.2,.9,.25,1)';
 const CAL_VT_REST_MS = 180;
 
+// Sets one inline style through Obsidian's setCssProps (the directory's rule);
+// plain elements without it (tests) fall back to style.setProperty.
+function calendarSetCss(node, prop, value) {
+  if (typeof node.setCssProps === 'function') node.setCssProps({ [prop]: value });
+  else node.style.setProperty(prop, value);
+}
+
 function calendarStyleOff(node, prop) {
   if (node.style.removeProperty) node.style.removeProperty(prop);
-  else node.style.setProperty(prop, '');
+  else calendarSetCss(node, prop, '');
 }
 
 // Names the cards on screen (and the pane, for the cross-fade). Inline, so
@@ -475,7 +482,7 @@ function calendarVtNameCards(view) {
     if (used.has(name)) continue;
     used.add(name);
     node.style.setProperty('view-transition-name', name);
-    node.style.setProperty('view-transition-class', 'tcard');
+    calendarSetCss(node, 'view-transition-class', 'tcard');
     node.classList.add('iplan-vt-item');
     named.push(name);
   }
