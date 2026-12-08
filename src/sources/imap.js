@@ -272,20 +272,31 @@ function imapStarttlsError(statusLine) {
 // at all. Rejects 'tls unavailable' where the runtime has no tls module
 // (the mobile app).
 //
-// The two Node modules below are asked for only on desktop, and the check
-// is the first statement of the function: that is the guard shape the
-// community directory's scanner recognises for a plugin that keeps
-// isDesktopOnly false. The mobile app rejects here, before any require, and
-// the caller reports the source as unsupported.
+// The two Node modules are asked for only on desktop (imapNodeModules), and
+// the check is the first statement of both functions: that is the guard
+// shape the community directory's scanner recognises for a plugin that keeps
+// isDesktopOnly false. The mobile app rejects here, before either module is
+// loaded, and the caller reports the source as unsupported. They are loaded
+// when a mailbox is read (a dynamic import), never while the Planner loads;
+// injected ones (deps) are used as they are.
 //
 // STARTTLS: plain connect, read `* OK`, send `A0 STARTTLS`, and ONLY on
 // `A0 OK` wrap the socket in TLS. Any other answer (BAD, NO, a PREAUTH
 // greeting) rejects before a LOGIN exists; there is no plaintext fallback.
+function imapNodeModules(opts, deps) {
+  if (!Platform.isDesktop) return Promise.reject(new Error('tls unavailable'));
+  const tls = deps && deps.tls ? deps.tls : import('tls');
+  const net = opts.security !== 'starttls' ? null : deps && deps.net ? deps.net : import('net');
+  return Promise.all([tls, net]).catch(() => { throw new Error('tls unavailable'); });
+}
 function imapConnect(opts, deps) {
   if (!Platform.isDesktop) return Promise.reject(new Error('tls unavailable'));
+  // Modules at hand (a test's script) connect at once, in this call; Node's own are loaded first.
+  if (deps && deps.tls && (opts.security !== 'starttls' || deps.net)) return imapOpen(opts, deps.tls, deps.net);
+  return imapNodeModules(opts, deps).then(([tlsMod, netMod]) => imapOpen(opts, tlsMod, netMod));
+}
+function imapOpen(opts, tlsMod, netMod) {
   return new Promise((resolve, reject) => {
-    let tlsMod = deps && deps.tls;
-    if (!tlsMod) { try { tlsMod = require('tls'); } catch { return reject(new Error('tls unavailable')); } }
     // The one raw TLS call site: a direct connection (no plain socket) or
     // the upgrade of one.
     const secure = (plainSocket) => tlsMod.connect(imapTlsOptions(opts, plainSocket));
@@ -294,8 +305,6 @@ function imapConnect(opts, deps) {
       try { socket = secure(null); } catch (e) { return reject(e); }
       return resolve({ socket, greeted: false });
     }
-    let netMod = deps && deps.net;
-    if (!netMod) { try { netMod = require('net'); } catch { return reject(new Error('tls unavailable')); } }
     let plain;
     try { plain = netMod.connect({ host: opts.host, port: opts.port }); } catch (e) { return reject(e); }
     let buffer = '';
@@ -304,11 +313,11 @@ function imapConnect(opts, deps) {
     const abort = (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       try { plain.destroy(); } catch { /* already gone: the teardown is best effort */ }
       reject(err);
     };
-    const timer = setTimeout(() => abort(new Error('timeout')), 15000);
+    const timer = window.setTimeout(() => abort(new Error('timeout')), 15000);
     const onError = (err) => abort(err);
     const onData = (chunk) => {
       buffer += chunk.toString('binary');
@@ -325,7 +334,7 @@ function imapConnect(opts, deps) {
         if (phase === 'starttls' && entry.startsWith('A0 ')) {
           if (!entry.startsWith('A0 OK')) return abort(imapStarttlsError(entry));
           settled = true;
-          clearTimeout(timer);
+          window.clearTimeout(timer);
           plain.removeListener('data', onData);
           plain.removeListener('error', onError);
           let socket;
@@ -369,18 +378,18 @@ function imapSession(opts, user, pass, steps, deps) {
     const fail = (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       if (socket) { try { socket.destroy(); } catch { /* already gone: the failure we report is the one above */ } }
       reject(err);
     };
     const finish = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       try { socket.end(); } catch { /* already closed: the session succeeded either way */ }
       resolve(ctx);
     };
-    const timer = setTimeout(() => fail(new Error('timeout')), 20000);
+    const timer = window.setTimeout(() => fail(new Error('timeout')), 20000);
     const send = (cmd) => {
       tagN += 1;
       pendingTag = `A${tagN}`;

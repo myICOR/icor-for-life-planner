@@ -136,6 +136,9 @@ function taskDetailRows(item, settings, today, align) {
 // note when it is renamed. `ctx.mode` is 'modal' or 'tab'; `ctx.close`,
 // `ctx.expand`, `ctx.onPath` and `ctx.onTitle` are the host's hooks.
 class TaskDetail {
+  /**
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;
@@ -515,6 +518,10 @@ function showTaskPlanMenu(plugin, item, view, pos) {
 }
 
 class TaskDetailModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -545,6 +552,10 @@ class TaskDetailModal extends Modal {
 }
 
 class PlannerTaskView extends ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;

@@ -299,6 +299,10 @@ function plannerNavItemOf(place, counts, open) {
 /* ---- the view ------------------------------------------------------------ */
 
 class PlannerProjectsView extends ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -1405,9 +1409,9 @@ class PlannerProjectsView extends ItemView {
       const ours = !pressed && !(a && a.closest && a.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .modal-container, .menu, .prompt'));
       if (i && ours) i.focus();
       if (i || !ours || Date.now() > until) { if (doc) doc.removeEventListener('pointerdown', onDown, true); return; }
-      setTimeout(again, 50);
+      window.setTimeout(again, 50);
     };
-    setTimeout(again, 0);
+    window.setTimeout(again, 0);
     return false;
   }
 
@@ -1477,6 +1481,10 @@ const PROJECTS_KEYS = Object.freeze([
   ['?', 'These keys'],
 ]);
 class ProjectsKeysModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) { super(app); this.plugin = plugin; }
   onOpen() {
     const { contentEl } = this;
@@ -1711,12 +1719,12 @@ const projectsViewPluginHalf = {
 // The next animation frame (a timer where there is none), and its cancel.
 function nextFrame(fn) {
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') return { raf: window.requestAnimationFrame(fn) };
-  return { timer: setTimeout(fn, 0) };
+  return { timer: window.setTimeout(fn, 0) };
 }
 function cancelFrame(h) {
   if (!h) return;
   if (h.raf != null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(h.raf);
-  if (h.timer != null) clearTimeout(h.timer);
+  if (h.timer != null) window.clearTimeout(h.timer);
 }
 
 // A path as a CSS attribute value.
@@ -1729,6 +1737,9 @@ function cssEscape(s) {
 // Open project... and the second step of a source mapping: the vault's
 // projects by name, the goal under each.
 class ProjectSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, projects, onChoose, placeholder) {
     super(app);
     this.projects = projects;
@@ -1748,6 +1759,9 @@ class ProjectSuggestModal extends FuzzySuggestModal {
 
 // 1.23.3 (m3): one choice from a short list, palette-style ({ value, label, sub }).
 class ChoiceSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, items, placeholder, onChoose) {
     super(app);
     this.items = items;
@@ -1765,6 +1779,9 @@ class ChoiceSuggestModal extends FuzzySuggestModal {
 
 // A Todoist project or a ClickUp list, for "tasks from there land here".
 class SourceProjectSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, choices, onChoose) {
     super(app);
     this.choices = choices;
@@ -1779,6 +1796,10 @@ class SourceProjectSuggestModal extends FuzzySuggestModal {
 // Add a task to this project, from the command palette: one line, the same
 // reader as Add a task, linked to the project.
 class ProjectQuickAddModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, project) {
     super(app);
     this.plugin = plugin;

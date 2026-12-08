@@ -256,6 +256,10 @@ const interfacePluginHalf = {
 // the focus back where it was. Rows come in groups (`model()` answers
 // { groups: [{ id, label, note, rows: [{ title, sub, ... }] }] }).
 class IplanPickerModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -372,6 +376,10 @@ class IplanPickerModal extends Modal {
 // "Choose today's Highlight" / "Choose a Weekly Goal for Fri" / "Star a
 // Weekly Goal" (from the tray, no day).
 class HighlightPickerModal extends IplanPickerModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app, plugin);
     this.day = (opts && opts.day) || null;
@@ -395,6 +403,10 @@ class HighlightPickerModal extends IplanPickerModal {
 // "Which project or habit does this move?": Projects (with their goal) and
 // Habits; Skip stars the task unlinked.
 class LinkTargetModal extends IplanPickerModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app, plugin);
     this.item = opts.item;

@@ -21,6 +21,10 @@ import { helpButton, VIEW_HELP } from '../interface/draw.js';
  * ========================================================================== */
 
 class QuickAddModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -318,6 +322,10 @@ function addedNoticeText(parsed, today) {
 // One line of text, asked for in a small dialog (1.1.0): the highlight and
 // the weekly priority from the command palette. Enter saves.
 class TextLineModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
@@ -358,6 +366,10 @@ class TextLineModal extends Modal {
 // Set a day's Highlight (1.10.0): pick one of the week's Weekly Goals; it
 // is planned on that day, which makes it the day's Highlight.
 class WeeklyGoalSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, goals, day) {
     super(app);
     this.plugin = plugin;
@@ -372,6 +384,10 @@ class WeeklyGoalSuggestModal extends FuzzySuggestModal {
 
 // How long the active task takes, by keyboard (1.1.0).
 class DurationSuggestModal extends FuzzySuggestModal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -387,6 +403,10 @@ class DurationSuggestModal extends FuzzySuggestModal {
 // Add a task reads it ("friday", "15.12.", "next monday afternoon") or
 // pick it from the calendar, and the morning or the afternoon. Enter plans.
 class PlanDayModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
@@ -476,6 +496,10 @@ function planDaySummary(state, today, splitHour) {
 }
 
 class RenameTaskModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item) {
     super(app);
     this.plugin = plugin;
@@ -515,6 +539,10 @@ class RenameTaskModal extends Modal {
 }
 
 class DueDateModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, item) {
     super(app);
     this.plugin = plugin;

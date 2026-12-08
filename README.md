@@ -632,6 +632,18 @@ to Todoist, ClickUp, Asana, your own IMAP host, the iCal addresses you
 paste, and Microsoft's sign-in if you use Outlook. Nothing passes through myICOR: your
 Microsoft registration is yours, and so are the tokens.
 
+**The list of your notes.** To know your projects, habits, goals and the
+notes a task links to, it goes through the vault's list of markdown files
+and the properties Obsidian has already read from them, when the planner
+starts and again every few minutes while the window is idle. It reads a
+note's text only when it shows or changes that note (its own notes in the
+planner folder, a habit's check-ins, the project template when you make a
+project). None of it leaves your vault.
+
+**The clipboard, only when you press Copy code.** Signing in to Outlook
+shows a device code with a Copy code button, which puts that code on the
+clipboard. The planner never reads the clipboard.
+
 **It reads by default.** It writes back only what you switched on:
 completing a task or clearing an email flag ("Complete on source"), and
 title, due date, priority and body edits ("Push edits to source"). Both are

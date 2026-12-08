@@ -24,6 +24,10 @@ import { VIEW_HELP, HighlightPickerModal } from '../interface/draw.js';
  * ========================================================================== */
 
 class PlannerWeekView extends ItemView {
+  /**
+   * @param {import('obsidian').WorkspaceLeaf} leaf
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;

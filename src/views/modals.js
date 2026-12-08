@@ -37,6 +37,9 @@ class EventDetailModal extends Modal {
   // `feed` is the settings entry the event came from ({ id, name, url }),
   // or null for an event with no feed identity. The URL is read here for
   // ONE purpose: deciding whether a Google edit link can be built.
+  /**
+   * @param {import('obsidian').App} app
+   */
   constructor(app, ev, feed, inkPluginId) {
     super(app);
     this.ev = ev;
@@ -116,6 +119,10 @@ class EventDetailModal extends Modal {
  * ========================================================================== */
 
 class OutlookSignInModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
@@ -244,6 +251,10 @@ function weekdayToggleRow(container, get, set, groupLabel, opts) {
 // One field, Enter submits. The note is renamed with the name through
 // Obsidian's own rename, so every link to it follows.
 class RenameHabitModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, habit, onDone) {
     super(app);
     this.plugin = plugin;

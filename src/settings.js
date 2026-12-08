@@ -150,6 +150,10 @@ function selfSignedSub(loop) {
 }
 
 class IcorPlannerSettingTab extends PluginSettingTab {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('./plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -1220,6 +1224,10 @@ class IcorPlannerSettingTab extends PluginSettingTab {
  * one link per provider says where its address is.
  */
 class CalendarFeedModal extends Modal {
+  /**
+   * @param {import('obsidian').App} app
+   * @param {import('./plugin.js').IcorPlannerPlugin} plugin
+   */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;

@@ -981,8 +981,8 @@ const dailySidePluginHalf = {
     }
     const today = todayStr();
     // the vault's index only when a menu asks for it (a draw of the part never reads every task)
-    const plugin = this;
-    const menuView = { get index() { return buildItemIndex(plannerItems(plugin)); }, weekStart: item.plannedDay ? mondayOf(item.plannedDay) : mondayOf(today) };
+    const indexNow = () => buildItemIndex(plannerItems(this));
+    const menuView = { get index() { return indexNow(); }, weekStart: item.plannedDay ? mondayOf(item.plannedDay) : mondayOf(today) };
     const align = typeof this.alignmentOfItem === 'function' ? this.alignmentOfItem(item) : null;
     for (const r of taskDetailRows(item, this.settings, today, align)) {
       // on the board the top line already says where the task is from

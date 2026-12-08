@@ -74,6 +74,7 @@ function habitGoalFieldOf(schema) {
 
 /* ---- end of the vault's structure --------------------------------------- */
 
+/** @typedef {typeof DEFAULT_SETTINGS} PlannerSettings The plugin's settings: these defaults, with what data.json holds. */
 const DEFAULT_SETTINGS = {
   // Where the planner lives in the vault: its folder. Every path the
   // plugin reads or writes derives from this one value (plannerPaths); a

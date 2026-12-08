@@ -10,7 +10,7 @@ import { durationMinutesOf, isDone } from '../model/items.js';
 import { qaWeekdayOnOrAfter, fmtDuration, showsPriority, visibleWeekDays, cardEditCaps } from '../model/quick-add.js';
 import { parentOf, childrenOfItem, subtaskCounter, subtaskCounterText, subtaskRowMeta } from '../model/subtasks.js';
 import { checklistModel, renderChecklist } from '../model/checklists.js';
-import { fmtMin, routineCardState, routineKicker, routineTimeLabel } from '../model/routines.js';
+import { fmtMin, routineCardState, routineKicker } from '../model/routines.js';
 import { linkedFileOf } from '../model/habits.js';
 import { EventDetailModal } from './modals.js';
 import { PlannerBoardView } from './board.js';
@@ -612,66 +612,6 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
   });
   wireLongPress(block, (pos) => rowMenu(document.elementFromPoint(pos.x, pos.y), pos));
   return block;
-}
-
-// One routine block (2026-09-04). Not draggable: it sits where its time
-// puts it. Row one the kicker (type and time), row two the name, row three
-// the steps as the shared checklist with its "n of m". Complete strikes
-// like a task; skipped is a ghost with its rows disabled. The type is said
-// by the kicker word and by the lane half it sits in, never by a colour.
-// Not drawn since 1.12.1 (a routine is one row on the board, renderRoutineRow); kept while source tests still read it.
-// eslint-disable-next-line no-unused-vars -- kept while source tests still read it
-function renderRoutineCard(plugin, occ, view) {
-  const state = routineCardState(occ);
-  const routine = occ.routine;
-  const card = document.createElement('div');
-  card.className = `iplan-card iplan-routine is-${routine.routineType}`;
-  card.setAttribute('data-routine', routine.path);
-  card.setAttribute('data-order', String(occ.startMin));
-  card.draggable = false;
-  if (state.done) card.classList.add('is-done');
-  if (state.ghost) card.classList.add('is-ghost');
-
-  const meta = document.createElement('div');
-  meta.className = 'iplan-card-meta iplan-routine-kicker';
-  const kind = document.createElement('span');
-  kind.textContent = routineKicker(occ);
-  const time = document.createElement('span');
-  time.className = 'iplan-routine-time';
-  time.textContent = routineTimeLabel(occ);
-  meta.appendChild(typeBadgeEl(document, 'routine', 'iplan-routine-badge'));
-  meta.appendChild(kind);
-  meta.appendChild(time);
-  if (state.ghost) {
-    const chip = document.createElement('span');
-    chip.className = 'iplan-chip ik-chip';
-    chip.textContent = 'Skipped';
-    meta.appendChild(chip);
-  }
-  const title = document.createElement('div');
-  title.className = 'iplan-card-title';
-  title.textContent = routine.name;
-  card.appendChild(meta);
-  card.appendChild(title);
-
-  const model = checklistModel({
-    rows: occ.steps.map((s) => ({ id: s.index, label: s.label, checked: s.done, disabled: state.ghost })),
-  });
-  renderChecklist(card, model, {
-    ariaLabel: `${routine.name}, ${routineKicker(occ).toLowerCase()} steps`,
-    onToggle: (id, next) => plugin.toggleRoutineStep(routine.path, occ.day, Number(id), next, occ.total),
-    onProgress: (done, total) => card.classList.toggle('is-done', total > 0 && done === total),
-  });
-
-  // A click opens the routine's page (0.23.0): its steps for the day and
-  // its calendar.
-  card.addEventListener('click', (e) => { if (!e.defaultPrevented) plugin.openTask(routine.path); });
-  card.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    showRoutineMenu(plugin, occ, view, { x: e.clientX, y: e.clientY });
-  });
-  wireLongPress(card, (pos) => showRoutineMenu(plugin, occ, view, pos));
-  return card;
 }
 
 // What a card says it is part of: a project (folder) or a habit (its

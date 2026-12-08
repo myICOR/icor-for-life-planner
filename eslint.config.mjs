@@ -14,7 +14,7 @@ const names = (list) => Object.fromEntries(list.split(/\s+/).filter(Boolean).map
 const GLOBALS = names(`
   AbortController Array Boolean Buffer CSS CustomEvent DataView Date Element Error Infinity Intl JSON KeyboardEvent Map
   Math MutationObserver NaN Number Object Promise RegExp Set String TextDecoder TextEncoder TypeError URLSearchParams
-  Uint32Array Uint8Array WeakMap WeakSet activeDocument btoa clearTimeout console createFragment decodeURI
+  Uint32Array Uint8Array WeakMap WeakSet activeDocument btoa clearTimeout console createFragment crypto decodeURI
   decodeURIComponent document encodeURIComponent globalThis isNaN module navigator parseInt require setTimeout undefined
   window
 `);
