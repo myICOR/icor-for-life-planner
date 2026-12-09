@@ -2,6 +2,13 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.4] - 2026-12-09
+
+- Clean for the directory's source review: every value the Planner's code reads now has a real type (JSDoc types on the plain JavaScript, and the shapes it shares in src/types/), so the scan's "Unsafe member access on an error or any typed value" and the other no-unsafe warnings are gone, from about 16,400 to none. Nothing behaves differently: the types are comments, and the built main.js is the same code as before.
+- A promise the Planner leaves running on purpose (a click, a timer, a settings field) is started with `void`, so the scan finds no promise dropped or handed where nothing is expected back.
+- `npm run lint` runs the directory's typed scan (eslint-plugin-obsidianmd and typescript-eslint with type information), and the gate fails on a value it cannot see.
+- ICOR kit 1.16.0: the built-in schema, used when a vault has none, is the ICOR for Life folder's own schema, kept in step by a check.
+
 ## [2.0.3] - 2026-12-09
 
 - API "1.4" for ICOR Focus: `task(path)` (the task with what may be changed on it) and `editTask(path, field, at)`, which opens the Planner's own picker for Status, Due or Planned beside the caller's row, and its project dialog; `setTask` takes `due`. A synced task's due date stays its app's unless the app takes the change.

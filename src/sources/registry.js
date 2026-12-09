@@ -29,7 +29,41 @@ import { SPEEDY_LABEL, tagsWithSpeedy } from '../views/today.js';
 //
 // The svg paths are the verified single-path monochrome marks from the cockpit
 // (SourceMark.tsx, fetched from simple-icons 2026-06-02).
+/** @param {string | number | boolean | null | undefined} v */
 const trimmed = (v) => String(v == null ? '' : v).trim();
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ * @typedef {import('./results.js').SourceItemRef} SourceItemRef
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').FieldPushes} FieldPushes
+ * @typedef {import('./results.js').TwoWayField} TwoWayField
+ * @typedef {import('./ics.js').CalendarFeed} CalendarFeed
+ * @typedef {import('./ics.js').CalendarDef} CalendarDef
+ */
+/**
+ * @typedef {object} Connector One source and everything the Planner knows about it.
+ * @property {string} id
+ * @property {string} label
+ * @property {string | null} folder the folder its item notes live in; null for a calendar (one cache note)
+ * @property {'local' | 'task' | 'calendar'} kind
+ * @property {string} svg the mark, one path
+ * @property {(s: PlannerSettings) => boolean} configured is its credential present
+ * @property {((s: PlannerSettings, deps?: SourceDeps) => Promise<import('./results.js').ConnectorResult>) | null} fetchOpen
+ * @property {((s: PlannerSettings, item: SourceItemRef, closed: boolean, deps?: SourceDeps) => Promise<void>) | null} setClosed
+ * @property {((s: PlannerSettings, item: SourceItemRef, pushes: FieldPushes, deps?: SourceDeps) => Promise<void>) | null} pushFields
+ * @property {(s: PlannerSettings, item: SourceItemRef, on: boolean, deps?: SourceDeps) => Promise<void>} [setSpeedy]
+ * @property {((s: PlannerSettings, item: SourceItemRef, deps?: SourceDeps) => Promise<boolean | 'open' | null>) | null} [probeGone]
+ *   true: gone at the source; false: still there; 'open': there and open, only out of the query; null: cannot tell
+ * @property {(closed: boolean) => string} [doneNotice]
+ * @property {TwoWayField[]} [sharedFields] the shared fields it keeps; all of them when absent
+ * @property {Array<'desktop' | 'mobile'>} platforms
+ * @property {string} [feedKind] the kind of calendar feed it owns
+ * @property {(s: PlannerSettings) => CalendarFeed[]} [feeds]
+ * @property {(feed: CalendarFeed, s?: PlannerSettings) => boolean} [ready]
+ * @property {(feed: CalendarFeed, s: PlannerSettings, deps?: SourceDeps) => Promise<import('./results.js').ConnectorResult<CalendarDef>>} [fetchFeed]
+ */
+/** @type {Record<string, Connector>} */
 const CONNECTORS = {
   // 2026-08-30: manual items. No connector, no credential, no write-back target.
   // It is a first-class source so the board, the tray, the drag logic and the
@@ -103,7 +137,8 @@ const CONNECTORS = {
       try {
         await imapSetStarredRaw(imapTransportOptions(s), trimmed(s.imapUser), trimmed(s.imapPassword), item.id, !closed, deps);
       } catch (e) {
-        if (/tls unavailable/i.test((e && e.message) || '')) {
+        const err = /** @type {Error | null | undefined} */ (e);
+        if (/tls unavailable/i.test((err && err.message) || '')) {
           throw new Error('the email star can only be written from the desktop app');
         }
         throw e;
@@ -196,17 +231,21 @@ const CALENDAR_SOURCES = Object.values(CONNECTORS).filter((c) => c.kind === 'cal
 // with no keys at all, and the add control lives in it.
 const TASK_SOURCES = [MANUAL_SOURCE, ...SYNCED_SOURCES];
 
+/** @param {string} source */
 function isSyncedSource(source) { return SYNCED_SOURCES.includes(source); }
 // Can an edit in the note be pushed outward? Exactly the sources whose
 // connector accepts field writes; email takes the star flag only; manual has
 // nowhere to go.
+/** @param {string} source */
 function canPushToSource(source) { return !!(CONNECTORS[source] && CONNECTORS[source].pushFields); }
 // Can checking the card close something at the source? Exactly the sources
 // whose connector can close.
+/** @param {string} source */
 function canCompleteOnSource(source) { return !!(CONNECTORS[source] && CONNECTORS[source].setClosed); }
 // The shared fields one source takes (1.7.0): its `sharedFields`, else all
 // of TWO_WAY_FIELDS. A field a source does not keep (Asana has no priority)
 // is the vault's own: never pushed, never pulled over.
+/** @param {string} source */
 function sharedFieldsOf(source) {
   const c = CONNECTORS[source];
   return c && Array.isArray(c.sharedFields) ? c.sharedFields : TWO_WAY_FIELDS;
@@ -222,6 +261,10 @@ function sharedFieldsOf(source) {
 // emailFetchStarred, calendarFetchDefs). The fetch guard decides whether a
 // FETCH runs; this decides what the UI is allowed to claim before any fetch
 // has run. They must agree, and the test suite asserts they do.
+/**
+ * @param {PlannerSettings | null | undefined} settings
+ * @param {string} source
+ */
 function sourceConfigured(settings, source) {
   const c = CONNECTORS[source];
   return c ? !!c.configured(settings || {}) : false;

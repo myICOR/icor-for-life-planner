@@ -9,6 +9,20 @@ import { highlightGoalOn, weeklyGoalOverText, legacyWeekOf } from '../projects/w
 import { WEEKDAY_SHORT, dayIndexOf, weekRangeText } from '../interface/parts.js';
 import { VIEW_HELP, HighlightPickerModal } from '../interface/draw.js';
 
+/** @typedef {import('../model/weeks.js').WeekModel} WeekModel */
+/** @typedef {ReturnType<import('../plugin.js').IcorPlannerPlugin['weeklyGoalsOf']>[number]} WeekGoal A Weekly Goal of the week, as the plugin lists them. */
+/**
+ * @typedef {object} GroupHeadSpec A group head: its name, glyph, count, quiet note, and the + that adds to it.
+ * @property {string} name
+ * @property {string} [icon]
+ * @property {string} [iconCls]
+ * @property {string} count
+ * @property {string | null} [note]
+ * @property {string} [noteTitle]
+ * @property {() => unknown} [add]
+ * @property {string} [addLabel]
+ */
+
 /* ========================================================================== *
  * Week view - the weekly priorities and the daily highlights of one ISO week
  *
@@ -32,9 +46,11 @@ class PlannerWeekView extends ItemView {
     super(leaf);
     this.plugin = plugin;
     this.week = isoWeekOf(todayStr());
+    /** @type {WeekModel | null} */
     this.model = null;
     this.adding = false;
     this.draft = '';
+    /** @type {string | null} */
     this.highlightDraft = null;
   }
 
@@ -43,6 +59,7 @@ class PlannerWeekView extends ItemView {
   getIcon() { return 'list-checks'; }
 
   getState() { return { week: this.week }; }
+  /** @param {{ week?: string } | null | undefined} state @param {import('obsidian').ViewStateResult} result */
   async setState(state, result) {
     if (state && WEEK_ISO_RE.test(String(state.week || ''))) {
       this.week = state.week;
@@ -68,6 +85,7 @@ class PlannerWeekView extends ItemView {
     this.render();
   }
 
+  /** @param {string | null | undefined} iso */
   setWeek(iso) {
     if (!iso) return;
     this.week = iso;
@@ -98,6 +116,7 @@ class PlannerWeekView extends ItemView {
       text: this.week === isoWeekOf(today) ? 'This week' : (monday ? weekRangeText(monday) : 'The week'),
     });
     const nav = head.createDiv({ cls: 'iplan-toolbar' }).createDiv({ cls: 'iplan-nav' });
+    /** @param {string} icon @param {string} label @param {() => unknown} fn */
     const mkNavBtn = (icon, label, fn) => {
       const b = nav.createEl('button', { cls: 'iplan-nav-btn ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
@@ -117,8 +136,11 @@ class PlannerWeekView extends ItemView {
 
   // A group head: fold, glyph, name, count, an optional quiet note, and a
   // + on hover. Answers the body the rows go in (empty when folded).
+  /** @param {HTMLElement} parent @param {string} key @param {GroupHeadSpec} opts @returns {HTMLDivElement | null} */
   groupHead(parent, key, opts) {
-    if (!this.folded) this.folded = new Set();
+    if (!this.folded)
+      /** @type {Set<string> | undefined} */
+      this.folded = new Set();
     const folded = this.folded.has(key);
     const sec = parent.createDiv({ cls: 'iplan-week-section' });
     const head = sec.createDiv({ cls: 'iplan-week-group ik-group' });
@@ -145,6 +167,7 @@ class PlannerWeekView extends ItemView {
    * The week's Weekly Goals (tasks, up to five, one per workday), each with
    * its day and what it moves. The priorities the week note holds from
    * before 1.10.0 follow, as written, read-only. */
+  /** @param {HTMLElement} el @param {WeekGoal[]} goals @param {string} today */
   renderPriorities(el, goals, today) {
     const body = this.groupHead(el, 'goals', {
       name: 'Weekly Goals', icon: 'star', count: String(goals.length),
@@ -170,6 +193,7 @@ class PlannerWeekView extends ItemView {
 
   // One Weekly Goal: its glyph ticks it, its title opens it; the day and the
   // project or habit sit on the right.
+  /** @param {HTMLElement} body @param {WeekGoal} g @param {string} today */
   goalRow(body, g, today) {
     const item = this.plugin.itemAt(g.path);
     const line = body.createDiv({ cls: 'iplan-week-row ik-row--dense' });
@@ -199,9 +223,11 @@ class PlannerWeekView extends ItemView {
    * week note holds from before 1.10.0 shows, muted, on a day without one.
    * Today's and tomorrow's row offer Set Highlight, which picks one of the
    * week's Weekly Goals and plans it there. */
+  /** @param {HTMLElement} el @param {string[]} days @param {string} today @param {WeekGoal[]} goals @param {number} hlDays */
   renderHighlights(el, days, today, goals, hlDays) {
     const body = this.groupHead(el, 'highlights', { name: 'Daily Highlights', icon: 'star', iconCls: 'is-gold', count: `${hlDays} of ${days.length}` });
     if (!body) return;
+    /** @type {Map<string | null, ReturnType<typeof legacyWeekOf>['highlights'][number]>} */
     const rows = new Map();
     for (const h of legacyWeekOf(this.model).highlights) rows.set(h.date, h);
     for (const day of days) {
@@ -209,7 +235,8 @@ class PlannerWeekView extends ItemView {
       if (day === today) line.addClass('is-today');
       if (day === addDays(today, 1)) line.addClass('is-tomorrow');
       line.createSpan({ cls: 'iplan-week-day', text: weekRowDayText(day) });
-      const goal = highlightGoalOn(goals, day);
+      // The API's Weekly Goals carry no half or order: highlightGoalOn reads them as unset.
+      const goal = /** @type {WeekGoal | null} */ (highlightGoalOn(goals, day));
       const old = rows.get(day);
       if (goal) {
         const star = line.createSpan({ cls: 'iplan-week-hl-star', attr: { role: 'img', 'aria-label': 'Highlight' } });
@@ -234,6 +261,7 @@ class PlannerWeekView extends ItemView {
 
 // 1.14.0: This week's status line: "30 Nov - 6 Dec · 0 of 11 Weekly Goals
 // done · 2 Highlights set". Pure.
+/** @param {string} range @param {ReadonlyArray<{ done?: boolean } | null | undefined> | null | undefined} goals @param {number} hlDays @returns {string} */
 function weekListStatusText(range, goals, hlDays) {
   const list = goals || [];
   const done = list.filter((g) => g && g.done).length;
@@ -244,6 +272,7 @@ function weekListStatusText(range, goals, hlDays) {
 }
 
 // "Thu 3", the day as a row's chip and the Highlights' first column. Pure.
+/** @param {string} day @returns {string} */
 function weekRowDayText(day) {
   return `${WEEKDAY_SHORT[dayIndexOf(day)]} ${Number(String(day).slice(8, 10))}`;
 }

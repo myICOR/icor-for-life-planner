@@ -20,6 +20,28 @@ import { plannerItems } from '../model/vault-index.js';
 import { ROUTINE_TYPE, HABIT_TYPE, HABIT_LOG_TYPE, TASK_VIEW_TYPE } from '../constants.js';
 import * as IcorKit from '../icor-kit/index.ts';
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
+/** @typedef {import('../interface/parts.js').BoardItem} BoardItem */
+/** @typedef {import('./routine-pages.js').PageCtx} PageCtx */
+/** @typedef {import('./cards.js').CardView} CardView */
+/** @typedef {import('./cards.js').MenuPos} MenuPos */
+/** @typedef {ReturnType<IcorPlannerPlugin['alignmentOfItem']>} Alignment Where a task sits on the My Life map, or null. */
+/**
+ * @typedef {object} TaskDetailRow One row of a task's properties column.
+ * @property {string} key
+ * @property {string} label
+ * @property {string} icon
+ * @property {string} text
+ * @property {boolean} empty
+ * @property {string | null} [tone]
+ * @property {string | null} action what the row's button does (taskRowAct); null: read-only
+ * @property {string} [sub]
+ * @property {string[]} [chips]
+ * @property {string | null} [open] a note's path the row opens
+ */
+
 /* ========================================================================== *
  * Task detail (0.22.0)
  *
@@ -40,6 +62,7 @@ import * as IcorKit from '../icor-kit/index.ts';
 // Clears a text box's height before it is measured, through Obsidian's
 // setCssStyles (the directory's rule); plain elements (tests) drop the
 // inline height instead.
+/** @param {HTMLElement} el */
 function autoHeight(el) {
   if (typeof el.setCssStyles === 'function') el.setCssStyles({ height: 'auto' });
   else el.style.removeProperty('height');
@@ -47,6 +70,7 @@ function autoHeight(el) {
 
 // A day the way a task page says it: Today, Tomorrow, Yesterday, else the
 // weekday and the date.
+/** @param {string | null | undefined} day @param {string} today */
 function taskDayText(day, today) {
   if (!day) return '';
   if (day === today) return 'Today';
@@ -59,9 +83,15 @@ function taskDayText(day, today) {
 
 // The properties column, as data: one row per property, in order. `action`
 // names what the row's button does; a row without one is read-only.
+/**
+ * @param {PlannerItem} item @param {import('../core/structure.js').PlannerSettings} settings @param {string} today
+ * @param {Alignment | undefined} [align]
+ * @returns {TaskDetailRow[]}
+ */
 function taskDetailRows(item, settings, today, align) {
   const caps = cardEditCaps(item, settings);
   const source = SOURCES[item.source] || { label: item.source };
+  /** @type {TaskDetailRow[]} */
   const rows = [];
   rows.push({
     key: 'planned', label: 'Planned', icon: 'calendar-check',
@@ -138,15 +168,21 @@ function taskDetailRows(item, settings, today, align) {
 class TaskDetail {
   /**
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {HTMLElement} host
+   * @param {string} path
+   * @param {PageCtx} [ctx]
    */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;
     this.host = host;
     this.path = path;
+    /** @type {PageCtx} */
     this.ctx = ctx || {};
     this.editing = false;
+    /** @type {Array<[import('obsidian').Events, import('obsidian').EventRef]>} */
     this.refs = [];
+    /** @type {Component | null} */
     this.md = null;
   }
 
@@ -185,12 +221,14 @@ class TaskDetail {
   // and not yet saved is saved first (1.3.0).
   dropEditor() {
     const be = this.bodyEditor;
+    /** @type {{ editor: import('../projects/weekly-goals.js').BodyEditor, flush: () => Promise<void> } | null | undefined} */
     this.bodyEditor = null;
     if (be) { void be.flush(); be.editor.destroy(); }
-    if (this.editorComp) { this.editorComp.unload(); this.editorComp = null; }
+    if (this.editorComp) { this.editorComp.unload(); /** @type {Component | null | undefined} */ this.editorComp = null; }
   }
 
   // Open another task in the same place (a subtask, the parent).
+  /** @param {string} path */
   show(path) {
     this.path = path;
     this.editing = false;
@@ -202,11 +240,13 @@ class TaskDetail {
     const host = this.host;
     this.dropEditor();
     host.empty();
+    /** @type {(() => void) | null} */
     this.fitTitle = null;
     if (this.md) { this.md.unload(); this.md = null; }
     host.addClass('iplan-task');
     const file = this.app.vault.getAbstractFileByPath(this.path);
     const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
+    /** @type {PlannerItem | null | undefined} */
     this.item = item;
     if (!item) {
       const gone = host.createDiv({ cls: 'iplan-task-gone' });
@@ -223,7 +263,9 @@ class TaskDetail {
     const today = todayStr();
     const index = buildItemIndex(plannerItems(plugin));
     const caps = cardEditCaps(item, plugin.settings);
+    /** @type {CardView & { weekStart: string }} */
     const menuView = { index, weekStart: item.plannedDay ? mondayOf(item.plannedDay) : mondayOf(today) };
+    /** @param {HTMLElement} el @returns {MenuPos} */
     const posOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
 
     /* ---- bar: where the task comes from, and the tools ---- */
@@ -238,6 +280,7 @@ class TaskDetail {
       up.addEventListener('click', () => this.show(parent.path));
     }
     const tools = bar.createDiv({ cls: 'iplan-task-tools' });
+    /** @param {string} icon @param {string} label @param {(b: HTMLButtonElement) => unknown} fn */
     const tool = (icon, label, fn) => {
       const b = tools.createEl('button', { cls: 'iplan-task-tool ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
@@ -265,7 +308,7 @@ class TaskDetail {
     });
     // 1.21.0: done is the kit's done glyph (a ring with a drawn tick), never a filled dot.
     if (isDone(item)) { check.setAttribute('data-status', 'done'); markCheckState(check, 'done'); check.appendChild(statusGlyphEl(check.ownerDocument, 'done')); }
-    check.addEventListener('click', () => plugin.toggleDoneLocal(this.path));
+    check.addEventListener('click', () => { void plugin.toggleDoneLocal(this.path); });
     if (caps.title) {
       const title = head.createEl('textarea', {
         cls: 'iplan-task-title ik-title iplan-task-title-input',
@@ -284,18 +327,18 @@ class TaskDetail {
         if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.value = item.title; title.blur(); }
       });
-      title.addEventListener('blur', async () => {
+      title.addEventListener('blur', () => { void (async () => {
         const next = title.value.replace(/\s+/g, ' ').trim();
         this.editing = false;
         if (next && next !== item.title) await plugin.renameItem(this.path, next);
         else { title.value = item.title; fit(); }
-      });
+      })(); });
     } else {
       head.createEl('h2', { cls: 'iplan-task-title ik-title', text: item.title });
     }
 
     const desc = main.createDiv({ cls: 'iplan-task-desc' });
-    this.renderDescription(desc, file, caps);
+    void this.renderDescription(desc, file, caps);
 
     const kids = childrenOfItem(item, index);
     if (kids.length) {
@@ -309,7 +352,7 @@ class TaskDetail {
         if (isDone(k)) row.addClass('is-done');
         const kc = row.createEl('button', { cls: 'iplan-check', attr: { type: 'button', 'aria-label': `${isDone(k) ? 'Reopen' : 'Mark done'}: ${k.title}` } });
         if (isDone(k)) { kc.setAttribute('data-status', 'done'); markCheckState(kc, 'done'); kc.appendChild(statusGlyphEl(kc.ownerDocument, 'done')); }
-        kc.addEventListener('click', () => plugin.toggleDoneLocal(k.path));
+        kc.addEventListener('click', () => { void plugin.toggleDoneLocal(k.path); });
         const kt = row.createEl('button', { cls: 'iplan-task-sub-title', text: k.title, attr: { type: 'button' } });
         kt.addEventListener('click', () => this.show(k.path));
       }
@@ -351,23 +394,23 @@ class TaskDetail {
         setIcon(open, 'arrow-up-right');
         open.addEventListener('click', () => {
           const f = this.app.vault.getAbstractFileByPath(r.open);
-          if (f instanceof TFile) { if (this.ctx.close) this.ctx.close(); this.app.workspace.getLeaf('tab').openFile(f); }
+          if (f instanceof TFile) { if (this.ctx.close) this.ctx.close(); void this.app.workspace.getLeaf('tab').openFile(f); }
         });
       }
       if (!r.action) continue;
       if (r.key === 'source') value.createSpan({ cls: 'iplan-task-prop-go', text: 'Open' });
-      value.addEventListener('click', () => this.act(r.action, item, value, menuView));
+      value.addEventListener('click', () => { void this.act(r.action, item, value, menuView); });
       if (r.key === 'linked' && item.linkedNote) {
         const open = row.createEl('button', { cls: 'iplan-task-prop-open ik-icon-btn', attr: { type: 'button', 'aria-label': `Open ${item.linkedNote}` } });
         setIcon(open, 'arrow-up-right');
         open.addEventListener('click', () => {
           const f = linkedFileOf(this.app, item.linkedNoteTarget, item.path);
-          if (f instanceof TFile) { if (this.ctx.close) this.ctx.close(); this.app.workspace.getLeaf('tab').openFile(f); }
+          if (f instanceof TFile) { if (this.ctx.close) this.ctx.close(); void this.app.workspace.getLeaf('tab').openFile(f); }
           else new Notice(`No note named ${item.linkedNote} in this vault.`);
         });
       }
     }
-    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {};
+    const fm = /** @type {Frontmatter} */ ((/** @type {import('obsidian').CachedMetadata} */ (this.app.metadataCache.getFileCache(file) || {})).frontmatter || {});
     const made = fm.created_at || fm.created;
     if (made) {
       const d = String(made).slice(0, 10);
@@ -379,6 +422,7 @@ class TaskDetail {
   // The text is the note's body, which a synced task shares with its source
   // (TWO_WAY_FIELDS), so an edit here is pushed or kept the same way an
   // edit in the note is.
+  /** @param {HTMLElement} el @param {TFile} file @param {ReturnType<typeof cardEditCaps>} caps */
   async renderDescription(el, file, caps) {
     const text = stripFrontmatter(await this.app.vault.cachedRead(file)).replace(/^\s*\n/, '').replace(/\s+$/, '');
     if (!this.host.contains(el)) return;
@@ -413,28 +457,31 @@ class TaskDetail {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled = true; area.blur(); }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); area.blur(); }
       });
-      area.addEventListener('blur', async () => {
+      area.addEventListener('blur', () => { void (async () => {
         const next = area.value.replace(/\s+$/, '');
         this.editing = false;
         if (!cancelled && next !== text) await this.plugin.setItemBody(this.path, next);
         this.render();
-      });
+      })(); });
     };
     view.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('a, input, button')) return;
+      if (e.target && /** @type {HTMLElement} */ (e.target).closest && /** @type {HTMLElement} */ (e.target).closest('a, input, button')) return;
       edit();
     });
     view.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); edit(); } });
     void caps;
   }
 
+  /** @param {HTMLElement} el @param {TFile} file @param {string} text */
   mountEditor(el, file, text) {
     el.createDiv({ cls: 'iplan-task-desc-label ik-meta', text: 'Description' });
     const hint = el.createDiv({ cls: 'iplan-task-desc-hint', text: 'What this task is about. Type [[ to link a note.' });
     const host = el.createDiv({ cls: 'iplan-task-desc-editor markdown-source-view mod-cm6 is-live-preview' });
     if (!this.editorComp) { this.editorComp = new Component(); this.editorComp.load(); }
     let saved = text;
+    /** @type {number | null} */
     let timer = null;
+    /** @param {string | null | undefined} value */
     const save = async (value) => {
       if (timer) { window.clearTimeout(timer); timer = null; }
       const next = String(value == null ? '' : value).replace(/\s+$/, '');
@@ -442,6 +489,7 @@ class TaskDetail {
       saved = next;
       await this.plugin.setItemBody(this.path, next);
     };
+    /** @param {string | null | undefined} v */
     const empty = (v) => el.toggleClass('is-empty', !String(v || '').trim());
     const editor = mountBodyEditor(this.app, host, this.editorComp, text, {
       file,
@@ -465,12 +513,14 @@ class TaskDetail {
     return true;
   }
 
+  /** @param {string} action @param {PlannerItem} item @param {HTMLElement} el @param {CardView} menuView */
   act(action, item, el, menuView) {
     return taskRowAct(this.plugin, action, item, el, menuView);
   }
 }
 
 // What a property row's button does (the task page's column, the dialog's, and Context's Task part since 1.26.0).
+/** @param {IcorPlannerPlugin} plugin @param {string} action @param {BoardItem} item @param {HTMLElement} el @param {CardView} menuView */
 function taskRowAct(plugin, action, item, el, menuView) {
   const r = el.getBoundingClientRect();
   const pos = { x: r.left, y: r.bottom + 4 };
@@ -487,6 +537,7 @@ function taskRowAct(plugin, action, item, el, menuView) {
 
 // The task page's quiet "Details" button (1.26.0): goes to Context, where the page's properties are, and opens the right
 // sidebar when it is folded; pressed from Context, back to the page (Context's own ⌘⇧J).
+/** @param {HTMLElement} tools */
 function detailsButton(tools) {
   const b = tools.createEl('button', { cls: 'iplan-task-details ik-btn ik-btn--ghost ik-btn--sm', text: 'Details', attr: { type: 'button', 'aria-label': 'Details: the properties, in Context' } });
   b.addEventListener('click', (e) => { e.preventDefault(); if (typeof IcorKit.contextEnter === 'function') IcorKit.contextEnter(); });
@@ -495,6 +546,7 @@ function detailsButton(tools) {
 
 // The Planned row's menu: the quick days first, the half of the day the
 // task is on, any day of its week, and back to the tray.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {CardView} view @param {MenuPos} pos */
 function showTaskPlanMenu(plugin, item, view, pos) {
   const today = todayStr();
   const menu = new Menu();
@@ -521,11 +573,13 @@ class TaskDetailModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {string} path
    */
   constructor(app, plugin, path) {
     super(app);
     this.plugin = plugin;
     this.path = path;
+    /** @type {TaskDetail | import('./routine-pages.js').RoutineDetail | import('./routine-pages.js').HabitDetail | null} */
     this.detail = null;
   }
   onOpen() {
@@ -539,7 +593,7 @@ class TaskDetailModal extends Modal {
     this.detail = new Detail(this.plugin, this.contentEl, this.path, {
       mode: 'modal',
       close: () => this.close(),
-      expand: (path) => { this.close(); this.plugin.openTaskTab(path); },
+      expand: (path) => { this.close(); void this.plugin.openTaskTab(path); },
       onPath: (path) => { this.path = path; },
     });
     this.detail.attach();
@@ -551,6 +605,8 @@ class TaskDetailModal extends Modal {
   }
 }
 
+/** @typedef {{ titleEl?: HTMLElement }} ViewWithTitle A view's title element (Obsidian has one; obsidian.d.ts does not say). */
+/** @typedef {import('obsidian').WorkspaceLeaf & { updateHeader?: () => void }} LeafWithHeader A leaf, with the header refresh Obsidian has. */
 class PlannerTaskView extends ItemView {
   /**
    * @param {import('obsidian').WorkspaceLeaf} leaf
@@ -559,14 +615,17 @@ class PlannerTaskView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    /** @type {string | null} */
     this.path = null;
     this.title = 'Task';
+    /** @type {TaskDetail | import('./routine-pages.js').RoutineDetail | import('./routine-pages.js').HabitDetail | null} */
     this.detail = null;
   }
   getViewType() { return TASK_VIEW_TYPE; }
   getDisplayText() { return this.title; }
-  getIcon() { return (PAGE_TYPES[this.kind] || PAGE_TYPES['planner-item']).icon; }
+  getIcon() { return (PAGE_TYPES[/** @type {string} */ (this.kind)] || PAGE_TYPES['planner-item']).icon; }
   getState() { return { path: this.path }; }
+  /** @param {{ path?: unknown } | null | undefined} state @param {import('obsidian').ViewStateResult} result */
   async setState(state, result) {
     if (state && typeof state.path === 'string' && state.path !== this.path) {
       this.path = state.path;
@@ -586,20 +645,21 @@ class PlannerTaskView extends ItemView {
   }
   // What the page is to Context (1.26.0): its name in the bar, its kind in an empty state.
   partTitle() { return this.title || ''; }
-  get icorContextKind() { return { [ROUTINE_TYPE]: 'a routine', [HABIT_TYPE]: 'a habit', [HABIT_LOG_TYPE]: 'a habit' }[this.kind] || 'a Planner task'; }
+  get icorContextKind() { return (/** @type {Record<string, string>} */ ({ [ROUTINE_TYPE]: 'a routine', [HABIT_TYPE]: 'a habit', [HABIT_LOG_TYPE]: 'a habit' }))[/** @type {string} */ (this.kind)] || 'a Planner task'; }
   mount() {
     if (!this.path) return;
     if (this.detail) this.detail.detach();
     const Detail = this.plugin.pageDetailFor(this.path);
+    /** @type {string | undefined} */
     this.kind = this.plugin.pageKindAt(this.path);
     this.detail = new Detail(this.plugin, this.contentEl, this.path, {
       mode: 'tab',
       onPath: (path) => { this.path = path; this.app.workspace.requestSaveLayout(); },
       onTitle: (title) => {
-        if (this.titleEl && this.titleEl.textContent !== title) this.titleEl.setText(title);
+        if (/** @type {ViewWithTitle} */ (this).titleEl && /** @type {HTMLElement} */ (/** @type {ViewWithTitle} */ (this).titleEl).textContent !== title) /** @type {HTMLElement} */ (/** @type {ViewWithTitle} */ (this).titleEl).setText(title);
         if (this.title === title) return;
         this.title = title;
-        if (this.leaf && typeof this.leaf.updateHeader === 'function') this.leaf.updateHeader();
+        if (this.leaf && typeof /** @type {LeafWithHeader} */ (this.leaf).updateHeader === 'function') /** @type {Required<LeafWithHeader>} */ (this.leaf).updateHeader();
       },
     });
     this.detail.attach();
@@ -607,7 +667,7 @@ class PlannerTaskView extends ItemView {
     // front of an open right sidebar; a folded sidebar stays folded (its Details button opens it)
     if (typeof this.plugin.revealPagePart === 'function') this.plugin.revealPagePart(this);
   }
-  onResize() { if (this.detail && typeof this.detail.fitTitle === 'function') this.detail.fitTitle(); }
+  onResize() { if (this.detail && typeof /** @type {{ fitTitle?: (() => void) | null }} */ (this.detail).fitTitle === 'function') /** @type {{ fitTitle: () => void }} */ (this.detail).fitTitle(); }
   async onClose() {
     if (this.detail) this.detail.detach();
     this.detail = null;

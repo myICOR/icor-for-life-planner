@@ -34,6 +34,84 @@ import {
 } from '../context/daily-side.js';
 import { plannerItems } from '../model/vault-index.js';
 
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
+/** @typedef {import('../icor-kit/index.ts').KitSchema} KitSchema */
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {import('../types/planner').FrontmatterValue} FrontmatterValue */
+/** @typedef {import('./projects.js').Project} Project */
+/** @typedef {import('./projects.js').Goal} Goal */
+/** @typedef {import('./projects.js').SourceProjectChoice} SourceProjectChoice */
+/** @typedef {import('../model/quick-add.js').QuickAddOptions} QuickAddOptions */
+/** @typedef {ReturnType<typeof projectRowOf>} ProjectRow A project as a row of the list (projectRowOf). */
+/** @typedef {{ path: string, ops: true, name: string, open: number }} OpsRow The Operations row: the open tasks of no project. */
+/** @typedef {(ProjectRow & { ops?: undefined }) | OpsRow} BoardRow */
+/** @typedef {Pick<Goal, 'name' | 'keyElements' | 'targetDate'> & { path: string | null, status?: string }} GroupGoal A goal as a group head shows it: a known goal note, or a link that names one. */
+/**
+ * @typedef {object} ProjectGroup One group of the list (projectsBoard).
+ * @property {string} key `status:<status>`, `goal:<path or ?name>`, `goal:none` or `ops`
+ * @property {'status' | 'goal' | 'ops'} kind
+ * @property {string} [status] a status group's status
+ * @property {GroupGoal | null} [goal] a goal group's goal (null: no goal yet)
+ * @property {string} label
+ * @property {string} sub
+ * @property {string | null} glyph
+ * @property {number | null} count
+ * @property {boolean} folded
+ * @property {boolean} canAdd
+ * @property {BoardRow[]} rows
+ */
+/**
+ * @typedef {object} BoardInput What projectsBoard draws the list from.
+ * @property {ReadonlyArray<Project> | null} [projects]
+ * @property {Map<string, Goal> | null} [goals] goal path -> the goal
+ * @property {Map<string, PlannerItem[]> | null} [tasksOf] project path -> its tasks
+ * @property {number} [opsOpen] the open tasks with no project or habit
+ * @property {string} today
+ * @property {string} [groupBy] 'status' or 'goal'
+ * @property {Set<string> | null} [folded] the folded group keys
+ * @property {((path: string) => string | null) | null} [updatedOf] the day a project last moved
+ * @property {string | null} [highlightPath] today's Highlight
+ */
+/** @typedef {ReturnType<typeof projectsBoard>} ProjectsBoard */
+/** @typedef {{ kind: 'none' | 'label' | 'goal', label: string, path?: string | null, quiet?: boolean, sub?: string }} GoalPickerRow */
+/** @typedef {{ day: string | null, half: 'am' | 'pm' | null, minutes: number | null, weeklyGoal: boolean }} AddChips The add line's chips. */
+/** @typedef {{ started?: number, today?: number }} NavCounts */
+/** @typedef {import('../model/quick-add.js').QuickAddParse} QuickAddParse */
+/** @typedef {ReturnType<PlannerProjectsView['model']>} ProjectsModel What the view draws, read fresh at every paint. */
+/** @typedef {Record<string, () => void>} RowKeys A Context row's keys: key name -> what it does. */
+/**
+ * @typedef {object} PickerItem One row of the floating picker.
+ * @property {string | null} [value] the status or the goal path it sets
+ * @property {string} [label]
+ * @property {string} [glyph] a status glyph
+ * @property {string} [icon]
+ * @property {string} [key] its number key
+ * @property {boolean} [checked]
+ * @property {boolean} [quiet]
+ * @property {string} [sub]
+ * @property {boolean} [sep] a rule before it
+ * @property {string} [labelRow] a label, not a choice
+ */
+/** @typedef {{ placeholder: string, filter?: boolean, items: (query: string) => PickerItem[], choose: (item: PickerItem) => Promise<void> }} PickerSpec */
+/** @typedef {{ path: string | null, until: number, timer: number | null, onDown?: () => void, onKey?: (e: KeyboardEvent) => void }} KeyboardHold */
+/** @typedef {{ key: string | null, start: number | null | undefined, end: number | null | undefined }} FocusMark */
+/** @typedef {{ raf?: number, timer?: number }} FrameHandle */
+/** @typedef {import('obsidian').App & { plugins?: { plugins?: Record<string, { api?: { createInstant?: (type: string, args: ReturnType<typeof projectInstantArgs>) => Promise<string | null | undefined> } } | undefined> } }} AppWithObjects Obsidian's App with its community plugins (unpublished), as far as ICOR Objects' api.createInstant goes. */
+/**
+ * @typedef {object} ViewKey A key as onKey reads it: a KeyboardEvent, or one routed to the list by the keyboard hold.
+ * @property {string} key
+ * @property {boolean} shiftKey
+ * @property {boolean} metaKey
+ * @property {boolean} ctrlKey
+ * @property {boolean} altKey
+ * @property {boolean} isComposing
+ * @property {boolean} defaultPrevented
+ * @property {EventTarget | null} target
+ * @property {() => void} preventDefault
+ * @property {() => void} stopPropagation
+ */
+
 /* ==========================================================================
  * 1.16.0: the Projects view, the INKLINERL way (Linear's list)
  *
@@ -51,25 +129,33 @@ import { plannerItems } from '../model/vault-index.js';
  * ========================================================================== */
 
 // Status groups in this order; Finished and Dropped start folded.
+/** @type {ReadonlyArray<string>} */
 const PROJECT_GROUP_ORDER = Object.freeze(['active', 'draft', 'paused', 'done', 'dropped']);
 const PROJECT_GROUPS_FOLDED = Object.freeze(['status:done', 'status:dropped']);
+/** @type {ReadonlyArray<string>} */
 const PROJECT_CLOSED = Object.freeze(['done', 'dropped']);
 // State by shape: open ring Draft, half ring Started, dashed ring Paused,
 // filled tick Finished, filled x Dropped (the status glyphs of 1.14.0).
+/** @type {Readonly<Record<string, string>>} */
 const PROJECT_STATUS_GLYPH = Object.freeze({ draft: 'open', active: 'started', paused: 'waiting', done: 'done', dropped: 'dropped' });
 // The status picker's keys, 1 to 5, Dropped last after a rule.
 const PROJECT_STATUS_PICK = Object.freeze(['draft', 'active', 'paused', 'done', 'dropped']);
+/** @type {ReadonlyArray<string>} */
 const PROJECT_GROUP_BYS = Object.freeze(['status', 'goal']);
 const OPERATIONS_PATH = 'operations';
 const PV_MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 const PV_WEEKDAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 
 // 1.19.0: a project's status as the kit's work state in Context (INKLINERL rule 22: by shape, only done green). Pure.
+/** @type {Readonly<Record<string, string>>} */
 const PROJECT_WORK_STATE = Object.freeze({ draft: 'open', active: 'started', paused: 'paused', done: 'done', dropped: 'dropped' });
+/** @param {FrontmatterValue} status @returns {string} */
 function projectWorkState(status) { return PROJECT_WORK_STATE[projectStatusOf(status)] || 'open'; }
+/** @param {FrontmatterValue} status @returns {string} */
 function projectGlyphOf(status) { return PROJECT_STATUS_GLYPH[projectStatusOf(status)] || 'open'; }
 
 // "3 Dec" for a day, '' for none. Pure.
+/** @param {FrontmatterValue} day @returns {string} */
 function pvDayText(day) {
   const d = String(day == null ? '' : day).slice(0, 10);
   if (!ISO_DAY_RE.test(d)) return '';
@@ -77,6 +163,7 @@ function pvDayText(day) {
   return `${n} ${PV_MONTHS[m - 1]}`;
 }
 // "Thu 3" for a day. Pure.
+/** @param {string | null | undefined} day @returns {string} */
 function pvWeekdayText(day) {
   if (!ISO_DAY_RE.test(String(day || ''))) return '';
   const [y, m, n] = day.split('-').map(Number);
@@ -85,6 +172,7 @@ function pvWeekdayText(day) {
 // A task's day in a project's list: "Today", "Tomorrow", "Thu 3", with
 // "left over" when its day has passed and it is still open; "Due Thu 3"
 // when it only has a due date; "No day". Pure.
+/** @param {PlannerItem} item @param {string} today @returns {string} */
 function projectTaskDayText(item, today) {
   const day = item.plannedDay || null;
   if (day) {
@@ -99,6 +187,13 @@ function projectTaskDayText(item, today) {
 // open), the next thing to do (the first open task in the project's own
 // order), whether it carries a Weekly Goal this week, whether that is
 // today's Highlight (`highlightPath`), and the day it last changed. Pure.
+/**
+ * @param {Project} project
+ * @param {ReadonlyArray<PlannerItem> | null | undefined} tasks
+ * @param {string} today
+ * @param {string | null | undefined} updated
+ * @param {string | null | undefined} highlightPath
+ */
 function projectRowOf(project, tasks, today, updated, highlightPath) {
   const list = tasks || [];
   const iso = isoWeekOf(today);
@@ -122,8 +217,16 @@ function projectRowOf(project, tasks, today, updated, highlightPath) {
 }
 
 // The status line under the bar, as parts: the first part strong. Pure.
+/**
+ * @param {Record<string, number>} counts
+ * @param {number} weeklyGoalProjects
+ * @param {number} opsOpen
+ * @param {number} total
+ * @returns {Array<string | { b: string }>}
+ */
 function projectsStatusParts(counts, weeklyGoalProjects, opsOpen, total) {
-  const n = (k) => counts[k] || 0;
+  const n = (/** @type {string} */ k) => counts[k] || 0;
+  /** @type {Array<string | { b: string }>} */
   const out = [];
   if (!total) out.push({ b: 'No projects yet' });
   else out.push(n('active') ? { b: `${n('active')} started` } : { b: 'Nothing started' });
@@ -136,7 +239,9 @@ function projectsStatusParts(counts, weeklyGoalProjects, opsOpen, total) {
 
 // The goal group's small print: its Key Elements and its day, or "past its
 // day" once that day has gone by. Pure.
+/** @param {GroupGoal | null | undefined} goal @param {string} today @returns {string} */
 function goalGroupSub(goal, today) {
+  /** @type {string[]} */
   const parts = [];
   const kes = goal && goal.keyElements ? goal.keyElements.map((k) => k.name).filter(Boolean) : [];
   if (kes.length) parts.push(kes.join(', '));
@@ -154,15 +259,17 @@ function goalGroupSub(goal, today) {
 // the rows a keyboard walks (folded groups left out), Operations last.
 // Every count is taken from the same rows, so the status line, the group
 // heads and the App navigation say the same numbers. Pure.
+/** @param {BoardInput} o */
 function projectsBoard(o) {
   const today = o.today;
   const by = PROJECT_GROUP_BYS.includes(o.groupBy) ? o.groupBy : 'status';
   const folded = o.folded instanceof Set ? o.folded : new Set(PROJECT_GROUPS_FOLDED);
-  const tasksOf = o.tasksOf instanceof Map ? o.tasksOf : new Map();
-  const rows = (o.projects || []).map((p) => projectRowOf(p, tasksOf.get(p.path) || [], today, typeof o.updatedOf === 'function' ? o.updatedOf(p.path) : null, o.highlightPath));
-  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  const tasksOf = o.tasksOf instanceof Map ? o.tasksOf : /** @type {Map<string, PlannerItem[]>} */ (new Map());
+  const rows = /** @type {ReadonlyArray<Project>} */ (o.projects || []).map((p) => projectRowOf(p, tasksOf.get(p.path) || [], today, typeof o.updatedOf === 'function' ? o.updatedOf(p.path) : null, o.highlightPath));
+  const byName = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   // The most recently moved first: what is under way comes up.
-  const byUpdated = (a, b) => String(b.updated || '').localeCompare(String(a.updated || '')) || byName(a, b);
+  const byUpdated = (/** @type {ProjectRow} */ a, /** @type {ProjectRow} */ b) => String(b.updated || '').localeCompare(String(a.updated || '')) || byName(a, b);
+  /** @type {ProjectGroup[]} */
   const groups = [];
   if (by === 'status') {
     const extra = [...new Set(rows.map((r) => r.status))].filter((s) => !PROJECT_GROUP_ORDER.includes(s)).sort();
@@ -175,8 +282,10 @@ function projectsBoard(o) {
   } else {
     // By Goal: the work under way (Finished and Dropped stay in the status
     // grouping); a row drops its Goal, the head says it.
-    const goals = o.goals instanceof Map ? o.goals : new Map();
+    const goals = o.goals instanceof Map ? o.goals : /** @type {Map<string, Goal>} */ (new Map());
+    /** @type {Map<string, { goal: GroupGoal, rows: ProjectRow[] }>} */
     const byGoal = new Map();
+    /** @type {ProjectRow[]} */
     const none = [];
     for (const r of rows) {
       if (PROJECT_CLOSED.includes(r.status)) continue;
@@ -203,6 +312,7 @@ function projectsBoard(o) {
   if (rows.length) {
     groups.push({ key: 'ops', kind: 'ops', label: 'Not in a project', sub: '', glyph: null, count: null, folded: folded.has('ops'), canAdd: false, rows: [{ path: OPERATIONS_PATH, ops: true, name: 'Operations', open: opsOpen }] });
   }
+  /** @type {Record<string, number>} */
   const counts = {};
   for (const r of rows) counts[r.status] = (counts[r.status] || 0) + 1;
   const weeklyGoalProjects = rows.filter((r) => r.weeklyGoal).length;
@@ -220,6 +330,7 @@ function projectsBoard(o) {
 
 // "2 / 7": where a project stands among the projects the list shows (what
 // J and K walk); Operations stands apart. Pure.
+/** @param {ProjectsBoard | null | undefined} board @param {string | null | undefined} path @returns {{ at: number, of: number } | null} */
 function projectStepOf(board, path) {
   if (!board) return null;
   if (path === OPERATIONS_PATH) return board.order.includes(path) ? { at: 1, of: 1 } : null;
@@ -231,6 +342,12 @@ function projectStepOf(board, path) {
 // The Goal picker's rows: "No goal" first, then the goals of the project's
 // Key Elements, then the others, each by its day, finished goals left out
 // (unless one is the project's own). `query` narrows by name. Pure.
+/**
+ * @param {Iterable<Goal> | null | undefined} goals
+ * @param {Project | null | undefined} project
+ * @param {string | null | undefined} query
+ * @returns {GoalPickerRow[]}
+ */
 function goalPickerRows(goals, project, query) {
   const q = String(query == null ? '' : query).trim().toLowerCase();
   const own = project && project.goal ? project.goal.path : null;
@@ -244,6 +361,7 @@ function goalPickerRows(goals, project, query) {
     });
   const near = live.filter((g) => (g.keyElements || []).some((k) => kes.has(k.path || k.name)));
   const far = live.filter((g) => !near.includes(g));
+  /** @type {GoalPickerRow[]} */
   const out = [];
   if (!q || 'no goal'.includes(q)) out.push({ kind: 'none', label: 'No goal', path: null, quiet: true });
   if (near.length) {
@@ -261,11 +379,16 @@ function goalPickerRows(goals, project, query) {
 // Add a task reads it, then each chip set wins over what the words said.
 // `chips`: { day (YYYY-MM-DD or null), half ('am' | 'pm' | null), minutes,
 // weeklyGoal }. Null for an empty line. Pure.
+/**
+ * @param {string | null | undefined} text
+ * @param {Partial<AddChips> | null | undefined} chips
+ * @param {QuickAddOptions} [opts]
+ */
 function projectAddSpec(text, chips, opts) {
   const parsed = parseTaskLine(text, opts);
   if (!parsed.title) return null;
   const c = chips || {};
-  const w = parsed.when ? parseWhen(parsed.when, opts) : {};
+  const w = parsed.when ? parseWhen(parsed.when, opts) : /** @type {Partial<QuickAddParse>} */ ({});
   const day = c.day || w.day || null;
   const half = c.half || w.half || null;
   return {
@@ -284,6 +407,11 @@ function projectAddSpec(text, chips, opts) {
 // the Projects row (meta: the projects started, the number the view's
 // status line shows); anything else the Planner row (meta: the tasks
 // planned today and still open). A count of 0 says nothing. Pure.
+/**
+ * @param {string} place
+ * @param {NavCounts} counts
+ * @param {(view: string, newTab: boolean) => unknown} open
+ */
 function plannerNavItemOf(place, counts, open) {
   const n = place === 'projects' ? (counts.started || 0) : (counts.today || 0);
   const label = place === 'projects' ? `${n} project${n === 1 ? '' : 's'} started` : `${n} task${n === 1 ? '' : 's'} planned today`;
@@ -292,7 +420,7 @@ function plannerNavItemOf(place, counts, open) {
     metaLabel: n ? label : '',
     state: null,
     children: [],
-    open: (newTab) => open(place === 'projects' ? 'projects' : 'week', !!newTab),
+    open: (/** @type {boolean | undefined} */ newTab) => open(place === 'projects' ? 'projects' : 'week', !!newTab),
   };
 }
 
@@ -306,13 +434,19 @@ class PlannerProjectsView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    /** @type {string | null} */
     this.sel = null;              // the project the pane shows (a path, or OPERATIONS_PATH)
+    /** @type {Set<string>} */
     this.picked = new Set();      // X: the projects picked for one action
+    /** @type {Set<string>} */
     this.folded = new Set(PROJECT_GROUPS_FOLDED);
     this.doneOpen = false;
     this.draft = '';
+    /** @type {AddChips} */
     this.chips = { day: null, half: null, minutes: null, weeklyGoal: false };
+    /** @type {{ box: HTMLDivElement, returnTo: HTMLElement | null, away: (e: MouseEvent) => void, doc: Document } | null} */
     this.picker = null;
+    /** @type {number | null} */
     this._renderTimer = null;
   }
 
@@ -323,9 +457,13 @@ class PlannerProjectsView extends ItemView {
   get shown() { return this.sel && this.sel !== OPERATIONS_PATH ? this.sel : null; }
   groupBy() { return PROJECT_GROUP_BYS.includes(this.plugin.settings.projectsGroupBy) ? this.plugin.settings.projectsGroupBy : 'status'; }
   getState() { return { project: this.shown, folded: [...this.folded] }; }
+  /**
+   * @param {{ folded?: unknown, project?: unknown, focusAdd?: unknown } | null | undefined} state
+   * @param {import('obsidian').ViewStateResult} result
+   */
   async setState(state, result) {
     if (state) {
-      if (Array.isArray(state.folded)) this.folded = new Set(state.folded.filter((k) => typeof k === 'string'));
+      if (Array.isArray(state.folded)) this.folded = new Set(/** @type {unknown[]} */ (state.folded).filter((k) => typeof k === 'string'));
       if (typeof state.project === 'string' && state.project) {
         if (state.project !== this.sel) { this.draft = ''; this.chips = { day: null, half: null, minutes: null, weeklyGoal: false }; this.doneOpen = false; this.picked.clear(); }
         this.sel = state.project;
@@ -361,8 +499,8 @@ class PlannerProjectsView extends ItemView {
     // project's row, not on the page switch at the top.
     this.registerDomEvent(el, 'pointerdown', () => { this._pointerAt = Date.now(); }, true);
     this.registerDomEvent(el, 'focusin', (e) => {
-      const from = e.relatedTarget;
-      const t = e.target;
+      const from = /** @type {Element | null} */ (e.relatedTarget);
+      const t = /** @type {Element | null} */ (e.target);
       if (Date.now() - (this._pointerAt || 0) < 400) return;
       if (from && el.contains(from)) return;
       if (from && !(from.closest && from.closest('.icor-context'))) return;
@@ -399,6 +537,7 @@ class PlannerProjectsView extends ItemView {
     const schema = plugin.schema();
     const notes = plugin.myLifeNotes();
     // 1.25.0 (ICOR-83): links resolved through the index (kept until a note comes, goes or is renamed).
+    /** @type {import('./projects.js').LinkResolver} */
     const resolve = (target, from) => plugin.resolveNotePath(target, from);
     const projects = notes.filter((n) => n.type === PROJECT_TYPE).map((n) => projectFromNote(n, resolve));
     const goals = new Map(notes.filter((n) => n.type === GOAL_TYPE).map((n) => [n.path, goalFromNote(n, resolve)]));
@@ -408,14 +547,14 @@ class PlannerProjectsView extends ItemView {
     const ops = items.filter((it) => !isDone(it) && !it.ghost && !plugin.partOfItem(it));
     const iso = isoWeekOf(today);
     const hl = highlightGoalOn(weeklyGoalsIn(items, iso, today).filter((it) => !isDone(it)), today);
-    const mtime = (p) => { const f = this.app.vault.getAbstractFileByPath(p); return f instanceof TFile && f.stat ? f.stat.mtime : 0; };
+    const mtime = (/** @type {string} */ p) => { const f = this.app.vault.getAbstractFileByPath(p); return f instanceof TFile && f.stat ? f.stat.mtime : 0; };
     // 1.17.1 (final pass): "last moved", from what the work says, not from when a task file was last written. A sync, a
     // rename or a migration rewrites every task file at once, so every row read the same day ("4 Dec"). The project
     // note's own change, then each task's creation and the day it was planned (up to today) count.
-    const updatedOf = (path) => {
+    const updatedOf = (/** @type {string} */ path) => {
       const days = [mtime(path) ? localDayStr(new Date(mtime(path))) : ''];
       for (const it of tasksOf.get(path) || []) {
-        if (it.createdAt) days.push(localDayStr(new Date(it.createdAt)));
+        if (/** @type {PlannerItem & { createdAt?: string | number | null }} */ (it).createdAt) days.push(localDayStr(new Date(/** @type {PlannerItem & { createdAt: string | number }} */ (it).createdAt)));
         if (it.plannedDay && it.plannedDay <= today) days.push(it.plannedDay);
       }
       const last = days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop();
@@ -476,20 +615,21 @@ class PlannerProjectsView extends ItemView {
   }
 
   /* ---- the bar: the page switch; Group by, New project, more ---- */
+  /** @param {ProjectsModel} m */
   renderBar(m) {
     const bar = this.contentEl.createDiv({ cls: 'iplan-pv-bar' });
-    plannerPagesSeg(bar, 'projects', (page) => { if (page !== 'projects') this.plugin.showBoardIn(this.leaf, page); });
+    plannerPagesSeg(bar, 'projects', (/** @type {string} */ page) => { if (page !== 'projects') void this.plugin.showBoardIn(this.leaf, page); });
     bar.createDiv({ cls: 'iplan-pv-spacer' });
     const by = bar.createDiv({ cls: 'iplan-pv-groupby' });
     by.createSpan({ cls: 'iplan-pv-groupby-label', text: 'Group by', attr: { id: 'iplan-pv-groupby-label' } });
     const gseg = plannerSeg(by, {
       id: 'iplan-pv-groupby', label: 'Group by', role: 'radiogroup', cls: 'iplan-pv-groupby-seg', value: m.board.groupBy,
       options: [['Status', 'status'], ['Goal', 'goal']].map(([label, value]) => ({ value, label })),
-      onChange: (value) => this.setGroupBy(value),
+      onChange: (/** @type {string} */ value) => this.setGroupBy(value),
     }).el;
     gseg.removeAttribute('aria-label');
     gseg.setAttribute('aria-labelledby', 'iplan-pv-groupby-label');
-    for (const b of gseg.querySelectorAll('.ik-seg__opt')) b.setAttribute('data-fk', `groupby:${b.dataset.value}`);
+    for (const b of gseg.querySelectorAll(/** @type {'button'} */ ('.ik-seg__opt'))) b.setAttribute('data-fk', `groupby:${b.dataset.value}`);
     const add = bar.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--ghost iplan-pv-new', attr: { type: 'button', 'data-fk': 'new-project' } });
     setIcon(add.createSpan({ cls: 'iplan-pv-btn-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
     add.createSpan({ text: 'New project' });
@@ -499,6 +639,7 @@ class PlannerProjectsView extends ItemView {
     more.addEventListener('click', () => this.moreMenu(more, m));
   }
 
+  /** @param {string} value */
   setGroupBy(value) {
     if (!PROJECT_GROUP_BYS.includes(value) || this.groupBy() === value) return;
     this.plugin.settings.projectsGroupBy = value;
@@ -509,6 +650,7 @@ class PlannerProjectsView extends ItemView {
   // The bar's more: Group by and New project when the bar is narrow, the
   // projects of your apps (link one, or make a Draft project from it), the
   // keys.
+  /** @param {HTMLElement} anchor @param {ProjectsModel} m */
   moreMenu(anchor, m) {
     const plugin = this.plugin;
     const menu = new Menu();
@@ -536,9 +678,10 @@ class PlannerProjectsView extends ItemView {
   }
 
   /* ---- the list ---- */
+  /** @param {ProjectsModel} m */
   renderList(m) {
     const list = this.listEl;
-    const icon = (host, name) => setIcon(host, name);
+    const icon = (/** @type {HTMLElement} */ host, /** @type {string} */ name) => setIcon(host, name);
     for (const g of m.board.groups) {
       const sec = list.createDiv({ cls: `iplan-pv-group is-${g.kind}`, attr: { role: 'group', 'aria-label': g.label } });
       const head = sec.createDiv({ cls: `ik-group ik-group--head iplan-pv-head${g.folded ? ' is-folded' : ''}` });
@@ -560,6 +703,7 @@ class PlannerProjectsView extends ItemView {
     }
   }
 
+  /** @param {HTMLElement} parent @param {BoardRow} r @param {ProjectGroup} g @param {ProjectsModel} m */
   renderRow(parent, r, g, m) {
     const selected = r.path === this.sel;
     const picked = this.picked.has(r.path);
@@ -577,8 +721,8 @@ class PlannerProjectsView extends ItemView {
       const path = r.path;
       inlineNameEdit(nameEl, {
         value: r.name, label: 'Project name', draft: this.editDraft,
-        onInput: (v) => { this.editDraft = v; },
-        onCommit: async (typed) => {
+        onInput: (/** @type {string} */ v) => { this.editDraft = v; },
+        onCommit: async (/** @type {string} */ typed) => {
           if (this.editName !== path) return;
           this.editName = null;
           this.editDraft = null;
@@ -623,6 +767,7 @@ class PlannerProjectsView extends ItemView {
     });
   }
 
+  /** @param {string} key */
   toggleFold(key) {
     if (this.folded.has(key)) this.folded.delete(key); else this.folded.add(key);
     this.app.workspace.requestSaveLayout();
@@ -630,6 +775,7 @@ class PlannerProjectsView extends ItemView {
   }
 
   // A project opened by name unfolds its group.
+  /** @param {string} path */
   unfoldFor(path) {
     if (!this.m) return;
     for (const g of this.m.board.groups) if (g.rows.some((r) => r.path === path)) this.folded.delete(g.key);
@@ -638,6 +784,7 @@ class PlannerProjectsView extends ItemView {
   /* ---- the selection ---- */
   // `opts.trigger` (1.19.0, decision 5): 'click' or 'key' shows the project in Context and may open the sidebar,
   // 'arrow' only follows where Context is showing; on a phone a tap opens the project note.
+  /** @param {string | null} path @param {{ trigger?: string, show?: boolean }} [opts] */
   select(path, opts) {
     const o = opts || {};
     const a = selectionAction({ trigger: o.trigger || (o.show ? 'click' : 'arrow'), mobile: !!Platform.isMobile });
@@ -649,6 +796,7 @@ class PlannerProjectsView extends ItemView {
     this.focusRow(path);
     this.showPart(a.page ? { open: true, noPage: true } : a);
   }
+  /** @param {{ show?: boolean, open?: boolean, noPage?: boolean, page?: boolean } | null | undefined} a */
   showPart(a) {
     const h = this.plugin._ctx && this.plugin._ctx.projects;
     if (h && a && (a.show || a.noPage)) h.show({ open: !!a.open, title: this.partTitle(), noPage: !!a.noPage });
@@ -662,6 +810,7 @@ class PlannerProjectsView extends ItemView {
   // shows first (at 20,000 notes Context's redraw took 40 ms of every Projects open).
   refreshPartSoon() {
     if (this._partFrame) return;
+    /** @type {FrameHandle | null} */
     this._partFrame = nextFrame(() => { this._partFrame = null; this.refreshPart(); });
   }
   partTitle() {
@@ -670,6 +819,7 @@ class PlannerProjectsView extends ItemView {
     const p = this.m && this.sel ? this.m.byPath.get(this.sel) : null;
     return p ? p.name : '';
   }
+  /** @param {number} step @param {boolean} [extend] */
   move(step, extend) {
     const order = (this.m && this.m.board.order) || [];
     if (!order.length) return;
@@ -681,6 +831,7 @@ class PlannerProjectsView extends ItemView {
     }
     this.select(next, { trigger: 'arrow' });
   }
+  /** @param {string | null} path @param {string} [how] */
   togglePick(path, how) {
     if (!path || path === OPERATIONS_PATH) return;
     if (this.picked.has(path)) this.picked.delete(path); else this.picked.add(path);
@@ -689,6 +840,7 @@ class PlannerProjectsView extends ItemView {
     this.focusRow(path);
     this.showPart(selectionAction({ trigger: how || 'arrow', mobile: !!Platform.isMobile }));
   }
+  /** @param {string} path */
   extendTo(path) {
     const order = (this.m && this.m.board.order) || [];
     const a = order.indexOf(this.sel);
@@ -716,23 +868,26 @@ class PlannerProjectsView extends ItemView {
   backToRow() {
     const ws = this.app.workspace;
     try { if (ws.activeLeaf !== this.leaf) ws.setActiveLeaf(this.leaf, { focus: false }); } catch (e) { void e; /* older API */ }
-    if (!this.focusRow(this.sel)) { const r = this.listEl && this.listEl.querySelector('.iplan-pv-row'); if (r) r.focus({ preventScroll: true }); }
+    if (!this.focusRow(this.sel)) { const r = /** @type {HTMLElement | null} */ (this.listEl && this.listEl.querySelector('.iplan-pv-row')); if (r) r.focus({ preventScroll: true }); }
   }
+  /** @param {string | null | undefined} path @returns {HTMLElement | null} */
   rowEl(path) {
     return path && this.listEl ? this.listEl.querySelector(`.iplan-pv-row[data-path="${cssEscape(path)}"]`) : null;
   }
   // 1.23.5: the keyboard stays on the project's row for KB_HOLD_MS after Open project... (keyboardAdriftFrom says
   // when it is lost), and a plain key of the list's own (N, S, G, X, J, K, the arrows) that lands elsewhere in that
   // time is the list's. A pointer press, any other key, a dialog or menu, or the view closing ends the hold.
+  /** @param {string | null} path */
   holdKeyboardOnRow(path) {
     this.releaseKeyboard();
     const doc = this.contentEl.ownerDocument;
     const win = doc.defaultView || window;
+    /** @type {KeyboardHold} */
     const hold = { path, until: Date.now() + KB_HOLD_MS, timer: null };
     this._kbHold = hold;
     const adrift = () => keyboardAdriftFrom(doc.activeElement, this.containerEl, this.rowEl(this.sel));
     hold.onDown = () => this.releaseKeyboard();
-    hold.onKey = (e) => {
+    hold.onKey = (/** @type {KeyboardEvent} */ e) => {
       if (this._kbHold !== hold) return;
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) { this.releaseKeyboard(); return; }
       if (this.contentEl.contains(e.target) && !adrift()) { this.releaseKeyboard(); return; } // the list's own listener has it
@@ -768,6 +923,7 @@ class PlannerProjectsView extends ItemView {
     doc.removeEventListener('pointerdown', hold.onDown, true);
     doc.removeEventListener('keydown', hold.onKey, true);
   }
+  /** @param {string | null | undefined} path @returns {boolean} */
   focusRow(path) {
     const row = this.rowEl(path);
     if (row && row.isConnected && row.offsetParent) { row.focus({ preventScroll: false }); row.scrollIntoView({ block: 'nearest' }); return true; }
@@ -779,6 +935,7 @@ class PlannerProjectsView extends ItemView {
    * J through the part's keys), open the note, the title, the properties,
    * Open tasks with the add line. Two or more picked: "2 projects selected"
    * and the shared actions. Rows are treeitems, so Context's keys reach them. */
+  /** @param {HTMLElement} el */
   renderPart(el) {
     this.plugin._projectsView = this;
     el.classList.add('iplan-cx', 'iplan-pv-cx');
@@ -806,7 +963,7 @@ class PlannerProjectsView extends ItemView {
     if (!isOps) {
       const open = top.createEl('button', { cls: 'clickable-icon iplan-pv-open', attr: { type: 'button', tabindex: '-1', 'aria-label': 'Open the project note', 'data-fk': 'open-note' } });
       setIcon(open, 'file-text');
-      open.addEventListener('click', (e) => this.openNote(project.path, project.name, e.metaKey || e.ctrlKey));
+      open.addEventListener('click', (e) => { void this.openNote(project.path, project.name, e.metaKey || e.ctrlKey); });
       const more = top.createEl('button', { cls: 'clickable-icon iplan-pv-part-more', attr: { type: 'button', tabindex: '-1', 'aria-label': 'More', 'aria-haspopup': 'menu', 'data-fk': 'pane-more' } });
       setIcon(more, 'more-horizontal');
       more.addEventListener('click', () => this.paneMenu(more, project));
@@ -845,10 +1002,11 @@ class PlannerProjectsView extends ItemView {
     this.fitTaskRows(g.rows);
   }
 
+  /** @param {HTMLElement} body @param {ProjectsModel} m @param {Project} project @param {ProjectRow | null | undefined} row @param {RowKeys} [keys] */
   renderProps(body, m, project, row, keys) {
     const props = body.createDiv({ cls: 'ik-props iplan-pv-props' });
     // 1.19.0: each property a treeitem of Context's tree; Enter or a click runs it.
-    const prop = (key, opts) => {
+    const prop = (/** @type {string} */ key, /** @type {{ onClick?: ((anchor: HTMLElement) => unknown) | null, empty?: boolean }} */ opts) => {
       const o = opts || {};
       const r = props.createDiv({ cls: `ik-prop${o.onClick ? ' is-clickable' : ''}`, attr: { 'data-fk': `prop:${key}` } });
       r.createSpan({ cls: 'ik-prop__k', text: key });
@@ -889,12 +1047,13 @@ class PlannerProjectsView extends ItemView {
     // required and quick fields stay as invitations (Goal, Key Element above); every other empty field of the schema
     // goes behind one quiet row, "+ N empty fields". A click shows them at once, in place; it stays open for this
     // project while Context shows it. Each folded field opens the note to fill it.
-    const spec = (m.schema && m.schema.types && m.schema.types[PROJECT_TYPE]) || null;
-    const keep = new Set([...((spec && spec.required) || []), ...((spec && spec.quick) || [])]);
+    const spec = /** @type {(import('../icor-kit/index.ts').KitType & { quick?: string[] }) | null} */ ((m.schema && m.schema.types && m.schema.types[PROJECT_TYPE]) || null);
+    const keep = new Set([.../** @type {string[]} */ ((spec && spec.required) || []), .../** @type {string[]} */ ((spec && spec.quick) || [])]);
     const shown = new Set(['status', 'goal', 'key_elements', 'type', 'tags', 'created', 'date', 'name', 'title', ...(has ? ['start_date', 'end_date'] : [])]);
-    const blank = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+    const blank = (/** @type {FrontmatterValue} */ v) => v == null || v === '' || (Array.isArray(v) && !v.length);
     const empties = pvEmptyFields(spec, fm, keep, shown, blank);
     if (!empties.length) return;
+    /** @type {HTMLElement[]} */
     const folded = [];
     for (const field of empties) {
       const v = prop(pvFieldLabel(field), { empty: true, onClick: () => this.openNote(project.path, project.name) });
@@ -908,7 +1067,7 @@ class PlannerProjectsView extends ItemView {
     const more = props.createEl('button', { cls: 'ik-invite iplan-pv-more', attr: { type: 'button', 'aria-expanded': 'false', 'data-fk': 'empty-fields' } });
     setIcon(more.createSpan({ attr: { 'aria-hidden': 'true' } }), 'plus');
     more.createSpan({ text: `${folded.length} empty ${folded.length === 1 ? 'field' : 'fields'}` });
-    const set = (on) => {
+    const set = (/** @type {boolean} */ on) => {
       props.classList.toggle('is-showing-empty', on);
       more.setAttribute('aria-expanded', String(on));
       more.hidden = on;
@@ -922,6 +1081,7 @@ class PlannerProjectsView extends ItemView {
     set(open.has(project.path));
   }
 
+  /** @param {string | null | undefined} path @returns {Frontmatter} */
   fmOf(path) {
     const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
     return f instanceof TFile ? ((this.app.metadataCache.getFileCache(f) || {}).frontmatter || {}) : {};
@@ -930,6 +1090,7 @@ class PlannerProjectsView extends ItemView {
   // The add line: one field, then the chips (When, Morning or afternoon,
   // Length, Weekly Goal), each opening its menu. Enter adds; as you type,
   // matching open tasks from every source can be linked here instead.
+  /** @param {HTMLElement} body @param {ProjectsModel} m @param {Project | null | undefined} project */
   renderAdd(body, m, project) {
     const plugin = this.plugin;
     const today = m.today;
@@ -947,24 +1108,24 @@ class PlannerProjectsView extends ItemView {
     input.value = this.draft;
     const chips = box.createDiv({ cls: 'ik-propchips iplan-pv-chips' });
     const c = this.chips;
-    const chip = (key, icon, text, isSet, onClick) => {
+    const chip = (/** @type {string} */ key, /** @type {string | null} */ icon, /** @type {string} */ text, /** @type {boolean} */ isSet, /** @type {(b: HTMLButtonElement) => void} */ onClick) => {
       const b = chips.createEl('button', { cls: `ik-propchip${isSet ? ' is-set' : ''}`, attr: { type: 'button', 'data-fk': `chip:${key}`, 'aria-pressed': String(!!isSet) } });
       if (icon) setIcon(b.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
       b.createSpan({ text });
       b.addEventListener('click', () => onClick(b));
       return b;
     };
-    const menuAt = (anchor, items) => {
+    const menuAt = (/** @type {HTMLElement} */ anchor, /** @type {Array<[string, boolean, () => void]>} */ items) => {
       const menu = new Menu();
       for (const [label, on, run] of items) menu.addItem((mi) => { mi.setTitle(label).onClick(run); if (typeof mi.setChecked === 'function') mi.setChecked(!!on); });
       const r = anchor.getBoundingClientRect();
       menu.showAtPosition({ x: r.left, y: r.bottom + 2 });
     };
-    const dayWord = (d) => (d === today ? 'Today' : (d === addDays(today, 1) ? 'Tomorrow' : pvWeekdayText(d)));
+    const dayWord = (/** @type {string} */ d) => (d === today ? 'Today' : (d === addDays(today, 1) ? 'Tomorrow' : pvWeekdayText(d)));
     const repaint = () => { this.render(); this.focusAddField(); };
     chip('when', 'calendar', c.day ? dayWord(c.day) : 'When', !!c.day, (b) => {
       const days = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(today, n));
-      menuAt(b, [...days.map((d) => [dayWord(d), c.day === d, () => { c.day = d; repaint(); }]), ['No day', !c.day, () => { c.day = null; repaint(); }]]);
+      menuAt(b, [...days.map((d) => /** @type {[string, boolean, () => void]} */ ([dayWord(d), c.day === d, () => { c.day = d; repaint(); }])), ['No day', !c.day, () => { c.day = null; repaint(); }]]);
     });
     chip('half', null, c.half === 'pm' ? 'Afternoon' : (c.half === 'am' ? 'Morning' : 'Morning or afternoon'), !!c.half, (b) => menuAt(b, [
       ['Morning', c.half === 'am', () => { c.half = 'am'; repaint(); }],
@@ -972,13 +1133,14 @@ class PlannerProjectsView extends ItemView {
       ['Either', !c.half, () => { c.half = null; repaint(); }],
     ]));
     chip('length', 'clock', c.minutes ? fmtDuration(c.minutes) : 'Length', !!c.minutes, (b) => menuAt(b, [
-      ...[15, 30, 60, 90, 120].map((n) => [fmtDuration(n), c.minutes === n, () => { c.minutes = n; repaint(); }]),
+      ...[15, 30, 60, 90, 120].map((n) => /** @type {[string, boolean, () => void]} */ ([fmtDuration(n), c.minutes === n, () => { c.minutes = n; repaint(); }])),
       ['No length', !c.minutes, () => { c.minutes = null; repaint(); }],
     ]));
     if (project) chip('wg', 'star', 'Weekly Goal', c.weeklyGoal, () => { c.weeklyGoal = !c.weeklyGoal; repaint(); });
     // Matching tasks to link (1.10.0, kept): a list under the box.
     const suggest = body.createDiv({ cls: 'iplan-pv-suggest is-hidden', attr: { role: 'listbox', id: 'iplan-pv-suggest', 'aria-label': 'Matching tasks' } });
     input.setAttribute('aria-controls', 'iplan-pv-suggest');
+    /** @type {import('./weekly-goals.js').ProjectAddChoice[]} */
     let choices = [];
     let sel = 0;
     const drawSuggest = () => {
@@ -1049,7 +1211,7 @@ class PlannerProjectsView extends ItemView {
       if (this._addScope || input.ownerDocument.activeElement !== input) return;
       if (typeof Scope !== 'function' || !this.app.keymap || typeof this.app.keymap.pushScope !== 'function') return;
       const scope = new Scope(this.app.scope);
-      scope.register([], 'Escape', (e) => {
+        scope.register([], 'Escape', (/** @type {KeyboardEvent} */ e) => {
         // The field gone (Context drew something else) without a blur: the scope goes, the key is not ours.
         if (!input.isConnected) { this.popAddScope(); return true; }
         if (e && e.isComposing) return true;
@@ -1076,6 +1238,7 @@ class PlannerProjectsView extends ItemView {
 
   // One task of the project: a kit row (its state by shape, the star of a Weekly Goal, the day); ↵ opens it,
   // ⌘↵ or its glyph ticks it.
+  /** @param {HTMLElement} parent @param {PlannerItem} it @param {ProjectsModel} m @param {RowKeys} [keys] */
   renderTask(parent, it, m, keys) {
     const plugin = this.plugin;
     const state = cxStateOf(taskStatusOf(it, typeof plugin.waitingForOf === 'function' ? plugin.waitingForOf(it) : null));
@@ -1109,6 +1272,7 @@ class PlannerProjectsView extends ItemView {
 
   // The tasks' titles first: on a row whose title is cut, the meta's " · left over" goes (1.23.1). Again whenever
   // Context changes width.
+  /** @param {HTMLElement} el */
   fitTaskRows(el) {
     const fit = () => {
       if (!el.isConnected) return;
@@ -1122,18 +1286,19 @@ class PlannerProjectsView extends ItemView {
     };
     fit();
     if (this._fitRO) this._fitRO.disconnect();
-    const RO = (el.ownerDocument.defaultView || {}).ResizeObserver;
+    const RO = /** @type {{ ResizeObserver?: typeof ResizeObserver }} */ (el.ownerDocument.defaultView || {}).ResizeObserver;
     if (RO) { this._fitRO = new RO(() => fit()); this._fitRO.observe(el); }
   }
 
   // Two or more picked: their names and the three actions (rows of Context's tree).
+  /** @param {ProjectsModel} m */
   renderMulti(m) {
     const el = this.paneEl;
     const names = [...this.picked].map((p) => (m.byPath.get(p) || { name: basenameOf(p) }).name);
     cxTreeItem(el.createEl('div', { cls: 'iplan-pv-title iplan-cx-title', text: `${names.length} projects selected` }), { id: 'title', landing: true, keys: { s: () => this.openStatusPicker(this.anchorForPicker('S'), this.targets()), g: () => this.openGoalPicker(this.anchorForPicker('G'), this.targets()) }, hints: 'S:status;G:goal;esc:back' });
     el.createDiv({ cls: 'iplan-pv-lede', text: names.join(' · ') });
     const keys = { s: () => this.openStatusPicker(this.anchorForPicker('S'), this.targets()), g: () => this.openGoalPicker(this.anchorForPicker('G'), this.targets()) };
-    const act = (icon, label, key, run) => clickRow(IcorKit.kitRow, el, { id: `act:${key}`, kind: 'line', glyph: { icon }, title: label, meta: key, keys, onOpen: () => run(), hints: '↵:run;↑↓:move;esc:back' });
+    const act = (/** @type {string} */ icon, /** @type {string} */ label, /** @type {string} */ key, /** @type {() => void} */ run) => clickRow(IcorKit.kitRow, el, { id: `act:${key}`, kind: 'line', glyph: { icon }, title: label, meta: key, keys, onOpen: () => run(), hints: '↵:run;↑↓:move;esc:back' });
     const st = act('circle-dot', 'Set status', 'S', () => this.openStatusPicker(st, this.targets()));
     const go = act('target', 'Set goal', 'G', () => this.openGoalPicker(go, this.targets()));
     act('x', 'Clear the selection', 'esc', () => this.clearPicked());
@@ -1147,6 +1312,7 @@ class PlannerProjectsView extends ItemView {
 
   // The pane's more: open in a new tab, the tasks of your apps that land
   // here (1.3.0, kept).
+  /** @param {HTMLElement} anchor @param {Project} project */
   paneMenu(anchor, project) {
     const plugin = this.plugin;
     const menu = new Menu();
@@ -1163,12 +1329,14 @@ class PlannerProjectsView extends ItemView {
   }
 
   /* ---- the pickers: one floating .ik-picker, under what it acts on ---- */
+  /** @param {HTMLElement} anchor @param {ReadonlyArray<string> | null | undefined} paths */
   openStatusPicker(anchor, paths) {
     const list = (paths || []).filter((p) => this.m && this.m.byPath.has(p));
     if (!list.length) return;
     const statuses = projectStatusesOf(this.m.schema);
     const pick = PROJECT_STATUS_PICK.filter((s) => statuses.includes(s));
     const current = list.length === 1 ? this.m.byPath.get(list[0]).status : null;
+    /** @type {PickerItem[]} */
     const items = [];
     pick.forEach((s, i) => {
       if (s === 'dropped' && items.length) items.push({ sep: true });
@@ -1182,6 +1350,7 @@ class PlannerProjectsView extends ItemView {
     });
   }
 
+  /** @param {HTMLElement} anchor @param {ReadonlyArray<string> | null | undefined} paths */
   openGoalPicker(anchor, paths) {
     const list = (paths || []).filter((p) => this.m && this.m.byPath.has(p));
     if (!list.length) return;
@@ -1198,17 +1367,19 @@ class PlannerProjectsView extends ItemView {
     });
   }
 
+  /** @param {HTMLElement} anchor @param {PickerSpec} spec */
   showPicker(anchor, spec) {
     this.closePicker(false);
     // Under what it acts on: in Context when the anchor is there, else in the view.
     const root = (anchor && anchor.closest && anchor.closest('.icor-context')) || this.contentEl;
     const doc = root.ownerDocument;
-    const returnTo = doc.activeElement;
+    const returnTo = /** @type {HTMLElement | null} */ (doc.activeElement);
     const box = root.createDiv({ cls: 'ik-picker iplan-pv-picker', attr: { role: 'dialog', 'aria-label': spec.placeholder } });
     const filter = box.createDiv({ cls: 'ik-picker__filter' });
     setIcon(filter.createSpan({ attr: { 'aria-hidden': 'true' } }), 'search');
     const input = filter.createEl('input', { cls: 'ik-picker__input', attr: { type: 'text', placeholder: spec.placeholder, 'aria-label': spec.placeholder, autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'iplan-pv-picker-list' } });
     const listEl = box.createDiv({ cls: 'ik-picker__list', attr: { role: 'listbox', id: 'iplan-pv-picker-list' } });
+    /** @type {Array<{ it: PickerItem, el: HTMLDivElement }>} */
     let rows = [];
     let at = 0;
     const draw = () => {
@@ -1241,7 +1412,7 @@ class PlannerProjectsView extends ItemView {
       rows.forEach((r, i) => { r.el.toggleClass('is-sel', i === at); r.el.setAttribute('aria-selected', String(i === at)); });
       if (rows[at]) { input.setAttribute('aria-activedescendant', rows[at].el.id); rows[at].el.scrollIntoView({ block: 'nearest' }); }
     };
-    const done = (it) => { this.closePicker(true); void spec.choose(it); };
+    const done = (/** @type {PickerItem} */ it) => { this.closePicker(true); void spec.choose(it); };
     input.addEventListener('input', () => { at = 0; draw(); });
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
@@ -1265,12 +1436,13 @@ class PlannerProjectsView extends ItemView {
     if (top + h > rr.height - 8 && ar.top - rr.top - h - 4 > 8) top = ar.top - rr.top - h - 4;
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(top)}px`;
-    const away = (e) => { if (!box.contains(e.target)) this.closePicker(false); };
+    const away = (/** @type {MouseEvent} */ e) => { if (!box.contains(/** @type {Node | null} */ (e.target))) this.closePicker(false); };
     doc.addEventListener('mousedown', away, true);
     this.picker = { box, returnTo, away, doc };
     window.setTimeout(() => input.focus(), 0);
   }
 
+  /** @param {boolean} refocus */
   closePicker(refocus) {
     const p = this.picker;
     if (!p) return;
@@ -1282,6 +1454,7 @@ class PlannerProjectsView extends ItemView {
   }
 
   // Set the status or the goal of these projects, with one Undo.
+  /** @param {ReadonlyArray<string>} paths @param {'status' | 'goal'} field @param {string | null | undefined} value */
   async applyToProjects(paths, field, value) {
     const plugin = this.plugin;
     const before = new Map(paths.map((p) => [p, this.fmOf(p)[field]]));
@@ -1296,7 +1469,7 @@ class PlannerProjectsView extends ItemView {
     projectsUndoNotice(said, async () => {
       for (const [p, v] of before) {
         const f = this.app.vault.getAbstractFileByPath(p);
-        if (f instanceof TFile) await this.app.fileManager.processFrontMatter(f, (fm) => { fm[field] = v === undefined ? null : v; });
+        if (f instanceof TFile) await this.app.fileManager.processFrontMatter(f, (/** @type {Frontmatter} */ fm) => { fm[field] = v === undefined ? null : v; });
       }
     });
   }
@@ -1304,6 +1477,7 @@ class PlannerProjectsView extends ItemView {
   // 1.21.0 (ICOR-77): no dialog. Through ICOR Objects the note opens in a
   // new tab and its row is selected here; made by the Planner, its row shows
   // with the name in edit.
+  /** @param {ProjectGroup} [group] */
   async newProject(group) {
     const made = await this.plugin.newProjectNote(group && group.kind === 'status' ? group.status : null, group && group.kind === 'goal' && group.goal ? group.goal.path : null);
     if (!made || !made.path) return;
@@ -1313,10 +1487,11 @@ class PlannerProjectsView extends ItemView {
   }
 
   /* ---- the empty view: an invitation ---- */
+  /** @param {ProjectsModel} m */
   renderEmpty(m) {
     const el = this.contentEl;
     const bar = el.createDiv({ cls: 'iplan-pv-bar' });
-    plannerPagesSeg(bar, 'projects', (page) => { if (page !== 'projects') this.plugin.showBoardIn(this.leaf, page); });
+    plannerPagesSeg(bar, 'projects', (/** @type {string} */ page) => { if (page !== 'projects') void this.plugin.showBoardIn(this.leaf, page); });
     const status = el.createDiv({ cls: 'iplan-pv-status' });
     fillStatus(status, m.board.status.flatMap((p, i) => (i ? [' · ', p] : [p])));
     const box = el.createDiv({ cls: 'iplan-pv-empty' });
@@ -1341,9 +1516,10 @@ class PlannerProjectsView extends ItemView {
   }
 
   /* ---- keys: only while the view has the focus and no field is typed in ---- */
+  /** @param {ViewKey} e */
   onKey(e) {
     if (e.defaultPrevented || e.isComposing) return;
-    const t = e.target;
+    const t = /** @type {HTMLElement | null} */ (e.target);
     if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor, .menu, .ik-picker')) return;
     const k = e.key;
     const mod = e.metaKey || e.ctrlKey;
@@ -1355,7 +1531,7 @@ class PlannerProjectsView extends ItemView {
       return;
     }
     const lower = k.length === 1 ? k.toLowerCase() : k;
-    const act = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
+    const act = (/** @type {() => void} */ fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
     if (!this.m || !this.m.projects.length) return;
     if (lower === 'ArrowDown' || (lower === 'j' && !e.shiftKey)) act(() => this.move(1, e.shiftKey && k === 'ArrowDown'));
     else if (lower === 'ArrowUp' || (lower === 'k' && !e.shiftKey)) act(() => this.move(-1, e.shiftKey && k === 'ArrowUp'));
@@ -1379,11 +1555,12 @@ class PlannerProjectsView extends ItemView {
     }
   }
 
+  /** @param {string} [key] @returns {HTMLElement} */
   anchorForPicker(key) {
     // Several picked: under the pane's own action, never over a picked row.
-    const act = this.picked.size >= 2 && this.paneEl ? this.paneEl.querySelector(`[data-row-id="act:${key || 'S'}"]`) : null;
+    const act = this.picked.size >= 2 && this.paneEl ? this.paneEl.querySelector(/** @type {'div'} */ (`[data-row-id="act:${key || 'S'}"]`)) : null;
     if (act && act.offsetParent) return act;
-    const row = this.listEl && this.sel ? this.listEl.querySelector(`.iplan-pv-row[data-path="${cssEscape(this.sel)}"]`) : null;
+    const row = this.listEl && this.sel ? this.listEl.querySelector(/** @type {'div'} */ (`.iplan-pv-row[data-path="${cssEscape(this.sel)}"]`)) : null;
     return row && row.offsetParent ? row : (this.paneEl || this.contentEl);
   }
 
@@ -1391,7 +1568,7 @@ class PlannerProjectsView extends ItemView {
   // or Operations). 1.19.0: the add line is in Context, which comes to the
   // front first (a key that asks for it, like a click).
   focusAddField() {
-    const find = () => { const i = this.paneEl && this.paneEl.isConnected ? this.paneEl.querySelector('input.iplan-pv-add-input') : null; return i && i.offsetParent !== null ? i : null; };
+    const find = () => { const i = this.paneEl && this.paneEl.isConnected ? this.paneEl.querySelector(/** @type {'input'} */ ('input.iplan-pv-add-input')) : null; return i && i.offsetParent !== null ? i : null; };
     const now = find();
     if (now) { now.focus(); return true; }
     this.showPart({ show: true, open: true });
@@ -1415,6 +1592,7 @@ class PlannerProjectsView extends ItemView {
     return false;
   }
 
+  /** @param {string | null | undefined} path @param {string} name @param {boolean} [newTab] */
   async openNote(path, name, newTab) {
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
     if (file instanceof TFile) await this.app.workspace.getLeaf(newTab ? 'tab' : false).openFile(file);
@@ -1423,20 +1601,22 @@ class PlannerProjectsView extends ItemView {
 
   // The element with the focus, by its data-fk key, and an input's caret,
   // so a repaint (a sync landing, a task added) keeps where you were.
+  /** @returns {FocusMark | null} */
   captureFocus() {
     try {
-      const a = this.contentEl.ownerDocument.activeElement;
+      const a = /** @type {HTMLInputElement | null} */ (this.contentEl.ownerDocument.activeElement);
       if (!a || !this.contentEl.contains(a)) return null;
       const keyed = a.closest('[data-fk]');
       return keyed ? { key: keyed.getAttribute('data-fk'), start: a.selectionStart, end: a.selectionEnd } : null;
     } catch (e) { void e; return null; /* no document in a headless context */ }
   }
+  /** @param {FocusMark | null} f */
   restoreFocus(f) {
     if (!f) return;
     let key = f.key;
     // A row that moved keeps the focus on the selected row.
     if (/^row:/.test(key) && this.sel) key = `row:${this.sel}`;
-    const el = [...this.contentEl.querySelectorAll('[data-fk]')].find((x) => x.getAttribute('data-fk') === key);
+    const el = [...this.contentEl.querySelectorAll(/** @type {'input'} */ ('[data-fk]'))].find((x) => x.getAttribute('data-fk') === key);
     if (!el || !el.offsetParent) { if (/^row:/.test(key)) this.focusRow(this.sel); return; }
     el.focus({ preventScroll: true });
     if (typeof f.start === 'number' && typeof el.setSelectionRange === 'function') {
@@ -1449,6 +1629,7 @@ class PlannerProjectsView extends ItemView {
 const KEY_ELEMENT_TYPE_PV = 'key-element';
 
 // A quiet notice that says what changed, with Undo in the text colour.
+/** @param {string} said @param {() => unknown} undo */
 function projectsUndoNotice(said, undo) {
   const doc = typeof document !== 'undefined' ? document : null;
   if (!doc || typeof doc.createDocumentFragment !== 'function') { new Notice(said); return; }
@@ -1509,18 +1690,21 @@ class ProjectsKeysModal extends Modal {
 /* ---- the plugin's half (1.16.0): the writes the view asks for, the nav
  * contract, the commands ---- */
 // Added to IcorPlannerPlugin.prototype by src/main.js, once every module has run (1.24.1).
+/** @satisfies {ThisType<import('../plugin.js').IcorPlannerPlugin>} */
 const projectsViewPluginHalf = {
   // Link a project to a goal (or to none: the field stays, empty).
+  /** @param {string} path @param {string | null | undefined} goalPath */
   async setProjectGoal(path, goalPath) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     const goal = goalPath ? this.app.vault.getAbstractFileByPath(goalPath) : null;
     const value = goal instanceof TFile ? this.linkTo(goal, path) : null;
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.goal = value; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.goal = value; });
   },
 
   // The add line's task: the typed line, the chips over it; linked to the
   // project (none for Operations); a Weekly Goal when its chip is set.
+  /** @param {string | null} projectPath @param {string} text @param {Partial<AddChips> | null | undefined} chips @returns {Promise<string | null>} */
   async addProjectTaskWith(projectPath, text, chips) {
     const file = projectPath ? this.app.vault.getAbstractFileByPath(projectPath) : null;
     if (projectPath && !(file instanceof TFile)) { new Notice('Planner: that project note is no longer there.'); return null; }
@@ -1543,7 +1727,8 @@ const projectsViewPluginHalf = {
       new Notice(`Added to ${file ? file.basename : 'Operations'}${when}.${sixth ? ' It is a Weekly Goal, more than five this week. Five done beat ten started.' : ''}`);
       return path;
     } catch (e) {
-      new Notice(`Planner: the task could not be added (${(e && e.message) || e}).`);
+      const err = /** @type {Error | string | null | undefined} */ (e);
+      new Notice(`Planner: the task could not be added (${(err && /** @type {Error} */ (err).message) || err}).`);
       return null;
     }
   },
@@ -1554,14 +1739,15 @@ const projectsViewPluginHalf = {
   // the Planner makes "Untitled project" itself from the vault's project
   // template, as a Draft, and the Projects view shows its row with the name
   // in edit; the details are in Context. Answers { path, own }.
+  /** @param {string | null | undefined} status @param {string | null | undefined} goalPath @returns {Promise<{ path: string, own: boolean } | null>} */
   async newProjectNote(status, goalPath) {
-    const objects = this.app.plugins && this.app.plugins.plugins ? this.app.plugins.plugins['icor-for-life-objects'] : null;
+    const objects = /** @type {AppWithObjects} */ (this.app).plugins && /** @type {AppWithObjects} */ (this.app).plugins.plugins ? /** @type {AppWithObjects} */ (this.app).plugins.plugins['icor-for-life-objects'] : null;
     const api = objects && objects.api;
     if (api && typeof api.createInstant === 'function') {
       try {
         const path = await api.createInstant(PROJECT_TYPE, projectInstantArgs(status, goalPath));
         if (path) return { path: String(path), own: false };
-      } catch (e) { new Notice(`Planner: ICOR Objects could not make the project (${(e && e.message) || e}).`); return null; }
+      } catch (e) { const err = /** @type {Error | string | null | undefined} */ (e); new Notice(`Planner: ICOR Objects could not make the project (${(err && /** @type {Error} */ (err).message) || err}).`); return null; }
     }
     const path = await this.makeProjectNote(null, goalPath, status);
     if (path && status && status !== 'draft') await this.setProjectStatus(path, status);
@@ -1584,6 +1770,7 @@ const projectsViewPluginHalf = {
   // A Draft project note in the schema's project folder: `name`, or
   // "Untitled project" (counted up) when none is given. The Projects row holds
   // its path, so it never goes on the fresh list (spec decision 5).
+  /** @param {string | null} name @param {string | null | undefined} goalPath @param {string | null | undefined} status @returns {Promise<string | null>} */
   async makeProjectNote(name, goalPath, status) {
     const folder = this.schemaFolderOf(PROJECT_TYPE) || this.kit().folderOf(PROJECT_TYPE) || (IcorKit.defaultSchema().types[PROJECT_TYPE] || {}).folder || '';
     if (!folder) { new Notice('Planner: the vault names no folder for projects.'); return null; }
@@ -1602,13 +1789,14 @@ const projectsViewPluginHalf = {
 
   // The name typed in a new project's row: renamed through Obsidian, so
   // every link follows. Empty keeps "Untitled project". Answers the path.
+  /** @param {string} path @param {string} typed @returns {Promise<string>} */
   async renameProjectNote(path, typed) {
     const file = this.app.vault.getAbstractFileByPath(path);
     const name = IcorKit.safeName(typed || '');
     if (!(file instanceof TFile) || !name || name === file.basename) return path;
     const dir = file.parent ? file.parent.path : '';
     const target = normalizePath(dir && dir !== '/' ? `${dir}/${name}.md` : `${name}.md`);
-    if (this.app.vault.getAbstractFileByPath(target) || IcorKit.takenName((file.parent && file.parent.children || []).map((c) => c.basename || c.name), name, file.basename)) {
+    if (this.app.vault.getAbstractFileByPath(target) || IcorKit.takenName((file.parent && file.parent.children || []).map((c) => /** @type {import('obsidian').TAbstractFile & { basename?: string }} */ (c).basename || c.name), name, file.basename)) {
       // the typed words are never lost: they go into the note as its first body line (the spec's taken-name rule)
       await this.app.vault.process(file, (md) => { const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(md); const head = m ? m[0] : ''; return `${head}${typed.trim()}\n${md.slice(head.length)}`; });
       new Notice(`Planner: a project called ${name} exists already. Your words are in the new project's note.`);
@@ -1622,6 +1810,7 @@ const projectsViewPluginHalf = {
   // 'projects' the Projects row; fresh numbers at every call.
   // 1.25.0 (ICOR-83): the numbers from the index's context, kept per change and per day: a call that finds both
   // unchanged answers from what it counted last (the 20,000-note vault asked this twice per redraw, 20 ms each).
+  /** @param {string} place */
   apiNavItem(place) {
     const counts = this.navCounts();
     // What the navigation was last given: navChanged tells it only when the counts differ from this.
@@ -1640,12 +1829,13 @@ const projectsViewPluginHalf = {
     this._navCounts = { ctx, today, counts };
     return counts;
   },
+  /** @param {string} view @param {boolean} [newTab] */
   async openPlace(view, newTab) {
     if (view === 'projects') {
       if (newTab) {
         const leaf = this.app.workspace.getLeaf('tab');
         await leaf.setViewState({ type: PROJECTS_VIEW_TYPE, active: true });
-        this.app.workspace.revealLeaf(leaf);
+        void this.app.workspace.revealLeaf(leaf);
         return;
       }
       await this.openProjects();
@@ -1654,7 +1844,7 @@ const projectsViewPluginHalf = {
     if (newTab) {
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.setViewState({ type: BOARD_VIEW_TYPE, active: true, state: { mode: 'week', day: todayStr() } });
-      this.app.workspace.revealLeaf(leaf);
+      void this.app.workspace.revealLeaf(leaf);
       return;
     }
     await this.openBoard();
@@ -1693,7 +1883,7 @@ const projectsViewPluginHalf = {
     };
     // A project note in front (no Projects view): the commands that make sense on one note act on it.
     const note = () => { const p = view() ? null : this.commandProjectPath(); return p && this.projectNotes().some((x) => x.path === p) ? p : null; };
-    const cmd = (id, name, run, onNote) => this.addCommand({ id, name, checkCallback: (checking) => {
+    const cmd = (/** @type {string} */ id, /** @type {string} */ name, /** @type {(v: PlannerProjectsView) => unknown} */ run, /** @type {((path: string) => unknown) | undefined} */ onNote) => this.addCommand({ id, name, checkCallback: (checking) => {
       const v = view();
       const p = !v && onNote ? note() : null;
       if (!v && !p) return false;
@@ -1717,10 +1907,12 @@ const projectsViewPluginHalf = {
 };
 
 // The next animation frame (a timer where there is none), and its cancel.
+/** @param {() => void} fn @returns {FrameHandle} */
 function nextFrame(fn) {
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') return { raf: window.requestAnimationFrame(fn) };
   return { timer: window.setTimeout(fn, 0) };
 }
+/** @param {FrameHandle | null | undefined} h */
 function cancelFrame(h) {
   if (!h) return;
   if (h.raf != null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(h.raf);
@@ -1728,6 +1920,7 @@ function cancelFrame(h) {
 }
 
 // A path as a CSS attribute value.
+/** @param {string} s */
 function cssEscape(s) {
   return String(s).replace(/["\\]/g, '\\$&');
 }
@@ -1736,9 +1929,13 @@ function cssEscape(s) {
 
 // Open project... and the second step of a source mapping: the vault's
 // projects by name, the goal under each.
+/** @extends {FuzzySuggestModal<Project>} */
 class ProjectSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
+   * @param {Project[]} projects
+   * @param {(project: Project) => unknown} onChoose
+   * @param {string} [placeholder]
    */
   constructor(app, projects, onChoose, placeholder) {
     super(app);
@@ -1747,20 +1944,28 @@ class ProjectSuggestModal extends FuzzySuggestModal {
     this.setPlaceholder(placeholder || 'Which project?');
   }
   getItems() { return this.projects; }
+  /** @param {Project} p */
   getItemText(p) { return p.name; }
+  /** @param {import('obsidian').FuzzyMatch<Project>} match @param {HTMLElement} el */
   renderSuggestion(match, el) {
     super.renderSuggestion(match, el);
     const p = match.item;
     const sub = [p.goal ? p.goal.name : 'No goal', p.status !== 'active' ? projectStatusLabel(p.status) : null].filter(Boolean).join(' · ');
     el.createDiv({ cls: 'iplan-suggest-sub', text: sub });
   }
+  /** @param {Project} p */
   onChooseItem(p) { this.onChoose(p); }
 }
 
 // 1.23.3 (m3): one choice from a short list, palette-style ({ value, label, sub }).
+/** @typedef {{ value: string, label: string, sub?: string }} Choice One choice of ChoiceSuggestModal. */
+/** @extends {FuzzySuggestModal<Choice>} */
 class ChoiceSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
+   * @param {Choice[]} items
+   * @param {string} placeholder
+   * @param {(choice: Choice) => unknown} onChoose
    */
   constructor(app, items, placeholder, onChoose) {
     super(app);
@@ -1769,18 +1974,24 @@ class ChoiceSuggestModal extends FuzzySuggestModal {
     this.setPlaceholder(placeholder);
   }
   getItems() { return this.items; }
+  /** @param {Choice} it */
   getItemText(it) { return it.label; }
+  /** @param {import('obsidian').FuzzyMatch<Choice>} match @param {HTMLElement} el */
   renderSuggestion(match, el) {
     super.renderSuggestion(match, el);
     if (match.item.sub) el.createDiv({ cls: 'iplan-suggest-sub', text: match.item.sub });
   }
+  /** @param {Choice} it */
   onChooseItem(it) { void this.onChoose(it); }
 }
 
 // A Todoist project or a ClickUp list, for "tasks from there land here".
+/** @extends {FuzzySuggestModal<SourceProjectChoice>} */
 class SourceProjectSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
+   * @param {SourceProjectChoice[]} choices
+   * @param {(choice: SourceProjectChoice) => unknown} onChoose
    */
   constructor(app, choices, onChoose) {
     super(app);
@@ -1789,7 +2000,9 @@ class SourceProjectSuggestModal extends FuzzySuggestModal {
     this.setPlaceholder('Which Todoist project, ClickUp list or Asana project? Its new tasks will land in the project');
   }
   getItems() { return this.choices; }
+  /** @param {SourceProjectChoice} c */
   getItemText(c) { return `${c.name} (${SOURCES[c.source].label})`; }
+  /** @param {SourceProjectChoice} c */
   onChooseItem(c) { this.onChoose(c); }
 }
 
@@ -1799,6 +2012,7 @@ class ProjectQuickAddModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {Pick<Project, 'path' | 'name'>} project
    */
   constructor(app, plugin, project) {
     super(app);
@@ -1837,6 +2051,7 @@ class ProjectQuickAddModal extends Modal {
     update();
     window.setTimeout(() => input.focus(), 0);
   }
+  /** @param {string} value */
   async submit(value) {
     const text = String(value || '').trim();
     if (!text) return;

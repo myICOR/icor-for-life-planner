@@ -21,6 +21,15 @@ import {
 } from '../context/daily-side.js';
 import { plannerItems } from '../model/vault-index.js';
 
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
+/** @typedef {import('../model/habits.js').Habit} Habit */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {import('../plugin.js').SourceSyncStatus} SourceSyncStatus */
+/** @typedef {{ autoRevealedThisSession?: boolean, trayLeafExists?: boolean, rightSplitCollapsed?: boolean }} TrayRevealState */
+
 /* ========================================================================== *
  * The Agenda (the tray's view type, 1.19.0): Today, My tasks (internal id
  * 'sync', kept so no state needs a migration), Weekly Goals (id 'goals'),
@@ -29,6 +38,7 @@ import { plannerItems } from '../model/vault-index.js';
  * ========================================================================== */
 
 // A segment's name (the spoken name too).
+/** @param {string} tab */
 function trayTabLabel(tab) {
   return AGENDA_SEGMENT_LABELS[tab] || capitalize(tab);
 }
@@ -85,6 +95,11 @@ const TRAY_COPY = {
   errorFallback: 'Unavailable.',
 };
 
+/**
+ * @param {string} source @param {boolean} configured @param {SourceSyncStatus | null | undefined} status
+ * @param {number} count the unscheduled list @param {number | undefined} total every manual item there is
+ * @param {boolean} [secretsElsewhere] a secret was stored on another device
+ */
 function trayEmptyState(source, configured, status, count, total, secretsElsewhere) {
   // Manual has no credential and no fetch. `count` is the unscheduled list;
   // `total` is every manual item that exists. The live pass 2026-08-30 caught
@@ -123,6 +138,7 @@ function trayEmptyState(source, configured, status, count, total, secretsElsewhe
 // has no tray section (it never becomes per-item notes), so a calendar-only
 // setup still leaves the task tray with nothing to show and still earns the
 // lead block.
+/** @param {PlannerSettings | null | undefined} settings */
 function trayConnectionState(settings) {
   const configured = SYNCED_SOURCES.filter((k) => sourceConfigured(settings, k));
   return {
@@ -145,6 +161,7 @@ function trayConnectionState(settings) {
  * 'already-visible' does NOT spend the one reveal: nothing was forced on
  * anyone, so a later collapse-then-reopen still gets its single nudge.
  */
+/** @param {TrayRevealState | null | undefined} state */
 function trayRevealDecision(state) {
   const s = state || {};
   if (s.autoRevealedThisSession) return 'none';
@@ -153,6 +170,7 @@ function trayRevealDecision(state) {
   return 'already-visible';
 }
 
+/** @param {string} decision */
 function trayRevealSpendsTurn(decision) {
   return decision === 'create-and-reveal' || decision === 'reveal';
 }
@@ -169,19 +187,27 @@ function trayRevealSpendsTurn(decision) {
 // Routine instances (2026-09-04, routineOccurrences output for `today`) join
 // the same sequence per half, so the AGENDA tab stays board-parity by
 // construction as routines arrive.
+/**
+ * @param {ReadonlyArray<BoardItem> | null | undefined} items @param {ReadonlyArray<CalendarEvent> | null | undefined} events
+ * @param {string} today @param {ReadonlyArray<RoutineOccurrence> | null | undefined} routineOccs
+ */
 function agendaSections(items, events, today, routineOccs) {
+  /** @type {CalendarEvent[]} */
   const allDay = [];
+  /** @type {{ am: CalendarEvent[], pm: CalendarEvent[] }} */
   const evHalf = { am: [], pm: [] };
   for (const ev of events || []) {
     if (ev.day !== today) continue;
     if (ev.allDay || !ev.half) allDay.push(ev);
     else evHalf[ev.half === 'am' ? 'am' : 'pm'].push(ev);
   }
+  /** @type {{ am: BoardItem[], pm: BoardItem[] }} */
   const taskHalf = { am: [], pm: [] };
   for (const it of items || []) {
     if (it.plannedDay !== today || !it.plannedHalf) continue;
     taskHalf[it.plannedHalf].push(it);
   }
+  /** @type {{ am: RoutineOccurrence[], pm: RoutineOccurrence[] }} */
   const routineHalfOf = { am: [], pm: [] };
   for (const occ of routineOccs || []) {
     if (occ.day !== today) continue;
@@ -205,7 +231,9 @@ function agendaSections(items, events, today, routineOccs) {
  * its own, reached from the Today status line, with the way back. One
  * section.icor-agenda with one role=tree, so the kit's rows, focus ring and
  * menu apply; keys through an Obsidian Scope while focus is in it. */
+/** @type {ReadonlyArray<string>} */
 const AGENDA_SEGMENTS = Object.freeze(['today', 'sync', 'goals']);
+/** @type {Readonly<Record<string, string>>} */
 const AGENDA_SEGMENT_LABELS = Object.freeze({ today: 'Today', sync: 'My tasks', goals: 'Weekly Goals', habits: 'Habits' });
 const AGENDA_ICON = 'calendar-clock';
 
@@ -217,14 +245,20 @@ class PlannerTrayView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    /** @type {Record<string, boolean>} the source sections folded by hand */
     this.collapsed = {};
     this.composerOpen = false;
     this.composerDraft = '';
     this._composerWantsFocus = false;
+    /** @type {string} */
     this.activeTab = 'today';
+    /** @type {import('../model/subtasks.js').ItemIndex | null} */
     this.index = null;          // buildItemIndex, per render
+    /** @type {Set<string>} */
     this.expanded = new Set();  // parent paths whose subtask list is open
+    /** @type {Scope | null} */
     this._scope = null;
+    /** @type {boolean | null} */
     this._ctxFlag = null;       // the Left over rule the Today segment was drawn for
   }
 
@@ -251,7 +285,7 @@ class PlannerTrayView extends ItemView {
       if (this.activeTab !== 'sync') return;
       e.preventDefault();
       const path = e.dataTransfer.getData('text/plain');
-      if (path) this.plugin.unassignItem(path);
+      if (path) void this.plugin.unassignItem(path);
     });
     // Due and the Left over line follow what is in front: redrawn only when that flips.
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
@@ -265,6 +299,7 @@ class PlannerTrayView extends ItemView {
   }
   async onClose() { this.popScope(); this.contentEl.empty(); }
 
+  /** @param {string} tab */
   setTab(tab) {
     if (!AGENDA_SEGMENTS.includes(tab) && tab !== 'habits') return;
     if (tab === this.activeTab) return;
@@ -292,17 +327,18 @@ class PlannerTrayView extends ItemView {
     this.index = buildItemIndex(items);
 
     const root = el.createEl('section', { cls: 'icor-agenda iplan-cx', attr: { 'aria-label': 'Agenda' } });
+    /** @type {HTMLElement | undefined} the Agenda's section, drawn by render */
     this.root = root;
     const bar = root.createDiv({ cls: 'icor-agenda__bar' });
     const segs = bar.createDiv({ cls: 'icor-agenda__segs' });
-    const uid = `iplan-agenda-${(this.leaf && this.leaf.id) || 'x'}`;
+    const uid = `iplan-agenda-${(this.leaf && /** @type {import('obsidian').WorkspaceLeaf & { id?: string }} */ (this.leaf).id) || 'x'}`;
     // 1.20.0 (ICOR-70): the kit's one segmented control, small, sharing the bar's width
     const segCtl = IcorKit.segmentedControl(segs, {
       id: `${uid}-segs`, label: 'Agenda', size: 'sm', fill: true, value: this.activeTab === 'habits' ? 'today' : this.activeTab,
       options: AGENDA_SEGMENTS.map((tab) => ({ value: tab, label: AGENDA_SEGMENT_LABELS[tab], cls: 'icor-agenda__seg' })),
       onChange: (tab) => this.setTab(tab),
     });
-    for (const b of segCtl.el.querySelectorAll('.icor-agenda__seg')) {
+    for (const b of /** @type {NodeListOf<HTMLElement>} */ (segCtl.el.querySelectorAll('.icor-agenda__seg'))) {
       b.id = `${uid}-tab-${b.dataset.value}`;
       b.setAttribute('aria-controls', `${uid}-panel`);
       b.classList.toggle('is-active', b.getAttribute('aria-selected') === 'true');
@@ -322,7 +358,7 @@ class PlannerTrayView extends ItemView {
     foot.hidden = true;
     this.wireKeys(root);
     this.roving();
-    if (focusRow === 'seg') { const s = root.querySelector('.icor-agenda__seg[aria-selected="true"]'); if (s) s.focus(); }
+    if (focusRow === 'seg') { const s = /** @type {HTMLElement | null} */ (root.querySelector('.icor-agenda__seg[aria-selected="true"]')); if (s) s.focus(); }
     else if (focusRow) {
       const rows = this.rows();
       const again = rows.find((r) => r.getAttribute('data-row-id') === focusRow) || rows[0];
@@ -334,13 +370,14 @@ class PlannerTrayView extends ItemView {
     if (this._habitFocus) {
       const { path, selector } = this._habitFocus;
       this._habitFocus = null;
-      const again = selector ? el.querySelector(`.iplan-habit-row[data-path="${CSS.escape(path)}"] ${selector}`) : null;
+      const again = selector ? /** @type {HTMLElement | null} */ (el.querySelector(`.iplan-habit-row[data-path="${CSS.escape(path)}"] ${selector}`)) : null;
       if (again) again.focus();
     }
   }
 
   // Today: the daily side's Agenda, drawn here (decision 7), then Due and the
   // Left over line while no Planner board shows them beside (decision 8).
+  /** @param {HTMLElement} tree */
   renderToday(tree) {
     const inFront = this.plugin.plannerInFront();
     this._ctxFlag = inFront;
@@ -348,6 +385,7 @@ class PlannerTrayView extends ItemView {
   }
 
   // Habits, from the status line's "Habits 1 of 2": its own page with the way back.
+  /** @param {HTMLElement} tree */
   renderHabitsPage(tree) {
     const back = clickRow(IcorKit.kitRow, tree, { id: 'habits-back', title: 'Today', kind: 'more', glyph: { icon: 'arrow-left' }, onOpen: () => this.setTab('today'), hints: '↵:back to Today;↑↓:move;esc:back' });
     back.classList.add('iplan-agenda-back');
@@ -355,9 +393,10 @@ class PlannerTrayView extends ItemView {
   }
 
   /* ---- keys: one tree, a Scope while focus is in it (decision 9) ---- */
+  /** @returns {HTMLElement[]} */
   rows() {
     if (!this.root) return [];
-    return [...this.root.querySelectorAll('.icor-agenda__body [role="treeitem"]')].filter((r) => !r.closest('.ids-group.is-folded > .ids-group__rows'));
+    return [.../** @type {NodeListOf<HTMLElement>} */ (this.root.querySelectorAll('.icor-agenda__body [role="treeitem"]'))].filter((r) => !r.closest('.ids-group.is-folded > .ids-group__rows'));
   }
   roving() {
     const list = this.rows();
@@ -365,9 +404,10 @@ class PlannerTrayView extends ItemView {
     for (const r of list) r.tabIndex = -1;
     list[0].tabIndex = 0;
   }
+  /** @param {HTMLElement | null | undefined} row */
   focusRow(row) {
     if (!row || !this.root) return;
-    for (const r of this.root.querySelectorAll('[role="treeitem"][tabindex="0"]')) if (r !== row) r.tabIndex = -1;
+    for (const r of /** @type {NodeListOf<HTMLElement>} */ (this.root.querySelectorAll('[role="treeitem"][tabindex="0"]'))) if (r !== row) r.tabIndex = -1;
     row.tabIndex = 0;
     row.focus({ preventScroll: true });
     if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
@@ -377,8 +417,9 @@ class PlannerTrayView extends ItemView {
     const list = this.rows();
     return list.find((r) => r.dataset.highlight === 'true') || list.find((r) => r.dataset.decision === 'true') || list.find((r) => !r.dataset.head) || list[0] || null;
   }
+  /** @param {HTMLElement} root */
   hints(root) {
-    const foot = root.querySelector('.icor-agenda__foot');
+    const foot = /** @type {HTMLElement | null} */ (root.querySelector('.icor-agenda__foot'));
     if (!foot) return;
     const doc = root.ownerDocument;
     const cur = doc.activeElement;
@@ -386,7 +427,7 @@ class PlannerTrayView extends ItemView {
     foot.hidden = !inside;
     root.classList.toggle('has-focus', inside);
     if (!inside) return;
-    const row = cur.closest && cur.closest('[role="treeitem"]');
+    const row = /** @type {HTMLElement | null} */ (cur.closest && cur.closest('[role="treeitem"]'));
     foot.empty();
     for (const [k, l] of agendaHintsFor(row ? { hints: row.dataset.hints || '', head: !!row.dataset.head, decision: row.dataset.decision === 'true' } : null)) {
       const s = foot.createSpan({ cls: 'ik-hint' });
@@ -394,12 +435,13 @@ class PlannerTrayView extends ItemView {
       s.createSpan({ cls: 'ik-hint__label', text: l });
     }
   }
+  /** @param {HTMLElement} root */
   wireKeys(root) {
     root.addEventListener('focusin', (ev) => {
       // Entered by a click or Tab, not "Agenda: go to": Esc still goes back to the main view.
-      if (!this._scope && !this.plugin._agendaBackTo && typeof this.plugin.rememberAgendaBack === 'function' && !(ev.relatedTarget && root.contains(ev.relatedTarget))) this.plugin.rememberAgendaBack(ev.relatedTarget || null);
-      const item = ev.target && ev.target.closest ? ev.target.closest('[role="treeitem"]') : null;
-      if (item) { for (const r of root.querySelectorAll('[role="treeitem"][tabindex="0"]')) if (r !== item) r.tabIndex = -1; item.tabIndex = 0; }
+      if (!this._scope && !this.plugin._agendaBackTo && typeof this.plugin.rememberAgendaBack === 'function' && !(ev.relatedTarget && root.contains(/** @type {Node} */ (ev.relatedTarget)))) this.plugin.rememberAgendaBack(/** @type {HTMLElement | null} */ (ev.relatedTarget) || null);
+      const item = /** @type {HTMLElement | null} */ (ev.target && /** @type {HTMLElement} */ (ev.target).closest ? /** @type {HTMLElement} */ (ev.target).closest('[role="treeitem"]') : null);
+      if (item) { for (const r of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('[role="treeitem"][tabindex="0"]'))) if (r !== item) r.tabIndex = -1; item.tabIndex = 0; }
       this.pushScope(root);
       this.hints(root);
     });
@@ -411,6 +453,7 @@ class PlannerTrayView extends ItemView {
       if (this.onKey(root, ev)) { ev.preventDefault(); ev.stopPropagation(); }
     });
   }
+  /** @param {HTMLElement} root */
   pushScope(root) {
     if (this._scope || typeof Scope !== 'function' || !this.app.keymap) return;
     const s = new Scope(this.app.scope);
@@ -424,11 +467,13 @@ class PlannerTrayView extends ItemView {
     if (this._scope && this.app.keymap) this.app.keymap.popScope(this._scope);
     this._scope = null;
   }
+  /** @param {HTMLElement} row @param {string} key */
   rowKey(row, key) {
     const ev = new CustomEvent('icor-daily:key', { detail: { key }, bubbles: true, cancelable: true });
     row.dispatchEvent(ev);
     return ev.defaultPrevented;
   }
+  /** @param {HTMLElement} root @param {KeyboardEvent} ev */
   onKey(root, ev) {
     const doc = root.ownerDocument;
     const cur = doc.activeElement;
@@ -437,7 +482,7 @@ class PlannerTrayView extends ItemView {
     if (cur.closest && cur.closest('.ids-menu')) return false;
     if (cur.matches && cur.matches('input, textarea, select, [contenteditable="true"]')) return false;
     const list = this.rows();
-    const row = cur.closest ? cur.closest('[role="treeitem"]') : null;
+    const row = /** @type {HTMLElement | null} */ (cur.closest ? cur.closest('[role="treeitem"]') : null);
     const at = row ? list.indexOf(row) : -1;
     const mod = Platform.isMacOS ? ev.metaKey : ev.ctrlKey;
     const key = ev.key;
@@ -460,12 +505,12 @@ class PlannerTrayView extends ItemView {
     const isHead = !!row.dataset.head;
     if (isHead) {
       const expanded = row.getAttribute('aria-expanded') === 'true';
-      const fold = (open) => { row.dispatchEvent(new CustomEvent('icor-daily:fold', { detail: { open }, cancelable: true })); this.roving(); this.focusRow(row); };
+      const fold = (/** @type {boolean} */ open) => { row.dispatchEvent(new CustomEvent('icor-daily:fold', { detail: { open }, cancelable: true })); this.roving(); this.focusRow(row); };
       if (key === 'ArrowLeft') { if (expanded) fold(false); return true; }
       if (key === 'ArrowRight') { if (!expanded) fold(true); else if (list[at + 1]) this.focusRow(list[at + 1]); return true; }
       if (key === 'Enter' || key === ' ') { fold(!expanded); return true; }
     }
-    if (key === 'ArrowLeft') { const g = row.closest('.ids-group'); const h = g && g.querySelector('.ids-group__head'); if (h) this.focusRow(h); return true; }
+    if (key === 'ArrowLeft') { const g = row.closest('.ids-group'); const h = /** @type {HTMLElement | null} */ (g && g.querySelector('.ids-group__head')); if (h) this.focusRow(h); return true; }
     if (key === 'ArrowRight') return true;
     if (key === 'Enter' || key === ' ') return this.rowKey(row, 'enter');
     if (/^[a-z]$/i.test(key)) return this.rowKey(row, key.toLowerCase());
@@ -473,6 +518,7 @@ class PlannerTrayView extends ItemView {
   }
 
   /* ---- HABITS: your My Life habits, their rhythm set in place (0.21.0) -- */
+  /** @param {HTMLElement} el */
   renderHabits(el) {
     const s = this.plugin.settings;
     const all = (this.plugin.habits || []).slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -486,7 +532,7 @@ class PlannerTrayView extends ItemView {
     const newBtn = tools.createEl('button', { cls: 'iplan-action is-quiet ik-btn ik-btn--sm ik-btn--ghost', attr: { type: 'button', 'aria-label': 'New habit' } });
     setIcon(newBtn.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
     newBtn.createSpan({ text: 'New' });
-    newBtn.addEventListener('click', () => this.plugin.openNewHabit());
+    newBtn.addEventListener('click', () => { void this.plugin.openNewHabit(); });
     const body = sec.createDiv({ cls: 'iplan-tray-section-body' });
     if (s.habitsEnabled === false) {
       body.createDiv({ cls: 'iplan-tray-note', text: 'Habits are off in settings.' });
@@ -497,7 +543,7 @@ class PlannerTrayView extends ItemView {
       const note = body.createDiv({ cls: 'iplan-tray-note is-unconfigured iplan-habits-move' });
       note.createSpan({ text: `${legacy.length} habit${legacy.length === 1 ? '' : 's'} still in ${this.plugin.habitsFolder()}. Your habits live in My Life now.` });
       const move = note.createEl('button', { cls: 'iplan-action ik-btn ik-btn--sm', text: 'Move to My Life', attr: { type: 'button' } });
-      move.addEventListener('click', async () => { move.disabled = true; await this.plugin.moveLegacyHabits(); });
+      move.addEventListener('click', () => { void (async () => { move.disabled = true; await this.plugin.moveLegacyHabits(); })(); });
     }
     if (!live.length) {
       body.createDiv({ cls: 'iplan-tray-note', text: 'No habits yet. Create one, or give a note type: habit.' });
@@ -530,6 +576,7 @@ class PlannerTrayView extends ItemView {
   // (live for weekly, the implied days inert for daily and weekdays) or the
   // day-of-month field (monthly). Right-click and long-press open the same
   // menu as the button.
+  /** @param {Habit} h */
   renderHabitRow(h) {
     const m = habitRowModel(h);
     const row = document.createElement('div');
@@ -594,7 +641,7 @@ class PlannerTrayView extends ItemView {
       let current = m.weekdays;
       weekdayToggleRow(sched, () => current, async (codes) => {
         current = codes;
-        const active = row.ownerDocument && row.ownerDocument.activeElement;
+        const active = /** @type {HTMLElement | null} */ (row.ownerDocument && row.ownerDocument.activeElement);
         const day = active && active.dataset ? active.dataset.day : null;
         this._habitFocus = { path: h.path, selector: day ? `[data-day="${day}"]` : null };
         await this.plugin.setHabitDays(h.path, codes);
@@ -605,15 +652,18 @@ class PlannerTrayView extends ItemView {
 
   // A write from a row control: the failure, if any, is said in a Notice
   // (the row itself re-renders from the note either way).
+  /** @param {() => unknown} fn */
   habitWrite(fn) {
-    Promise.resolve().then(fn).catch((e) => { new Notice(`Planner: ${(e && e.message) || e}`); this.render(); });
+    Promise.resolve().then(fn).catch((/** @type {Error | null | undefined} */ e) => { new Notice(`Planner: ${(e && e.message) || e}`); this.render(); });
   }
+  /** @param {string} path */
   openHabitNote(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (file instanceof TFile) this.app.workspace.getLeaf('tab').openFile(file);
+    if (file instanceof TFile) void this.app.workspace.getLeaf('tab').openFile(file);
   }
   // The row menu. No delete here: the habit is your note, deleted where
   // you keep it.
+  /** @param {Habit} h @param {HTMLElement} row */
   habitMenu(h, row) {
     const menu = new Menu();
     menu.addItem((mi) => mi.setTitle('Rename').setIcon('pencil').onClick(() => new RenameHabitModal(this.app, this.plugin, h).open()));
@@ -634,6 +684,7 @@ class PlannerTrayView extends ItemView {
   /* ---- WEEKLY GOALS: only the tasks that are Weekly Goals ---- */
   // 1.12.0: this week's Weekly Goals, done or not: each with its day and
   // what it moves. Foot: Star a task G, and Suggest Weekly Goals.
+  /** @param {HTMLElement} el @param {ReadonlyArray<PlannerItem>} items */
   renderGoals(el, items) {
     const today = todayStr();
     const goals = weeklyGoalsIn(items, isoWeekOf(today), today);
@@ -685,6 +736,7 @@ class PlannerTrayView extends ItemView {
     this.render();
   }
 
+  /** @param {string} value */
   async commitComposer(value) {
     const path = await this.plugin.addQuickTask(value);
     if (!path) return false;
@@ -696,6 +748,7 @@ class PlannerTrayView extends ItemView {
     return true;
   }
 
+  /** @param {HTMLElement} el */
   renderComposer(el) {
     // 1.6.0 (review #16): not a second Add task. The board's Add task (N)
     // is the one way to add a task; this is the foot of My tasks, a quiet
@@ -729,7 +782,7 @@ class PlannerTrayView extends ItemView {
       if (!value) return;              // nothing to say, nothing to complain about
       input.value = '';
       this.composerDraft = '';
-      this.commitComposer(value);
+      void this.commitComposer(value);
     });
     // Blur closes an EMPTY field so the trigger comes back; a field with a
     // draft in it stays, because losing typed text to a stray click is worse
@@ -756,6 +809,7 @@ class PlannerTrayView extends ItemView {
   }
 
   /* ---- SYNC: the classic tray (goals pinned + unscheduled by source) ---- */
+  /** @param {HTMLElement} el @param {ReadonlyArray<PlannerItem>} items @param {string} today */
   renderSync(el, items, today) {
     const resolved = this.plugin.withSecrets();
     const conn = trayConnectionState(resolved);

@@ -32,6 +32,72 @@ import { plannerItems } from '../model/vault-index.js';
 import { calendarPlanBefore } from '../calendar/calendar-lens.js';
 import { WEEKDAY_SHORT, dayIndexOf, weeklyGoalMissed, weeklyGoalPips } from '../interface/parts.js';
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../icor-kit/context.ts').ContextCtx} ContextCtx */
+/** @typedef {import('../icor-kit/daily.ts').SideRowOptions} SideRowOptions */
+/** @typedef {import('../icor-kit/daily.ts').SideMenuItem} SideMenuItem */
+/** @typedef {import('../icor-kit/daily.ts').SideSummary} SideSummary */
+/** @typedef {import('../icor-kit/daily.ts').SideFoldStore} SideFoldStore */
+/** @typedef {import('../icor-kit/daily.ts').WorkState} WorkState */
+/** @typedef {import('obsidian').WorkspaceLeaf} WorkspaceLeaf */
+/** @typedef {import('obsidian').EditorPosition} EditorPosition */
+/** @typedef {import('obsidian').View & { editor?: import('obsidian').Editor }} EditorView A view that may hold an editor (a note's). */
+/** @typedef {import('obsidian').WorkspaceParent & { children?: unknown[], currentTab?: number }} TabGroupInternal
+ *  A leaf's tab group with the children and the current tab Obsidian keeps (not in obsidian.d.ts). */
+/** @typedef {WorkspaceLeaf & { id?: string }} LeafWithId A leaf with the id Obsidian gives it (getLeafById's key). */
+/** @typedef {{ leaf: LeafWithId, el: HTMLElement | null, cursor: EditorPosition | null }} BackSpot
+ *  Where the keyboard was: the leaf, the element in it, an editor's cursor (Esc goes back there). */
+/** @typedef {{ el?: HTMLElement | null, cursor?: EditorPosition | null } | null | undefined} BackHint */
+/** @typedef {{ path: string | null, date: string, now: Date, held?: Set<string> }} SideDrawCtx
+ *  What a draw of the day reads: the note it is beside (or none), the day, the clock. */
+/** @typedef {{ count: number, open: number, minutes: number }} SpeedyCount A routine's Speedies on its line. */
+/** @typedef {{ kind: 'routine', occ: RoutineOccurrence, path: string | null, plannedOrder: number, end: boolean,
+ *  speedies: SpeedyCount | null, ev?: undefined, it?: undefined }} SideRoutineEntry A routine's line in the day. */
+/** @typedef {Extract<import('../util/dates.js').LaneEntry<CalendarEvent, BoardItem, RoutineOccurrence>, { kind: 'event' | 'task' }>
+ *  | SideRoutineEntry} SideEntry One line of a half of the day: an event, a task or a routine. */
+/** @typedef {{ id: string, landing?: boolean, hints?: string, keys?: Record<string, () => unknown> }} CxTreeItemOptions */
+/**
+ * @typedef {object} CxPropOptions One property row of a Context part.
+ * @property {string} id
+ * @property {string} key the label
+ * @property {(v: HTMLElement) => void} draw draws the value
+ * @property {(() => unknown) | null} [run] what Enter or a click does
+ * @property {boolean} [empty]
+ * @property {string | null} [tone]
+ * @property {string} [keyHint]
+ * @property {Record<string, () => unknown>} [keys]
+ * @property {string} [hints]
+ */
+/**
+ * @typedef {object} SideDayInput What sideDayModel reads.
+ * @property {ReadonlyArray<BoardItem | null | undefined> | null} [items]
+ * @property {string} day
+ * @property {string} today
+ * @property {Date} [now]
+ * @property {number} [middayMin]
+ * @property {ReadonlyArray<RoutineOccurrence | null | undefined> | null} [routines]
+ * @property {ReadonlyArray<CalendarEvent | null | undefined> | null} [events]
+ * @property {Parameters<typeof speedyBuckets>[2]} [blocks]
+ * @property {number} [capacityMin]
+ * @property {ReadonlyArray<{ checked?: boolean } | null | undefined> | null} [habits]
+ * @property {(it: BoardItem) => string | null} [partOf]
+ * @property {(it: BoardItem) => boolean} [inNote]
+ * @property {(it: BoardItem) => boolean} [skip]
+ */
+/** @typedef {ReturnType<typeof sideDayModel>} SideModel The day as the side draws it. */
+/** @typedef {ReturnType<typeof calendarPlanBefore>} PlanBefore A task's placement before a move (Undo puts it back). */
+/**
+ * @typedef {object} PagePropRow One row of a routine's or a habit's page, as Context draws it.
+ * @property {string} key
+ * @property {string} label
+ * @property {string} text
+ * @property {{ empty?: boolean, tone?: string, onClick?: (el: HTMLElement | null) => unknown, actionWord?: string, chips?: string[] } | null} [opts]
+ */
+/** @typedef {{ partGone?: string | null, partProps: PagePropRow[], partMade?: string | null }} PageProps */
+
 /* ==========================================================================
  * 1.17.0: the daily page's side (ICOR-64). The Planner draws its part of
  * the side beside a daily note, through the ICOR kit's dailySide: in the
@@ -75,15 +141,17 @@ const PLANNER_PARTS = Object.freeze({
 });
 
 // Whether the view in front shows Left over (and Due) in Context. Pure.
+/** @param {string} viewType */
 function leftoverInContext(viewType) {
   return PLANNER_PARTS.leftover.views.includes(viewType);
 }
 // Whether any of these Planner leaves is in front of its tab group, in any window (a pop-out included): its view is
 // drawn (has a box) or its parent's current tab is it. Pure over the leaves given.
+/** @param {ReadonlyArray<WorkspaceLeaf | null | undefined> | null | undefined} leaves */
 function leftoverShownIn(leaves) {
   return (leaves || []).some((l) => {
     if (!l) return false;
-    const p = l.parent;
+    const p = /** @type {TabGroupInternal | null} */ (l.parent);
     if (p && Array.isArray(p.children) && typeof p.currentTab === 'number') return p.children[p.currentTab] === l;
     const el = l.view && l.view.containerEl;
     return !!(el && el.isConnected && el.getClientRects && el.getClientRects().length);
@@ -91,9 +159,11 @@ function leftoverShownIn(leaves) {
 }
 // The Agenda's one "Left over N · plan them in the Planner" line: only while
 // no Planner view shows the list beside (decision 8, rule 5). Pure.
+/** @param {boolean} plannerInFront */
 function agendaLeftoverLineShown(plannerInFront) { return !plannerInFront; }
 // Due follows the same rule: in the Agenda's Today only when it is not in
 // the Planner's Context. Pure.
+/** @param {boolean} plannerInFront */
 function agendaDueInToday(plannerInFront) { return !plannerInFront; }
 
 // What a selection in a main view does (decision 5). `trigger`: 'click'
@@ -102,6 +172,7 @@ function agendaDueInToday(plannerInFront) { return !plannerInFront; }
 // and may open the sidebar; an arrow shows it only where Context already is;
 // on a phone a tap or a key opens the item's own page and an arrow does
 // nothing. Pure.
+/** @param {{ trigger?: string, mobile?: boolean } | null | undefined} o */
 function selectionAction(o) {
   const t = o && o.trigger;
   const mobile = !!(o && o.mobile);
@@ -115,6 +186,7 @@ function selectionAction(o) {
 // group. `o`: { pinned, index (in its group, -1 when it has none),
 // canRecreate (createLeafInParent, not done yet this session), canMove
 // (the group's own removeChild and insertChild) }. Pure.
+/** @param {{ pinned?: boolean, index?: number, canRecreate?: boolean, canMove?: boolean } | null | undefined} o */
 function agendaPlacement(o) {
   const i = Number.isInteger(o && o.index) ? o.index : -1;
   const away = i > 0;
@@ -123,6 +195,7 @@ function agendaPlacement(o) {
 }
 
 // The next row for a key among `n` rows: ArrowUp, ArrowDown, Home, End. Stops at the ends. Pure.
+/** @param {number} i @param {number} n @param {string} key */
 function agendaStep(i, n, key) {
   if (n <= 0) return -1;
   if (key === 'Home') return 0;
@@ -134,6 +207,7 @@ function agendaStep(i, n, key) {
 
 // The Agenda's foot while focus is in it: four hints at most, from the row's
 // own ("↵:open;esc:back"), else by kind. Pure.
+/** @param {{ hints?: string, head?: boolean, decision?: boolean } | null | undefined} row @returns {string[][]} */
 function agendaHintsFor(row) {
   if (!row) return [['↓', 'rows'], ['[ ]', 'segments'], ['esc', 'back']];
   if (row.hints) return row.hints.split(';').map((h) => h.split(':')).filter((p) => p.length === 2).slice(0, 4);
@@ -153,13 +227,15 @@ const AGENDA_KEYS = Object.freeze([
 ]);
 
 // A work state as the kit draws it (INKLINERL rule 22: by shape; only done has a colour). Pure.
+/** @param {string | null | undefined} status @returns {WorkState} */
 function cxStateOf(status) {
   if (status === 'waiting') return 'paused';
-  return ['captured', 'open', 'started', 'paused', 'done', 'dropped'].includes(status) ? status : 'open';
+  return ['captured', 'open', 'started', 'paused', 'done', 'dropped'].includes(status) ? /** @type {WorkState} */ (status) : 'open';
 }
+/** @param {string} state @param {{ plannedDay?: string | null } | null | undefined} item @returns {string} */
 function cxStateWord(state, item) {
   if (state === 'open') return item && item.plannedDay ? 'Planned' : 'Open';
-  return { captured: 'Captured', started: 'Started', paused: 'Waiting', done: 'Done', dropped: 'Dropped' }[state] || 'Open';
+  return /** @type {Record<string, string>} */ ({ captured: 'Captured', started: 'Started', paused: 'Waiting', done: 'Done', dropped: 'Dropped' })[state] || 'Open';
 }
 
 // Where Esc in the Agenda puts the focus in the main view `view`, from what
@@ -167,6 +243,7 @@ function cxStateWord(state, item) {
 // it is still in the page, else the editor with its cursor, else the view's
 // selected or tab-stop item, else its content. { el } or { editor, cursor }.
 const AGENDA_BACK_SELECTOR = '[aria-current="true"], [aria-selected="true"], .is-selected[tabindex], [tabindex="0"]';
+/** @param {EditorView & { contentEl?: HTMLElement } | null | undefined} view @param {BackHint} back */
 function agendaBackTarget(view, back) {
   if (back && back.el && back.el.isConnected) return { el: back.el };
   if (!view) return null;
@@ -175,7 +252,7 @@ function agendaBackTarget(view, back) {
   if (!root) return null;
   // in the selector list's order: what the view marks current or selected wins over a mere tab stop
   for (const sel of AGENDA_BACK_SELECTOR.split(', ')) {
-    const hit = typeof root.querySelector === 'function' ? root.querySelector(sel) : null;
+    const hit = typeof root.querySelector === 'function' ? /** @type {HTMLElement | null} */ (root.querySelector(sel)) : null;
     if (hit) return { el: hit };
   }
   // a view's content without a tabindex takes no focus: it gets -1 (focusable by code, not a Tab stop)
@@ -188,10 +265,11 @@ function agendaBackTarget(view, back) {
 // (wireRoving: the card focused last, else today's first card, else the first cell); on the Today list its first row;
 // in the Calendar lens the item selected last, else today's first, else the first; else the Add task button. `o`:
 // { mode, lens, sel: { attr, value } }. Pure.
+/** @param {ParentNode | null | undefined} root @param {{ mode?: string, lens?: string, sel?: { attr: string, value: string | null } | null } | null | undefined} o */
 function boardLandingEl(root, o) {
   if (!root || typeof root.querySelectorAll !== 'function') return null;
   const opts = o || {};
-  const all = (sel) => [...root.querySelectorAll(sel)];
+  const all = (/** @type {string} */ sel) => [...root.querySelectorAll(sel)];
   if (opts.lens === 'calendar' && opts.mode !== 'today') {
     const items = all('[data-path][tabindex="0"], [data-routine][tabindex="0"], [data-event-key][tabindex="0"]');
     const sel = opts.sel && opts.sel.attr ? opts.sel : null;
@@ -211,6 +289,7 @@ function boardLandingEl(root, o) {
 // sidebar the palette hands the keyboard back to as it closes), elsewhere in the main area, the board's own frame
 // `frames` (its root, its body, its content) or its view header. A dialog, a menu, the palette, a suggestion, Context,
 // another sidebar, or anything inside the board keep it. Pure.
+/** @param {Element | null | undefined} active @param {Element | null | undefined} viewEl @param {ReadonlyArray<Element | null> | null | undefined} frames @param {Element | null | undefined} originEl */
 function boardFocusAdrift(active, viewEl, frames, originEl) {
   if (!active || typeof active.closest !== 'function') return true;
   const inBoard = !!viewEl && viewEl.contains(active);
@@ -226,6 +305,7 @@ function boardFocusAdrift(active, viewEl, frames, originEl) {
 // sees the key). Pure.
 const BOARD_ESC_OPEN_SELECTOR = '.menu, .modal-container, .suggestion-container, .ik-picker';
 const BOARD_MENU_GONE_MS = 150;
+/** @param {HTMLElement | null | undefined} target @param {Element | null | undefined} viewEl @param {boolean} menuJustClosed */
 function boardEscGoesBack(target, viewEl, menuJustClosed) {
   if (menuJustClosed) return false;
   if (!target || typeof target.closest !== 'function' || !viewEl || !viewEl.contains(target)) return false;
@@ -237,6 +317,7 @@ function boardEscGoesBack(target, viewEl, menuJustClosed) {
 }
 // 1.23.6 (ICOR-79): the way back from the board is kept while the member stays on a board or visits a sidebar
 // (Context, the Agenda) and comes back; any other tab made active forgets it. Pure.
+/** @param {string} viewType @param {boolean} inSidebar */
 function boardBackKept(viewType, inSidebar) {
   return viewType === BOARD_VIEW_TYPE || !!inSidebar;
 }
@@ -245,6 +326,7 @@ const BOARD_LAND_TICK_MS = 50;
 
 // With "Open the sidebar when I select something" off, a view's foot says
 // how to get to the details: "⌘⇧J details", a button that goes to Context.
+/** @param {HTMLElement} parent @param {import('obsidian').App} app */
 function contextDetailsHint(parent, app) {
   if (typeof IcorKit.contextAutoOpen !== 'function' || IcorKit.contextAutoOpen(app)) return null;
   const doc = parent.ownerDocument;
@@ -263,6 +345,7 @@ function contextDetailsHint(parent, app) {
 
 // A Context row that is not a kit row (a title, a property): a treeitem the
 // host's keys reach, its keys through the bubbling icor-daily:key.
+/** @param {HTMLElement} el @param {CxTreeItemOptions} o */
 function cxTreeItem(el, o) {
   el.setAttribute('role', 'treeitem');
   el.setAttribute('aria-level', '2');
@@ -278,19 +361,21 @@ function cxTreeItem(el, o) {
   });
   if (keys.enter) {
     el.classList.add('iplan-click');
-    el.addEventListener('click', (ev) => { if (!(ev.target && ev.target.closest && ev.target.closest('button'))) keys.enter(); });
+    el.addEventListener('click', (ev) => { if (!(ev.target && /** @type {Element} */ (ev.target).closest && /** @type {Element} */ (ev.target).closest('button'))) keys.enter(); });
   }
   return el;
 }
 // 1.23.1 (6 Dec 2026: "hovering tasks in the projects sidebar doesn't change the mouse to a click hand"): a kit
 // row the Planner draws with something to open says so by the hand. The kit draws its rows with the default cursor,
 // so the Planner marks its own: `iplan-click` on every row with onOpen (src/planner.css gives it cursor: pointer).
+/** @param {(parent: HTMLElement, o: SideRowOptions) => HTMLElement} draw @param {HTMLElement} parent @param {SideRowOptions} o */
 function clickRow(draw, parent, o) {
   const row = draw(parent, o);
   if (row && o && typeof o.onOpen === 'function') row.classList.add('iplan-click');
   return row;
 }
 // The task page in front, when Context follows one (1.26.0): the page tells Context its subject, as Projects does.
+/** @param {{ view?: unknown } | null | undefined} ctx */
 function pageOf(ctx) {
   return ctx && ctx.view instanceof PlannerTaskView ? ctx.view : null;
 }
@@ -298,13 +383,15 @@ function pageOf(ctx) {
 // open right sidebar, on a computer. A folded sidebar stays folded (folded on purpose; the page's Details button opens
 // it); a page the workspace restores, a page behind another tab, a phone: Context only draws. The shared setting is the
 // kit's to read (show({ open: true }) is a click's way). Pure.
+/** @param {{ layoutReady?: boolean, front?: boolean, collapsed?: boolean, mobile?: boolean } | null | undefined} o */
 function pageRevealOpens(o) {
   return !!(o && o.layoutReady && o.front && !o.collapsed && !o.mobile);
 }
 // A property's value: its words, a quiet second line (a goal's Key Elements) or chips (labels).
+/** @param {HTMLElement} v @param {string} text @param {{ chips?: string[] | null, sub?: string | null } | null | undefined} o */
 function cxValue(v, text, o) {
   const doc = v.ownerDocument;
-  const add = (cls, t) => { const n = doc.createElement('span'); if (cls) n.className = cls; n.textContent = t; v.appendChild(n); return n; };
+  const add = (/** @type {string | null} */ cls, /** @type {string} */ t) => { const n = doc.createElement('span'); if (cls) n.className = cls; n.textContent = t; v.appendChild(n); return n; };
   if (o && o.chips && o.chips.length) {
     const c = add('iplan-cx-chips', '');
     for (const t of o.chips) { const n = doc.createElement('span'); n.className = 'iplan-chip ik-chip'; n.textContent = t; c.appendChild(n); }
@@ -314,6 +401,7 @@ function cxValue(v, text, o) {
   if (o && o.sub) add('iplan-cx-sub', o.sub);
 }
 // The quiet line under the properties: when the task was added, the routine made, the habit started.
+/** @param {HTMLElement} el @param {string} text */
 function cxMade(el, text) {
   const n = el.ownerDocument.createElement('div');
   n.className = 'iplan-cx-made';
@@ -323,6 +411,7 @@ function cxMade(el, text) {
 }
 // A small "open it" arrow at the end of a property row (the linked project or habit), for the mouse; the row's own
 // Enter changes the link.
+/** @param {HTMLElement} row @param {string} label @param {() => unknown} fn */
 function cxOpenButton(row, label, fn) {
   const b = row.ownerDocument.createElement('button');
   b.type = 'button';
@@ -338,6 +427,7 @@ function cxOpenButton(row, label, fn) {
 // the value (drawn by `draw`), Enter or a click runs `run`. 1.26.0: `tone`
 // (overdue, prio-1…) marks the value as the task page's column did; `hints`
 // says what Enter does when it is not "change".
+/** @param {HTMLElement} parent @param {CxPropOptions} o */
 function cxProp(parent, o) {
   const doc = parent.ownerDocument;
   const r = doc.createElement('div');
@@ -364,10 +454,12 @@ function cxProp(parent, o) {
   return r;
 }
 
+/** @param {Date} now */
 function sideMinutesOf(now) { return now.getHours() * 60 + now.getMinutes(); }
 
 // The midday point, in minutes: the afternoon routine's start on the day,
 // else the setting (12:30 by default). Pure.
+/** @param {ReadonlyArray<RoutineOccurrence | null | undefined> | null | undefined} routineOccs @param {import('../model/items.js').FmValue} settingHM @returns {number} */
 function sideMiddayMin(routineOccs, settingHM) {
   const pm = (routineOccs || []).find((o) => o && o.routine && o.routine.routineType === 'afternoon' && !o.skipped);
   if (pm && Number.isFinite(pm.startMin)) return pm.startMin;
@@ -375,6 +467,7 @@ function sideMiddayMin(routineOccs, settingHM) {
 }
 
 // Whether the clock has passed the midday point. Pure.
+/** @param {Date} now @param {number} middayMin */
 function sideAfterMidday(now, middayMin) {
   return sideMinutesOf(now) >= middayMin;
 }
@@ -382,6 +475,7 @@ function sideAfterMidday(now, middayMin) {
 // Which time-of-day groups are open by default: on today, Morning folds
 // itself after midday and Afternoon before it; on any other day both are
 // open. Pure.
+/** @param {boolean} isToday @param {boolean} after */
 function sideFoldDefaults(isToday, after) {
   if (!isToday) return { morning: true, afternoon: true };
   return { morning: !after, afternoon: !!after };
@@ -389,17 +483,20 @@ function sideFoldDefaults(isToday, after) {
 
 // "Sat 5 Dec". Pure.
 const SIDE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** @param {string} day */
 function sideShortDay(day) {
   return `${WEEKDAY_SHORT[dayIndexOf(day)]} ${Number(day.slice(8, 10))} ${SIDE_MONTHS[Number(day.slice(5, 7)) - 1]}`;
 }
 
 // The Monday after the week of `day`. Pure.
+/** @param {string} day */
 function sideNextMonday(day) { return addDays(mondayOf(day), 7); }
 
 // Where a move puts a task. `action`: 'now' (Do now: the top of today's
 // afternoon list), 'today' (the half we are in), 'tomorrow', 'next' (next
 // week's Monday). `o`: { today, now (Date), splitHour, items }. Returns
 // { day, half, order }. Pure.
+/** @param {string} action @param {{ today: string, now?: Date, splitHour: number, items?: ReadonlyArray<BoardItem | null | undefined> | null, path?: string }} o */
 function sideMoveTarget(action, o) {
   const today = o.today;
   const nowMs = o.now instanceof Date ? o.now.getTime() : Date.now();
@@ -418,12 +515,14 @@ function sideMoveTarget(action, o) {
 }
 
 // "4h 10m of 6h". Pure.
+/** @param {number} minutes @param {number} capacityMin */
 function sideLoadText(minutes, capacityMin) {
   return capacityMin > 0 ? `${fmtDuration(minutes)} of ${fmtDuration(capacityMin)}` : fmtDuration(minutes);
 }
 
 // The Agenda's status line, without the Habits pill: "4h 10m of 6h · 3 of 8
 // done", or "· 8 tasks" while none is done. Pure.
+/** @param {{ count: number, done: number, minutes: number, capacityMin: number }} model */
 function sideStatusText(model) {
   const n = model.count;
   const tasks = model.done ? `${model.done} of ${n} done` : `${n} task${n === 1 ? '' : 's'}`;
@@ -435,6 +534,7 @@ function sideStatusText(model) {
 // calendar events, as icsEventsForWeek gives them), blocks (the day's Speedy
 // blocks), capacityMin, habits ([{ checked }]), partOf(item) -> name|null,
 // inNote(item) -> bool, skip(item) -> bool (a draft project's task) }. Pure.
+/** @param {SideDayInput} o */
 function sideDayModel(o) {
   const day = o.day;
   const today = o.today;
@@ -443,13 +543,15 @@ function sideDayModel(o) {
   const middayMin = Number.isFinite(o.middayMin) ? o.middayMin : 12 * 60 + 30;
   const after = isToday && sideAfterMidday(now, middayMin);
   const skip = typeof o.skip === 'function' ? o.skip : () => false;
-  const items = (o.items || []).filter((it) => it && it.ghost !== true && !skip(it));
+  const items = /** @type {BoardItem[]} */ ((o.items || []).filter((it) => it && it.ghost !== true && !skip(it)));
   const dayItems = items.filter((it) => it.plannedDay === day);
   const goals = weeklyGoalsIn(items, isoWeekOf(day), today);
   const highlight = highlightGoalOn(goals, day);
   // Speedies in a routine's block are said on the routine's line.
   const buckets = speedyBuckets(dayItems, day, o.blocks || []);
+  /** @type {Set<string>} */
   const inRoutine = new Set();
+  /** @type {Map<string, SpeedyCount>} */
   const speediesOf = new Map();
   for (const b of buckets.buckets) {
     if (b.block.kind !== 'routine') continue;
@@ -457,14 +559,17 @@ function sideDayModel(o) {
     speediesOf.set(path, { count: b.items.length, open: b.open, minutes: b.minutes });
     for (const it of b.items) inRoutine.add(it.path);
   }
-  const occs = (o.routines || []).filter((x) => x && x.routine);
+  const occs = /** @type {RoutineOccurrence[]} */ ((o.routines || []).filter((x) => x && x.routine));
+  /** @param {RoutineOccurrence} occ @returns {SideRoutineEntry} */
   const routineEntry = (occ) => ({ kind: 'routine', occ, path: occ.routine.path, plannedOrder: occ.startMin, end: occ.routine.routineType === 'evening', speedies: speediesOf.get(occ.routine.path) || null });
-  const evs = (o.events || []).filter((ev) => ev && ev.day === day && !ev.continues);
+  const evs = /** @type {CalendarEvent[]} */ ((o.events || []).filter((ev) => ev && ev.day === day && !ev.continues));
   const allDay = evs.filter((ev) => ev.allDay || !ev.half);
+  /** @type {Record<'am' | 'pm', SideEntry[]>} */
   const halves = { am: [], pm: [] };
-  for (const half of ['am', 'pm']) {
+  for (const half of /** @type {const} */ (['am', 'pm'])) {
     const tasks = dayItems.filter((it) => (it.plannedHalf === 'pm' ? 'pm' : 'am') === half && !inRoutine.has(it.path) && !(highlight && it.path === highlight.path));
-    const seq = laneSequence(evs.filter((ev) => !ev.allDay && ev.half === half), tasks, occs.filter((x) => x.half === half && x.routine.routineType !== 'evening'))
+    // a timed event has its start (only an all-day card has none)
+    const seq = laneSequence(/** @type {Array<CalendarEvent & { start: string }>} */ (evs.filter((ev) => !ev.allDay && ev.half === half)), tasks, occs.filter((x) => x.half === half && x.routine.routineType !== 'evening'))
       .map((e) => (e.kind === 'routine' ? routineEntry(e.occ) : e));
     halves[half] = goalsFirst(seq);
   }
@@ -474,7 +579,7 @@ function sideDayModel(o) {
   const notDone = after ? amTasks.filter((e) => !isDone(e.it)).map((e) => e.it) : [];
   const waiting = new Set(notDone.map((it) => it.path));
   const morning = halves.am.filter((e) => !(e.kind === 'task' && waiting.has(e.it.path)));
-  const minutesOf = (list) => list.reduce((n, e) => n + (e.kind === 'task' ? (durationMinutesOf(e.it.durationMinutes) || 0) : 0), 0);
+  const minutesOf = (/** @type {SideEntry[]} */ list) => list.reduce((n, e) => n + (e.kind === 'task' ? (durationMinutesOf(e.it.durationMinutes) || 0) : 0), 0);
   const leftOver = isToday
     ? leftOverItems(items, today).sort((a, b) => (weeklyGoalMissed(b, today) ? 1 : 0) - (weeklyGoalMissed(a, today) ? 1 : 0))
     : [];
@@ -513,7 +618,9 @@ function sideDayModel(o) {
 
 // What each of the Planner's sections says about itself, for the folded
 // line and the part heads: { today, leftover, due, goals }. Pure.
+/** @param {SideModel} model */
 function sideSummaries(model) {
+  /** @type {SideSummary[]} */
   const today = [];
   today.push(model.count
     ? { text: sideLoadText(model.minutes, model.capacityMin), role: 'load', priority: 1, icon: 'clock' }
@@ -521,9 +628,12 @@ function sideSummaries(model) {
   if (model.notDone.length) today.push({ text: `${model.notDone.length} not done this morning`, role: 'decision', priority: 10 });
   const hl = model.highlight;
   today.push({ text: hl ? (isDone(hl) ? 'Highlight done' : hl.title) : (model.isToday ? 'Choose today’s Highlight' : 'Choose a Highlight'), role: 'highlight', icon: 'star', quiet: !hl });
+  /** @type {SideSummary[]} */
   const leftover = model.leftOver.length ? [{ text: `${model.leftOver.length} left over`, role: 'decision', priority: 20 }] : [];
+  /** @type {SideSummary[]} */
   const due = model.due.length ? [{ text: `${model.due.length} due`, role: 'decision', priority: 30 }] : [];
   const g = model.goals;
+  /** @type {SideSummary[]} */
   const goals = [{ text: g.count ? `${g.done} of ${g.count} Weekly Goals` : 'No Weekly Goals yet', role: 'count', priority: 40 }];
   return { today, leftover, due, goals };
 }
@@ -531,6 +641,7 @@ function sideSummaries(model) {
 /* ---- the plugin's half ---------------------------------------------------- */
 
 // Added to IcorPlannerPlugin.prototype by src/main.js, once every module has run (1.24.1).
+/** @satisfies {ThisType<import('../plugin.js').IcorPlannerPlugin>} */
 const dailySidePluginHalf = {
   // onload (1.19.0, ICOR-71): the Context host (the Planner hosts it only
   // when ICOR Objects is off), the Planner's three Context parts, the fold
@@ -552,7 +663,7 @@ const dailySidePluginHalf = {
     if (typeof IcorKit.contextHost === 'function') {
       try { IcorKit.contextHost(this); } catch (e) { console.error('ICOR Planner: the Context host could not start', e); }
     }
-    const part = (spec) => (typeof IcorKit.contextPart === 'function' ? IcorKit.contextPart(this, spec) : { refresh() {}, show() {}, dispose() {} });
+    const part = (/** @type {Parameters<typeof IcorKit.contextPart>[1]} */ spec) => (typeof IcorKit.contextPart === 'function' ? IcorKit.contextPart(this, spec) : { refresh() {}, show() {}, dispose() {} });
     const P = PLANNER_PARTS;
     this._ctx = {
       leftover: part({
@@ -590,6 +701,7 @@ const dailySidePluginHalf = {
     window.setTimeout(() => { if (!this._sideReady) this.refreshDailySide(); }, SIDE_LOAD_TIMEOUT_MS + 50);
   },
 
+  /** @param {Date} now */
   sideClockKey(now) {
     const today = localDayStr(now);
     return `${today}|${sideAfterMidday(now, sideMiddayMin(this.routinesFor(today), this.settings.middayPoint))}`;
@@ -616,6 +728,7 @@ const dailySidePluginHalf = {
   // shared setting "Open the sidebar when I select something" decides, and Context comes to the front of an open right
   // sidebar. A folded right sidebar stays folded (it was folded on purpose: the page's Details button opens it), a
   // phone opens nothing, and a page restored with the workspace opens nothing either.
+  /** @param {PlannerTaskView} view */
   revealPagePart(view) {
     if (!this._ctx) return;
     const ws = this.app.workspace;
@@ -629,6 +742,7 @@ const dailySidePluginHalf = {
   },
 
   // The day's model, made once per draw and minute.
+  /** @param {SideDrawCtx} ctx @returns {SideModel} */
   sideModel(ctx) {
     const now = ctx && ctx.now instanceof Date ? ctx.now : new Date();
     const key = `${ctx.path}|${ctx.date}|${sideMinutesOf(now)}`;
@@ -639,6 +753,7 @@ const dailySidePluginHalf = {
     return model;
   },
 
+  /** @param {string} date @param {Date} now @param {string | null} notePath @returns {SideModel} */
   sideModelFor(date, now, notePath) {
     const today = localDayStr(now);
     const routines = this.routinesFor(date);
@@ -658,9 +773,10 @@ const dailySidePluginHalf = {
 
   // A task made in a note: its `from` (ICOR Objects writes it on an object
   // made from a line) or its linked note is that note.
+  /** @param {BoardItem} item @param {string} notePath */
   taskMadeIn(item, notePath) {
     const file = item.file || this.app.vault.getAbstractFileByPath(item.path);
-    const fm = file ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {} : {};
+    const fm = /** @type {Frontmatter} */ (file ? (this.app.metadataCache.getFileCache(/** @type {import('obsidian').TFile} */ (file)) || {}).frontmatter || {} : {});
     for (const raw of [fm.from, fm.linked_note]) {
       const target = wikilinkTarget(raw);
       if (target && this.resolveNotePath(target, item.path) === notePath) return true;
@@ -668,6 +784,7 @@ const dailySidePluginHalf = {
     return false;
   },
 
+  /** @param {keyof ReturnType<typeof sideSummaries>} which @param {SideDrawCtx} ctx @returns {SideSummary[]} */
   sideSummaryOf(which, ctx) {
     if (!this._sideReady) return [];
     return sideSummaries(this.sideModel(ctx))[which] || [];
@@ -692,6 +809,7 @@ const dailySidePluginHalf = {
   },
 
   // Open a segment of the Agenda ('today', 'sync', 'goals', 'habits'; the old 'agenda' is Today).
+  /** @param {string} tab */
   async openTrayTab(tab) {
     const leaf = await this.openTray(true);
     const v = leaf && leaf.view;
@@ -715,15 +833,16 @@ const dailySidePluginHalf = {
     window.requestAnimationFrame(() => { const r = view.landingRow(); if (r) view.focusRow(r); });
   },
   // Remember where focus was in the main area, for Esc in the Agenda (decision 9).
+  /** @param {HTMLElement | null} [fromEl] */
   rememberAgendaBack(fromEl) {
     const ws = this.app.workspace;
     const doc = typeof activeDocument !== 'undefined' ? activeDocument : document;
     let main = null;
     try { main = typeof ws.getMostRecentLeaf === 'function' ? ws.getMostRecentLeaf(ws.rootSplit) : null; } catch { main = null; }
     if (!main) { this._agendaBackTo = null; return; }
-    const el = fromEl || doc.activeElement;
+    const el = fromEl || /** @type {HTMLElement | null} */ (doc.activeElement);
     const inLeaf = !!el && !!(main.view && main.view.containerEl && main.view.containerEl.contains(el));
-    this._agendaBackTo = { leaf: main, el: inLeaf ? el : null, cursor: main.view && main.view.editor ? main.view.editor.getCursor() : null };
+    this._agendaBackTo = { leaf: main, el: inLeaf ? el : null, cursor: main.view && /** @type {EditorView} */ (main.view).editor ? /** @type {EditorView & { editor: import('obsidian').Editor }} */ (main.view).editor.getCursor() : null };
   },
   // Esc in the Agenda: back to the main view where you were. The leaf is made active with focus, then the element
   // focus left from (if still there), else the editor at its cursor, else the view's selected or tab-stop item,
@@ -734,14 +853,16 @@ const dailySidePluginHalf = {
     this.focusBack(b, true);
   },
   // Back to what `b` remembered ({ leaf, el, cursor }); with `mainFallback`, else the main area's tab in front.
+  /** @param {{ leaf?: WorkspaceLeaf | null, el?: HTMLElement | null, cursor?: EditorPosition | null } | null | undefined} b @param {boolean} mainFallback */
   focusBack(b, mainFallback) {
     const ws = this.app.workspace;
+    /** @type {WorkspaceLeaf | null} */
     let leaf = b && b.leaf && b.leaf.view ? b.leaf : null;
     if (!leaf && mainFallback) { try { leaf = typeof ws.getMostRecentLeaf === 'function' ? ws.getMostRecentLeaf(ws.rootSplit) : null; } catch { leaf = null; } }
     if (!leaf) return;
     ws.setActiveLeaf(leaf, { focus: true });
     const land = () => {
-      const t = agendaBackTarget(leaf.view, b);
+      const t = agendaBackTarget(/** @type {EditorView} */ (leaf.view), b);
       if (!t) return;
       if (t.editor) { t.editor.focus(); if (t.cursor) t.editor.setCursor(t.cursor); return; }
       if (t.el && typeof t.el.focus === 'function') t.el.focus({ preventScroll: true });
@@ -772,6 +893,7 @@ const dailySidePluginHalf = {
   },
   // The board leaf (any window) that has the keyboard, or null. From the palette the keyboard is in the palette (or
   // nowhere) while the command runs: then the board counts when it is the active tab.
+  /** @param {Document | null | undefined} doc @returns {WorkspaceLeaf | null} */
   boardLeafWithFocus(doc) {
     const el = doc && doc.activeElement;
     const boards = this.app.workspace.getLeavesOfType(BOARD_VIEW_TYPE);
@@ -782,9 +904,11 @@ const dailySidePluginHalf = {
     return !inLeaf && active && boards.includes(active) ? active : null;
   },
   // Where the keyboard is now ({ leaf, el, cursor }): the leaf it is in, in any window or sidebar, else the active one.
+  /** @param {Document | null | undefined} doc @returns {BackSpot | null} */
   boardBackFrom(doc) {
     const ws = this.app.workspace;
-    const el = doc && doc.activeElement;
+    const el = /** @type {HTMLElement | null | undefined} */ (doc && doc.activeElement);
+    /** @type {WorkspaceLeaf | null} */
     let leaf = null;
     if (el && typeof ws.iterateAllLeaves === 'function') {
       // no value returned: a truthy one would stop the walk
@@ -794,8 +918,9 @@ const dailySidePluginHalf = {
     const type = leaf && leaf.view && typeof leaf.view.getViewType === 'function' ? leaf.view.getViewType() : '';
     if (!leaf || type === BOARD_VIEW_TYPE) return null;
     const inLeaf = !!el && !!(leaf.view && leaf.view.containerEl && leaf.view.containerEl.contains(el));
+    /** @type {EditorPosition | null} */
     let cursor = null;
-    try { cursor = leaf.view && leaf.view.editor ? leaf.view.editor.getCursor() : null; } catch { cursor = null; }
+    try { cursor = leaf.view && /** @type {EditorView} */ (leaf.view).editor ? /** @type {EditorView & { editor: import('obsidian').Editor }} */ (leaf.view).editor.getCursor() : null; } catch { cursor = null; }
     return { leaf, el: inLeaf ? el : null, cursor };
   },
   // Esc on the board: back where "Go to the board" came from, while that tab is still open.
@@ -808,6 +933,7 @@ const dailySidePluginHalf = {
     this.focusBack(b, false);
   },
   // A tab made active: the way back is forgotten unless it is a board or a sidebar's (boardBackKept).
+  /** @param {WorkspaceLeaf | null | undefined} leaf */
   boardBackOnLeafChange(leaf) {
     if (!this._boardBackTo || !leaf) return;
     const ws = this.app.workspace;
@@ -820,9 +946,11 @@ const dailySidePluginHalf = {
 
   // The Agenda's Today: the day (decision 7), then Due and the one Left over
   // line while no Planner board is in front (decision 8). `o`: { leftoverLine, due }.
+  /** @param {HTMLElement} el @param {{ leftoverLine?: boolean, due?: boolean } | null | undefined} o */
   drawAgendaToday(el, o) {
     const now = new Date();
     if (!this._agendaHeld) this._agendaHeld = new Set();
+    /** @type {SideDrawCtx} */
     const sctx = { path: null, date: localDayStr(now), now, held: this._agendaHeld };
     this.drawSideToday(el, sctx, this._foldStore);
     if (!this._sideReady) return;
@@ -852,15 +980,17 @@ const dailySidePluginHalf = {
 
   // Left over, with Due (decision 8): the list moved out of Today's main
   // column. Each row carries Move; a row drags onto the week board.
+  /** @param {HTMLElement} el @param {ContextCtx | null | undefined} ctx */
   drawLeftoverPart(el, ctx) {
     const now = ctx && ctx.now instanceof Date ? ctx.now : new Date();
     if (!this._agendaHeld) this._agendaHeld = new Set();
+    /** @type {SideDrawCtx} */
     const sctx = { path: null, date: localDayStr(now), now, held: this._agendaHeld };
     if (!this._sideReady) { this.sideLoading(el, 'today'); return; }
     this.drawSideLeftover(el, sctx, this._foldStore);
     this.drawSideDue(el, sctx, this._foldStore);
     if (!el.querySelector('[role="treeitem"]')) { IcorKit.kitNote(el, 'Nothing left over from earlier days, and nothing due.'); return; }
-    for (const row of el.querySelectorAll('.ids-row[data-path]')) {
+    for (const row of /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('.ids-row[data-path]'))) {
       row.draggable = true;
       row.addEventListener('dragstart', (e) => {
         if (!e.dataTransfer) return;
@@ -870,6 +1000,7 @@ const dailySidePluginHalf = {
     }
   },
 
+  /** @returns {BoardItem | null} */
   selectedTask() {
     if (!this.selTask) return null;
     const it = this.itemAt(this.selTask);
@@ -879,6 +1010,7 @@ const dailySidePluginHalf = {
   // A selection on the board (decision 5): a click or Enter shows the task in
   // Context and may open the sidebar; an arrow only follows when Context is
   // showing; on a phone a tap opens the task's own page.
+  /** @param {string | null | undefined} path @param {string} trigger */
   selectTask(path, trigger) {
     if (!path) return;
     const a = selectionAction({ trigger, mobile: !!Platform.isMobile });
@@ -902,6 +1034,7 @@ const dailySidePluginHalf = {
 
   // Task (the spec's table): where it comes from, its title, Status, When,
   // Length, Part of, Weekly Goal (W), then Do: Mark done ⌘↵, Move M, Open ↵.
+  /** @param {HTMLElement} el @param {ContextCtx} ctx */
   drawTaskPart(el, ctx) {
     const page = pageOf(ctx);
     if (page) { this.drawPagePart(el, page); return; }
@@ -911,10 +1044,11 @@ const dailySidePluginHalf = {
   },
 
   // A task page's, a routine page's or a habit page's properties (1.26.0): what the page's column showed, in Context.
+  /** @param {HTMLElement} el @param {PlannerTaskView} page */
   drawPagePart(el, page) {
     el.classList.add('iplan-cx', 'iplan-cx-page');
     const detail = page.detail;
-    if (detail && Array.isArray(detail.partProps)) { this.drawPageProps(el, detail); return; }
+    if (detail && Array.isArray(/** @type {Partial<PageProps>} */ (detail).partProps)) { this.drawPageProps(el, /** @type {PageProps} */ (detail)); return; }
     // a routine's or a habit's page still reading its note: its rows come with its first draw
     if (page.kind && page.kind !== 'planner-item') return;
     const file = page.path ? this.app.vault.getAbstractFileByPath(page.path) : null;
@@ -924,6 +1058,7 @@ const dailySidePluginHalf = {
   },
 
   // A routine's or a habit's page: its rows as Context properties; a row with a click keeps it (Pause, Resume).
+  /** @param {HTMLElement} el @param {PageProps} detail */
   drawPageProps(el, detail) {
     if (detail.partGone) { IcorKit.kitNote(el, `This ${detail.partGone} is no longer here.`); return; }
     const doc = el.ownerDocument;
@@ -931,6 +1066,7 @@ const dailySidePluginHalf = {
     props.className = 'ik-props iplan-cx-props';
     el.appendChild(props);
     for (const p of detail.partProps) {
+      /** @type {HTMLElement | null} */
       let rowEl = null;
       const o = p.opts || {};
       rowEl = cxProp(props, {
@@ -945,12 +1081,19 @@ const dailySidePluginHalf = {
 
   // The task's fields (1.26.0: the task page's rows, the same words and the same actions as its column had), for a task
   // selected on the board (`o.page` false: where it is from, its title and its Status first) or a task page in front.
+  /** @param {HTMLElement} el @param {BoardItem} item @param {{ page?: boolean, detail?: unknown } | null | undefined} o */
   drawTaskFields(el, item, o) {
     const page = !!(o && o.page);
     el.classList.add('iplan-cx');
     const doc = el.ownerDocument;
+    /**
+     * @template {keyof HTMLElementTagNameMap} K
+     * @param {HTMLElement} parent @param {K} tag @param {string | null} [cls] @param {string | null} [text]
+     * @returns {HTMLElementTagNameMap[K]}
+     */
     const mk = (parent, tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; parent.appendChild(n); return n; };
     const path = item.path;
+    /** @type {HTMLElement | null} */
     let rowEl = null;
     const near = () => (rowEl && rowEl.isConnected ? rowEl : el);
     const move = () => IcorKit.kitMenu(near(), this.sideMenuOf(item, 'today', near));
@@ -987,6 +1130,7 @@ const dailySidePluginHalf = {
     for (const r of taskDetailRows(item, this.settings, today, align)) {
       // on the board the top line already says where the task is from
       if (!page && r.key === 'source') continue;
+      /** @type {HTMLElement | null} */
       let propEl = null;
       // what the row links to (its goal; the project, habit or note it is linked to): an arrow for the mouse, O for the keys
       const linked = r.key === 'linked' && item.linkedNote ? () => {
@@ -1011,7 +1155,7 @@ const dailySidePluginHalf = {
       if (opens) cxOpenButton(propEl, `Open ${r.text} (O)`, opens);
     }
     const file = this.app.vault.getAbstractFileByPath(item.path);
-    const fm = file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {} : {};
+    const fm = /** @type {Frontmatter} */ (file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {} : {});
     const made = String(fm.created_at || fm.created || '').slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(made)) cxMade(el, `Added ${taskDayText(made, today).replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase())}`);
     mk(el, 'div', 'iplan-cx-label', 'Do');
@@ -1024,12 +1168,14 @@ const dailySidePluginHalf = {
   },
 
   // A note from Context, in a tab of its own (the goal of a task, its project or habit), the way the task page opened it.
+  /** @param {string} path */
   cxOpenPath(path) {
     const f = this.app.vault.getAbstractFileByPath(path);
     if (f instanceof TFile) void this.app.workspace.getLeaf('tab').openFile(f);
   },
 
   // K and J in the Projects part: the most recent Projects view moves its selection.
+  /** @param {number} d */
   projectsStep(d) {
     const v = this._projectsView;
     if (v instanceof PlannerProjectsView && v.contentEl && v.contentEl.isConnected) v.move(d, false);
@@ -1037,6 +1183,7 @@ const dailySidePluginHalf = {
 
   /* ---- writes, each with Undo in the side's toast ---- */
 
+  /** @param {BoardItem} item @param {string} action @param {HTMLElement} near */
   async sideMoveTo(item, action, near) {
     const today = todayStr();
     const target = sideMoveTarget(action, { today, now: new Date(), splitHour: this.splitHour(), items: this.allItems(), path: item.path });
@@ -1050,10 +1197,11 @@ const dailySidePluginHalf = {
     IcorKit.sideToast(near, said, () => this.sideRestorePlan(item.path, before));
   },
 
+  /** @param {string} path @param {PlanBefore} before */
   async sideRestorePlan(path, before) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.planned_day = before.planned_day;
       fm.planned_half = before.planned_half;
       fm.planned_order = before.planned_order;
@@ -1061,6 +1209,7 @@ const dailySidePluginHalf = {
     });
   },
 
+  /** @param {BoardItem} item @param {HTMLElement} near */
   async sideToggleDone(item, near) {
     const was = isDone(item);
     const changed = await this.toggleDoneLocal(item.path);
@@ -1070,6 +1219,7 @@ const dailySidePluginHalf = {
 
   // Drop an own task (asks once: the second Drop within 5 s drops it; Undo
   // puts the note back as it was).
+  /** @param {BoardItem | null | undefined} item @param {HTMLElement} near */
   async sideDrop(item, near) {
     if (!item || item.source !== MANUAL_SOURCE) return;
     const armed = this._sideDropArmed;
@@ -1089,8 +1239,9 @@ const dailySidePluginHalf = {
     });
   },
 
+  /** @param {BoardItem[]} items @param {HTMLElement} near */
   async sideAllToToday(items, near) {
-    const befores = items.map((it) => [it.path, calendarPlanBefore(it)]);
+    const befores = items.map((it) => /** @type {[string, PlanBefore]} */ ([it.path, calendarPlanBefore(it)]));
     await this.planAllToday(items);
     IcorKit.sideToast(near, `${items.length === 1 ? '1 task' : `${items.length} tasks`} planned today.`, async () => {
       for (const [path, b] of befores) await this.sideRestorePlan(path, b);
@@ -1100,8 +1251,10 @@ const dailySidePluginHalf = {
   // The Move menu of a task row. `mode`: 'morning' (Not done this morning:
   // Do now first), 'today' (left over, due, another day's row: Today first),
   // 'plain' (today's own rows).
+  /** @param {BoardItem} item @param {string} mode @param {() => HTMLElement} near @returns {{ title: string, items: SideMenuItem[] }} */
   sideMenuOf(item, mode, near) {
     const today = todayStr();
+    /** @type {SideMenuItem[]} */
     const items = [];
     if (mode === 'morning') items.push({ label: 'Do now', hint: 'top of the afternoon', key: 'a', icon: 'sun', run: () => this.sideMoveTo(item, 'now', near()) });
     else if (mode === 'today') items.push({ label: 'Today', hint: sideShortDay(today), key: 'a', icon: 'calendar-check', run: () => this.sideMoveTo(item, 'today', near()) });
@@ -1115,7 +1268,9 @@ const dailySidePluginHalf = {
     return { title: `Move “${item.title}”`, items };
   },
 
+  /** @param {BoardItem} item @param {string} mode @param {() => HTMLElement} near */
   sideKeysOf(item, mode, near) {
+    /** @type {Record<string, () => unknown>} */
     const keys = {
       t: () => this.sideMoveTo(item, 'tomorrow', near()),
       n: () => this.sideMoveTo(item, 'next', near()),
@@ -1132,8 +1287,10 @@ const dailySidePluginHalf = {
 
   // One task row. `o`: { mode, decision (Move ▾ always shown), sub (the
   // subline instead of the part), subIcon, ctx, model }.
+  /** @param {HTMLElement} parent @param {BoardItem} item @param {{ mode: string, model: SideModel, decision?: boolean, sub?: string, subIcon?: string, ctx?: SideDrawCtx, hints?: string }} o */
   sideTaskRow(parent, item, o) {
     const m = o.model;
+    /** @type {HTMLElement | null} */
     let row = null;
     const near = () => row || parent;
     const speedy = item.kind === 'speedy';
@@ -1175,6 +1332,7 @@ const dailySidePluginHalf = {
     return row;
   },
 
+  /** @param {HTMLElement} parent @param {CalendarEvent} ev @param {Date} now */
   sideEventRow(parent, ev, now) {
     const past = ev.end ? new Date(ev.end).getTime() < now.getTime() : false;
     return clickRow(IcorKit.sideRow, parent, {
@@ -1188,6 +1346,7 @@ const dailySidePluginHalf = {
     });
   },
 
+  /** @param {HTMLElement} parent @param {SideRoutineEntry} entry @param {string} date */
   sideRoutineRow(parent, entry, date) {
     const occ = entry.occ;
     const st = routineCardState(occ);
@@ -1217,6 +1376,7 @@ const dailySidePluginHalf = {
     return row;
   },
 
+  /** @param {HTMLElement} parent @param {SideEntry[]} entries @param {SideModel} model @param {SideDrawCtx} ctx */
   sideEntries(parent, entries, model, ctx) {
     for (const e of entries) {
       if (e.kind === 'task') this.sideTaskRow(parent, e.it, { mode: model.isToday ? 'plain' : 'today', model, ctx });
@@ -1226,6 +1386,7 @@ const dailySidePluginHalf = {
   },
 
   // The skeleton while the Planner reads its notes; after 10 s, the line that says so.
+  /** @param {HTMLElement} el @param {string} what */
   sideLoading(el, what) {
     if (Date.now() - (this._sideLoadStart || Date.now()) < SIDE_LOAD_TIMEOUT_MS) {
       if (what === 'today') IcorKit.sideSkeleton(el, { card: true, rows: 4 });
@@ -1244,6 +1405,7 @@ const dailySidePluginHalf = {
     });
   },
 
+  /** @param {HTMLElement} el @param {SideDrawCtx} ctx @param {SideFoldStore | undefined} store */
   drawSideToday(el, ctx, store) {
     if (!this._sideReady) { this.sideLoading(el, 'today'); return; }
     const m = this.sideModel(ctx);
@@ -1302,6 +1464,7 @@ const dailySidePluginHalf = {
 
   // The Highlight card: the one gold thing in the side. None yet: a dashed
   // line that opens the Highlight picker.
+  /** @param {HTMLElement} el @param {SideModel} m @param {SideDrawCtx} ctx */
   drawSideHighlight(el, m, ctx) {
     const hl = m.highlight;
     if (!hl) {
@@ -1321,6 +1484,7 @@ const dailySidePluginHalf = {
     const done = isDone(hl);
     const mins = durationMinutesOf(hl.durationMinutes);
     const part = m.partOf(hl);
+    /** @type {HTMLElement | null} */
     let row = null;
     const near = () => row || el;
     const menu = () => this.sideMenuOf(hl, m.isToday ? 'plain' : 'today', near);
@@ -1351,6 +1515,7 @@ const dailySidePluginHalf = {
     return row;
   },
 
+  /** @param {HTMLElement} el @param {SideDrawCtx} ctx @param {SideFoldStore | undefined} store */
   drawSideLeftover(el, ctx, store) {
     if (!this._sideReady) { this.sideLoading(el, 'leftover'); return; }
     const m = this.sideModel(ctx);
@@ -1382,6 +1547,7 @@ const dailySidePluginHalf = {
     }
   },
 
+  /** @param {HTMLElement} el @param {SideDrawCtx} ctx @param {SideFoldStore | undefined} store */
   drawSideDue(el, ctx, store) {
     if (!this._sideReady) return;
     const m = this.sideModel(ctx);
@@ -1396,13 +1562,14 @@ const dailySidePluginHalf = {
   },
 
   // api.day(date) (1.17.0, API "1.2"): one day as the side draws it.
+  /** @param {import('../model/items.js').FmValue} date */
   apiDay(date) {
     const day = apiDayOf(date) || todayStr();
     const now = new Date();
     const m = this.sideModelFor(day, now, null);
     const ctx = this.apiContext();
-    const task = (it) => apiTaskOf(it, ctx.linked.get(it.path));
-    const entry = (e) => {
+    const task = (/** @type {BoardItem} */ it) => apiTaskOf(it, ctx.linked.get(it.path));
+    const entry = (/** @type {SideEntry} */ e) => {
       if (e.kind === 'task') return { kind: 'task', task: task(e.it) };
       if (e.kind === 'event') return { kind: 'event', title: e.ev.title || '', start: e.ev.start, end: e.ev.end || null, calendar: e.ev.feedName || null };
       return {

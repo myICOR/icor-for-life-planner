@@ -31,8 +31,9 @@ const GONE_PROBE_MAX_PER_SYNC = 25;
 
 // Which absent items get the confirming GET this sync, in the order they
 // were given, up to the budget. Pure so the budget is a test and not a hope.
+/** @template T @param {T[] | null | undefined} items @param {number} [max] @returns {T[]} */
 function goneProbeBatch(items, max) {
-  const cap = Number.isFinite(max) && max >= 0 ? max : GONE_PROBE_MAX_PER_SYNC;
+  const cap = Number.isFinite(max) && /** @type {number} */ (max) >= 0 ? /** @type {number} */ (max) : GONE_PROBE_MAX_PER_SYNC;
   return (items || []).slice(0, cap);
 }
 
@@ -42,6 +43,7 @@ function goneProbeBatch(items, max) {
 //   null  -> 'done'  we could not tell, so we do the harmless thing
 //   'open' -> 'open' it is there and still open: it left the query, not the
 //                    work, so the note is left exactly as it is
+/** @param {boolean | 'open' | null | undefined} probe @returns {'gone' | 'open' | 'done'} */
 function absenceVerdict(probe) { return probe === true ? 'gone' : probe === 'open' ? 'open' : 'done'; }
 
 // The look back at DONE notes. Until 0.15.0 absence meant "completed" and
@@ -54,6 +56,14 @@ function absenceVerdict(probe) { return probe === true ? 'gone' : probe === 'ope
 // or a move, and an older done note has no recorded mailbox generation to
 // tell "deleted" from "renumbered", so a UID not found there is no evidence.
 const DONE_SWEEP_SOURCES = ['todoist', 'clickup'];
+/**
+ * @param {string} source
+ * @param {import('./items.js').PlannerItem[] | null | undefined} allItems
+ * @param {Set<string>} openIds
+ * @param {string | boolean | null | undefined} mark the persisted progress: absent, the last id asked, or true when finished
+ * @param {number} [max]
+ * @returns {{ batch: import('./items.js').PlannerItem[], next: string | boolean | null | undefined }}
+ */
 function doneSweepBatch(source, allItems, openIds, mark, max) {
   if (mark === true || !DONE_SWEEP_SOURCES.includes(source)) return { batch: [], next: true };
   const after = typeof mark === 'string' ? mark : null;
@@ -68,6 +78,7 @@ function doneSweepBatch(source, allItems, openIds, mark, max) {
 
 // Can this source be asked at all? A connector without a probe (manual, the
 // calendars) is never asked and never has an item trashed under this rule.
+/** @param {string} source */
 function canProbeGone(source) {
   const c = CONNECTORS[source];
   return !!(c && typeof c.probeGone === 'function');
@@ -88,8 +99,18 @@ function canProbeGone(source) {
  * Pure, so the pairing is a test and not a hope. Returns
  * [{ from, to, item, prior }] in the order the fetch gave.
  */
+/**
+ * @template {{ id: string, messageId?: string | null }} I
+ * @template P
+ * @param {string} source
+ * @param {Array<I | null | undefined> | null | undefined} items
+ * @param {Map<string, P>} existing the notes the vault has, by id
+ * @param {Record<string, { messageId?: string | null } | null | undefined> | null | undefined} shadowMap
+ */
 function remapByMessageId(source, items, existing, shadowMap) {
+  /** @type {{ from: string, to: string, item: I, prior: P | undefined }[]} */
   const out = [];
+  /** @type {Map<string, string>} */
   const byMessageId = new Map();
   const prefix = `${source}:`;
   for (const key of Object.keys(shadowMap || {})) {
@@ -100,6 +121,7 @@ function remapByMessageId(source, items, existing, shadowMap) {
     if (!mid || !existing || !existing.has(id)) continue;
     if (!byMessageId.has(mid)) byMessageId.set(mid, id);
   }
+  /** @type {Set<string>} */
   const claimed = new Set();
   for (const t of (items || [])) {
     const mid = t && t.messageId;
@@ -115,6 +137,7 @@ function remapByMessageId(source, items, existing, shadowMap) {
 }
 
 // The one notice for a sync that renumbered notes, in plain words.
+/** @param {string} label @param {number} n */
 function remapNotice(label, n) {
   if (!n) return null;
   return n === 1
@@ -124,6 +147,7 @@ function remapNotice(label, n) {
 
 // The one notice for a sync that trashed notes, in plain words. Never one
 // toast per task, and never the 404 the member cannot act on.
+/** @param {string} label @param {number} n */
 function goneNotice(label, n) {
   if (!n) return null;
   return n === 1

@@ -44,6 +44,24 @@ import { kindOfParsed, summarySplitText } from '../views/today.js';
  * are everyday words ("do the dishes", "am Freitag").
  * ========================================================================== */
 
+/** @typedef {import('./completion.js').BoardItem} BoardItem */
+/** @typedef {{ today?: string | null, splitHour?: number, nowHour?: number } | null | undefined} QuickAddOptions */
+/**
+ * @typedef {object} QuickAddParse What a typed line plans (parseQuickAdd; parseWhen has no title).
+ * @property {string} [title]
+ * @property {string | null} day
+ * @property {'am' | 'pm' | null} half
+ * @property {number | null} priority
+ * @property {string | null} due
+ * @property {number | null} duration minutes
+ * @property {'speedy' | 'task' | null} kind
+ */
+/** @typedef {ReturnType<typeof parseTaskLine>} TaskLineParse api.parse's answer. */
+/** @typedef {{ minutes: number, timed: number, untimed: number }} DayLoad */
+/** @typedef {{ deep: number, shallow: number, count: number }} DaySplitSummary Deep and shallow work on a day, and its count. */
+/** @typedef {{ source: string, id: string, status: string, reopenPending: boolean }} ReconcileItem */
+
+/** @type {Record<string, number>} */
 const QA_WEEKDAYS = {
   monday: 0, mon: 0, montag: 0,
   tuesday: 1, tue: 1, tues: 1, dienstag: 1,
@@ -53,6 +71,7 @@ const QA_WEEKDAYS = {
   saturday: 5, samstag: 5, sonnabend: 5,
   sunday: 6, sonntag: 6,
 };
+/** @type {Record<string, 'am' | 'pm'>} */
 const QA_HALVES = {
   morning: 'am', vormittag: 'am', vormittags: 'am', morgens: 'am',
   afternoon: 'pm', evening: 'pm', nachmittag: 'pm', nachmittags: 'pm', abends: 'pm', abend: 'pm',
@@ -61,12 +80,14 @@ const QA_DUE_WORDS = new Set(['due', 'bis', 'fällig', 'faellig']);
 // 1.4.0: "#speedy" makes the line a Speedy, wherever it stands. The bare
 // kind words (1.5.2) count only where they read as a label: qaKindAt.
 const QA_SPEEDY_WORDS = new Set(['#speedy']);
+/** @type {Record<string, 'speedy' | 'task'>} */
 const QA_KIND_WORDS = { speedy: 'speedy', task: 'task' };
 // Words that make the next kind word part of the title: "the task list".
 const QA_KIND_TITLE_WORDS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'one', 'each', 'every', 'next', 'last', 'first', 'new']);
 
 // The kind phrase ending at norm[end]: "speedy", "as speedy", "as a speedy"
 // (and "task"). Returns { kind, from } (the phrase is norm[from..end]) or null.
+/** @param {string[]} norm @param {number} end @returns {{ kind: 'speedy' | 'task', from: number } | null} */
 function qaKindPhraseEndingAt(norm, end) {
   const kind = QA_KIND_WORDS[norm[end]];
   if (!kind) return null;
@@ -79,11 +100,13 @@ const QA_NEXT_WORDS = new Set(['next', 'nächsten', 'nächster', 'nächste', 'na
 
 // The weekday `idx` (Mon=0) on or after `today`: "friday" on a Friday is
 // today, the way a person means it when planning the day they are in.
+/** @param {string} today @param {number} idx */
 function qaWeekdayOnOrAfter(today, idx) {
   const todayIdx = (new Date(today + 'T12:00:00').getDay() + 6) % 7;
   return addDays(today, (idx - todayIdx + 7) % 7);
 }
 
+/** @param {number} y @param {number} m @param {number} d @returns {string | null} */
 function qaValidDay(y, m, d) {
   if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
   const dt = new Date(y, m - 1, d);
@@ -92,6 +115,7 @@ function qaValidDay(y, m, d) {
 }
 
 // A day expression starting at tokens[i]. Returns { day, half, used } or null.
+/** @param {string[]} tokens @param {number} i @param {string} today @returns {{ day: string, half: 'am' | 'pm' | null, used: number } | null} */
 function qaDayAt(tokens, i, today) {
   const t = tokens[i];
   const n1 = tokens[i + 1];
@@ -131,8 +155,10 @@ function qaDayAt(tokens, i, today) {
 }
 
 // A time token placed in a half by the split hour: 15:00, 9:30, 3pm, 11am.
+/** @param {string} t @param {number} splitHour @returns {'am' | 'pm' | null} */
 function qaHalfOfTime(t, splitHour) {
   let m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  /** @type {number | null} */
   let h = null;
   if (m && Number(m[1]) <= 23 && Number(m[2]) <= 59) h = Number(m[1]);
   m = /^(\d{1,2})(?::(\d{2}))?(am|pm)$/.exec(t);
@@ -143,6 +169,7 @@ function qaHalfOfTime(t, splitHour) {
 
 // The half a task goes in when the line names a day but no half: the half we
 // are in when that day is today, the morning on any other day.
+/** @param {string} day @param {string} today @param {number} nowHour @param {number} splitHour @returns {'am' | 'pm'} */
 function qaDefaultHalf(day, today, nowHour, splitHour) {
   return day === today && nowHour >= splitHour ? 'pm' : 'am';
 }
@@ -150,8 +177,10 @@ function qaDefaultHalf(day, today, nowHour, splitHour) {
 // A duration token (1.1.0): 30m, 45min, 1h, 2std, 1h30, 1h30m, 1.5h.
 // Minutes, or null. Never a time of day: "3pm" and "15:00" are times.
 const QA_DURATION_MAX = 16 * 60;
+/** @param {string | null | undefined} t @returns {number | null} */
 function qaDurationOf(t) {
   const s = String(t == null ? '' : t).toLowerCase();
+  /** @type {number | null} */
   let min = null;
   let m = /^(\d{1,3})(?:m|min|mins)$/.exec(s);
   if (m) min = Number(m[1]);
@@ -164,6 +193,7 @@ function qaDurationOf(t) {
 }
 
 // A duration as people write it: 30m, 1h, 1h 30m.
+/** @param {number | string | null | undefined} min */
 function fmtDuration(min) {
   const n = Math.round(Number(min));
   if (!Number.isFinite(n) || n <= 0) return '0h';
@@ -174,6 +204,7 @@ function fmtDuration(min) {
 }
 
 // The same duration in words, for a screen reader: "1 hour 30 minutes".
+/** @param {number | string | null | undefined} min */
 function fmtDurationWords(min) {
   const n = Math.max(0, Math.round(Number(min) || 0));
   const h = Math.floor(n / 60);
@@ -187,6 +218,7 @@ function fmtDurationWords(min) {
 // The reader every typed line goes through: what it plans and which of its
 // words it used. parseQuickAdd keeps the rest as the title; parseWhen (the
 // API's `when`) has no title and ignores what it did not read.
+/** @param {string | null | undefined} text @param {QuickAddOptions} opts */
 function qaRead(text, opts) {
   const o = opts || {};
   const today = o.today || todayStr();
@@ -200,10 +232,12 @@ function qaRead(text, opts) {
   });
   // `!1` keeps its mark: it is the priority, not punctuation.
   const prioTok = raw.map((w) => w.toLowerCase().replace(/[,;.]+$/, ''));
-  const used = new Array(raw.length).fill(false);
+  const used = /** @type {boolean[]} */ (new Array(raw.length).fill(false));
   // 1.5.2: the words that said the kind; they are read, but they plan nothing.
-  const kindUsed = new Array(raw.length).fill(false);
+  const kindUsed = /** @type {boolean[]} */ (new Array(raw.length).fill(false));
+  /** @type {QuickAddParse} */
   const out = { title: '', day: null, half: null, priority: null, due: null, duration: null, kind: null };
+  /** @param {number} from @param {number} count */
   const take = (from, count) => { for (let k = from; k < from + count; k++) used[k] = true; };
 
   for (let i = 0; i < raw.length; i++) {
@@ -243,6 +277,7 @@ function qaRead(text, opts) {
   // phrase that stands at the end (only read words after it) or right
   // next to the duration, and not after "the", "a", "my"...
   if (out.kind == null) {
+    /** @param {number} k */
     const isDur = (k) => k >= 0 && k < raw.length && used[k] && out.duration != null && qaDurationOf(norm[k]) != null;
     for (let end = raw.length - 1; end >= 0; end--) {
       if (used[end]) continue;
@@ -266,6 +301,7 @@ function qaRead(text, opts) {
 
 // The day and half a read line settles on: a half without a day is today's
 // half, a day without a half gets the default one.
+/** @param {QuickAddParse} out @param {QuickAddOptions} opts */
 function qaSettle(out, opts) {
   const o = opts || {};
   const today = o.today || todayStr();
@@ -276,6 +312,7 @@ function qaSettle(out, opts) {
   return out;
 }
 
+/** @param {string | null | undefined} text @param {QuickAddOptions} [opts] @returns {QuickAddParse} */
 function parseQuickAdd(text, opts) {
   const { raw, used, out } = qaRead(text, opts);
   out.title = raw.filter((_, k) => !used[k]).join(' ').trim();
@@ -287,6 +324,7 @@ function parseQuickAdd(text, opts) {
 // The `when` of api.addTask (1.1.0): the same words the field reads, with
 // no title around them. "tomorrow morning", "friday p1 30m", "15.12.".
 // Words it does not know are left out; nothing is guessed from them.
+/** @param {string | null | undefined} text @param {QuickAddOptions} [opts] @returns {QuickAddParse} */
 function parseWhen(text, opts) {
   const { out } = qaRead(text, opts);
   delete out.title;
@@ -298,10 +336,11 @@ function parseWhen(text, opts) {
 // shed]] -> the shed, [[Garden Shed#Plan]] -> Garden Shed), an embed the
 // same, a Markdown link its text, and a list or task mark at the start of
 // the line ("- ", "- [ ] ", "1. ") left off.
+/** @param {string | null | undefined} text */
 function plainLineText(text) {
   let s = String(text == null ? '' : text);
   s = s.replace(/^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX/-]\]\s+)?/, '');
-  s = s.replace(/!?\[\[([^\]|]*?)(?:\|([^\]]*))?\]\]/g, (m, target, alias) => {
+  s = s.replace(/!?\[\[([^\]|]*?)(?:\|([^\]]*))?\]\]/g, (/** @type {string} */ m, /** @type {string} */ target, /** @type {string | undefined} */ alias) => {
     if (alias && alias.trim()) return alias.trim();
     const t = String(target).split('#')[0].split('^')[0];
     const base = t.split('/').pop().replace(/\.md$/i, '').trim();
@@ -319,13 +358,16 @@ function plainLineText(text) {
 // duration is apart, as durationMinutes); `plannedDay` and `plannedHalf`
 // are where it lands, settled the way the field settles them. A line that
 // is nothing but a date is a task called that, planned nowhere.
+/** @param {string | null | undefined} text @param {QuickAddOptions} [opts] */
 function parseTaskLine(text, opts) {
   const plain = plainLineText(text);
+  /** @type {{ title: string, when: string | null, plannedDay: string | null, plannedHalf: 'am' | 'pm' | null, durationMinutes: number | null, priority: number | null, kind: 'speedy' | 'task' | null }} */
   const none = { title: plain, when: null, plannedDay: null, plannedHalf: null, durationMinutes: null, priority: null, kind: null };
   if (!plain) return none;
   const { raw, used, kindUsed, out } = qaRead(plain, opts);
   const title = raw.filter((_, k) => !used[k]).join(' ').replace(/[\s,;:]+$/, '').trim();
   if (!title) return none;
+  /** @param {string} w */
   const isDuration = (w) => qaDurationOf(w.toLowerCase().replace(/[,;.!?]+$/, '')) != null;
   // 1.5.2: the kind words are the kind, never part of `when`.
   const whenWords = raw
@@ -349,10 +391,13 @@ function parseTaskLine(text, opts) {
 // tomorrow · afternoon · P2 · Due Fri 4.12." Empty when it read nothing.
 // `opts.showPriority` (1.10.0): p1 to p4 is still read from the line, and
 // said back only when the Advanced setting Show priority labels is on.
+/** @param {QuickAddParse | null | undefined} parsed @param {string} today @param {{ showPriority?: boolean } | null | undefined} [opts] */
 function quickAddSummary(parsed, today, opts) {
   if (!parsed) return '';
   const showPriority = !!(opts && opts.showPriority === true);
+  /** @type {string[]} */
   const parts = [];
+  /** @param {string} d */
   const dayWord = (d) => {
     if (d === today) return 'today';
     if (d === addDays(today, 1)) return 'tomorrow';
@@ -370,20 +415,25 @@ function quickAddSummary(parsed, today, opts) {
 
 // The add fields' hints (1.10.0): "p1 to p4" only while priority labels
 // show; the line is read the same either way. Pure.
+/** @param {boolean} showPriority */
 function quickAddHint(showPriority) {
   return `Say when: today, tomorrow, friday, next week, 15.12. Add morning or afternoon,${showPriority ? ' p1 to p4,' : ''} how long (30m, 1h30), or due friday.`;
 }
+/** @param {boolean} showPriority */
 function projectAddHint(showPriority) {
   return `Say when: today, tomorrow, friday, 15.12. Add morning or afternoon,${showPriority ? ' p1 to p4,' : ''} how long (30m, 1h30).`;
 }
 // Whether the interface shows priority labels (1.10.0): off unless the
 // Advanced setting says so. Pure.
+/** @param {{ showPriorityLabels?: boolean } | null | undefined} settings */
 function showsPriority(settings) { return !!(settings && settings.showPriorityLabels === true); }
 // The priority rank a task's check is drawn with: its own while labels
 // show, else the neutral one (5). Pure.
+/** @param {{ priority: number } | null | undefined} item @param {{ showPriorityLabels?: boolean } | null | undefined} settings */
 function shownPriorityRank(item, settings) { return showsPriority(settings) && item ? item.priority : 5; }
 
 // The half we are in now, for "plan it today" from a menu or Left over.
+/** @param {number} splitHour @param {number} [nowHour] @returns {'am' | 'pm'} */
 function currentHalf(splitHour, nowHour) {
   const h = Number.isFinite(nowHour) ? nowHour : new Date().getHours();
   return h >= (Number.isFinite(splitHour) ? splitHour : 13) ? 'pm' : 'am';
@@ -392,6 +442,7 @@ function currentHalf(splitHour, nowHour) {
 // Open tasks planned on a day before today: what Todoist calls overdue. The
 // planner keeps them on their old day; the tray lists them under LEFT OVER
 // with one action to bring them all to today. Ghosts are history, not work.
+/** @param {BoardItem[]} items @param {string} today */
 function leftOverItems(items, today) {
   return items
     .filter((i) => i.plannedDay && i.plannedDay < today && !isDone(i) && i.ghost !== true)
@@ -403,6 +454,7 @@ function leftOverItems(items, today) {
 // The days of a week the board shows: Monday to Friday, the weekend when the
 // setting says so, and today always. On a Saturday with weekends hidden the
 // board used to show a week that had no today in it.
+/** @param {string} weekStart @param {boolean} showWeekend @param {string} today */
 function visibleWeekDays(weekStart, showWeekend, today) {
   return weekDays(weekStart).filter((d, i) => showWeekend || i < 5 || d === today);
 }
@@ -415,12 +467,14 @@ function visibleWeekDays(weekStart, showWeekend, today) {
  * holds, a setting. Events and routines have their own times on the board
  * and are not counted: the check is the 4 to 6 hours of task work a day.
  */
+/** @param {{ dayCapacityHours?: number | string | null } | null | undefined} settings */
 function dayCapacityHoursOf(settings) {
   const n = Number(settings && settings.dayCapacityHours);
   return Number.isFinite(n) && n > 0 && n <= 24 ? n : DEFAULT_SETTINGS.dayCapacityHours;
 }
 
 // -> { minutes, timed, untimed } for one day.
+/** @param {Array<BoardItem | null | undefined> | null | undefined} items @param {string} day @returns {DayLoad} */
 function dayLoad(items, day) {
   let minutes = 0;
   let timed = 0;
@@ -435,6 +489,7 @@ function dayLoad(items, day) {
 
 // What the day's head says about its hours, or null when no task on it has
 // a time yet (a "0h" on every day is noise, not a check).
+/** @param {DayLoad | null | undefined} load @param {number} capacityHours @param {DaySplitSummary | null} [summary] */
 function dayLoadChip(load, capacityHours, summary) {
   if (!load || !load.minutes) return null;
   const capMin = Math.round(capacityHours * 60);
@@ -454,13 +509,16 @@ function dayLoadChip(load, capacityHours, summary) {
  * today's and tomorrow's take input (tomorrow's so it can be set the evening
  * before), every other day shows what it says and nothing more.
  */
+/** @param {string} day @param {string} today */
 function highlightEditable(day, today) {
   return day === today || day === addDays(today, 1);
 }
 
 // The ISO weeks a board needs the notes of: every day it shows, and today
 // and tomorrow, whose highlights it can set.
+/** @param {string[] | null | undefined} days @param {string} today */
 function boardWeeks(days, today) {
+  /** @type {string[]} */
   const out = [];
   for (const d of [...(days || []), today, addDays(today, 1)]) {
     const iso = isoWeekOf(d);
@@ -471,6 +529,7 @@ function boardWeeks(days, today) {
 
 // The highlight row of a day out of loaded week models (iso -> model|null):
 // { date, text, done } with empty text when nothing is set.
+/** @param {Map<string | null, import('./weeks.js').WeekModel | null> | null | undefined} models @param {string} day @returns {import('./weeks.js').DayHighlight} */
 function highlightOn(models, day) {
   const model = models && models.get ? models.get(isoWeekOf(day)) : null;
   const hit = model && Array.isArray(model.highlights) ? model.highlights.find((h) => h.date === day) : null;
@@ -479,6 +538,7 @@ function highlightOn(models, day) {
 
 // Ticking a highlight on the board: done when it is not, back to open when
 // it is. "Not done" is the week tab's third state; from there a tick is done.
+/** @param {string | null | undefined} done */
 function highlightTickMarker(done) {
   return markerState(done) === 'done' ? '_' : 'Y';
 }
@@ -489,6 +549,7 @@ function highlightTickMarker(done) {
 // else; the due date only when the task is known not to repeat, since moving
 // one occurrence of a series is the source's business. Delete is for a
 // hand-made task only: a synced one is deleted where it lives.
+/** @param {Pick<BoardItem, 'source' | 'recurring'> | null | undefined} item @param {{ pushEdits?: boolean, showPriorityLabels?: boolean } | null | undefined} settings */
 function cardEditCaps(item, settings) {
   const manual = item && item.source === MANUAL_SOURCE;
   const pushes = !!(item && settings && settings.pushEdits && isSyncedSource(item.source) && canPushToSource(item.source));
@@ -508,8 +569,17 @@ function cardEditCaps(item, settings) {
 // external_id happens to look like the id of a task that just vanished from
 // Todoist. Extracted as a pure function so that invariant is a test and not a
 // comment.
+/**
+ * @template {ReconcileItem} T
+ * @param {string} source
+ * @param {T[] | null | undefined} allItems
+ * @param {Set<string>} openIds
+ * @param {(item: T) => boolean} [inScope]
+ * @returns {T[]}
+ */
 function reconcileStaleIds(source, allItems, openIds, inScope) {
   if (!isSyncedSource(source)) return [];
+  /** @type {T[]} */
   const out = [];
   for (const it of allItems || []) {
     if (it.source !== source) continue;
@@ -539,6 +609,7 @@ function reconcileStaleIds(source, allItems, openIds, inScope) {
 // none, and a shadow written before scopes existed has none. That second case
 // is a one-sync window on upgrade only, because every item the source still
 // returns is stamped before reconcile runs in the same pass.
+/** @param {{ scope?: string | null } | null | undefined} shadow @param {string | null | undefined} scope */
 function scopeAgrees(shadow, scope) {
   if (!scope) return true;
   const was = shadow && shadow.scope;

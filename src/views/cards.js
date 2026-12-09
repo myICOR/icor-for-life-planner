@@ -18,6 +18,33 @@ import { routineHoldsSpeedies, showSpeedyBlockMenu } from './today.js';
 import { PlanDayModal, RenameTaskModal, DueDateModal } from './quick-add-modals.js';
 import { weeklyGoalMissed, cardDescription } from '../interface/parts.js';
 
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../model/subtasks.js').ItemIndex} ItemIndex */
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../model/habits.js').HabitOccurrence} HabitOccurrence */
+/** @typedef {import('../interface/parts.js').ItemPart} ItemPart */
+/** @typedef {{ x: number, y: number }} MenuPos Where a menu opens, in client pixels. */
+/**
+ * @typedef {object} CardView The view a card is drawn in (the board, the tray, the Agenda, a task page, the Calendar
+ *  lens): what the cards read of it, each part optional.
+ * @property {ItemIndex | null} [index] buildItemIndex, per render: the parent kicker and the subtask counter
+ * @property {Set<string>} [expanded] parent paths whose subtask list is open
+ * @property {HTMLElement} [contentEl] the view's content, for its window's document
+ * @property {string} [weekStart] the Monday of the week the view shows
+ */
+/**
+ * @typedef {object} CardChip One chip of a card's meta row (cardChips).
+ * @property {string} kind due, priority, time, goal, waiting, speedy or repeat
+ * @property {string} cls
+ * @property {string} text
+ * @property {string} [lead] an icon before the words
+ * @property {string} [icon] an icon instead of the words
+ * @property {string} [label] the spoken label of an icon chip
+ * @property {boolean} [toggle] the chip is a toggle (a Speedy's, back to a Task)
+ */
+
 /* ========================================================================== *
  * Shared card rendering (board + tray speak the same visual grammar)
  * ========================================================================== */
@@ -37,10 +64,12 @@ import { weeklyGoalMissed, cardDescription } from '../interface/parts.js';
 // marker: the key makes it the primary, not the colour.
 // Every dialog also takes Cmd/Ctrl+Enter for it; a dialog whose fields do
 // not submit on Enter says so (`modEnter`) and shows that key instead.
+/** @param {{ controlEl?: HTMLElement } | null | undefined} setting a Setting (only its controls are read) @param {{ modEnter?: boolean }} [opts] */
 function inkFooter(setting, opts) {
   const root = setting && setting.controlEl;
   if (!root || typeof root.querySelectorAll !== 'function') return;
   const modEnter = !!(opts && opts.modEnter);
+  /** @type {HTMLButtonElement | null} */
   let primary = null;
   for (const b of root.querySelectorAll('button')) {
     b.classList.add('ik-btn');
@@ -60,12 +89,14 @@ function inkFooter(setting, opts) {
 }
 function modEnterKeyText() { return Platform && Platform.isMacOS ? '\u2318\u21b5' : 'Ctrl \u21b5'; }
 
+/** @param {HTMLElement | null | undefined} el @param {string | null | undefined} pluginId */
 function markInkPlugin(el, pluginId) {
   if (el && el.dataset && pluginId) el.dataset.inkPlugin = pluginId;
 }
 
 // The source mark (1.10.0) is for synced tasks only: a task made here in
 // Obsidian carries none, since every task without one is yours. Pure.
+/** @param {string} source */
 function showsSourceMark(source) { return isSyncedSource(source); }
 
 // 1.12.4: every kind of work wears one small square badge, so a glance tells
@@ -81,6 +112,7 @@ const TYPE_BADGES = Object.freeze({
   habit: { icon: 'repeat', label: 'Habit' },
 });
 // Which badge a task wears: a Weekly Goal first, then a Speedy, else a Task. Pure.
+/** @param {Pick<BoardItem, 'weeklyGoal' | 'kind'> | null | undefined} item @returns {'goal' | 'speedy' | 'task'} */
 function taskBadgeKind(item) {
   if (item && item.weeklyGoal) return 'goal';
   if (item && item.kind === 'speedy') return 'speedy';
@@ -88,6 +120,7 @@ function taskBadgeKind(item) {
 }
 // 1.18.0: the bare glyph a card's meta line starts with: a Weekly Goal's star, a Speedy's bolt, nothing for a plain
 // task or the Highlight (whose gold star and word lead instead). Pure.
+/** @param {Pick<BoardItem, 'weeklyGoal' | 'kind'> | null | undefined} item @param {boolean} [highlight] */
 function cardKindGlyph(item, highlight) {
   if (highlight) return null;
   const k = taskBadgeKind(item);
@@ -99,6 +132,7 @@ function cardKindGlyph(item, highlight) {
 // someone else's to do; started when its app says it is under way (ClickUp's
 // or Asana's "in progress", "doing", "review"); open otherwise. Pure.
 const TASK_STATUS_WORDS = Object.freeze({ open: 'Open', started: 'Started', waiting: 'Waiting', done: 'Done', dropped: 'Dropped' });
+/** @param {BoardItem | null | undefined} item @param {string | null | undefined} [waitingFor] @returns {keyof typeof TASK_STATUS_WORDS} */
 function taskStatusOf(item, waitingFor) {
   if (!item) return 'open';
   if (isDone(item)) return 'done';
@@ -113,14 +147,17 @@ function taskStatusOf(item, waitingFor) {
 const STATUS_GLYPH_SVG = Object.freeze({ open: 'open', waiting: 'paused', started: 'started', done: 'done', dropped: 'dropped' });
 /* 1.22.0: the check button says which kind of state it shows: is-typed (an open task's ring in the type's colour) or
    is-done (the green tick); nothing else changes */
+/** @param {HTMLElement} btn @param {string} state */
 function markCheckState(btn, state) {
   btn.classList.toggle('is-typed', state === 'open');
   btn.classList.toggle('is-done-check', state === 'done');
 }
 
+/** @param {Document | null | undefined} doc @param {string} state */
 function statusGlyphEl(doc, state) {
   const d = doc || document;
-  const k = STATUS_GLYPH_SVG[state] ? state : 'open';
+  /** @type {keyof typeof STATUS_GLYPH_SVG} */
+  const k = STATUS_GLYPH_SVG[/** @type {keyof typeof STATUS_GLYPH_SVG} */ (state)] ? /** @type {keyof typeof STATUS_GLYPH_SVG} */ (state) : 'open';
   const tmp = d.createElement('span');
   const svg = IcorKit.statusGlyph(tmp, STATUS_GLYPH_SVG[k]);
   svg.classList.add('iplan-st', `is-${k}`);
@@ -131,9 +168,10 @@ function statusGlyphEl(doc, state) {
   return svg;
 }
 
+/** @param {Document | null | undefined} doc @param {string} kind @param {string} [extraCls] */
 function typeBadgeEl(doc, kind, extraCls) {
-  const b = TYPE_BADGES[kind] || TYPE_BADGES.task;
-  const k = TYPE_BADGES[kind] ? kind : 'task';
+  const b = TYPE_BADGES[/** @type {keyof typeof TYPE_BADGES} */ (kind)] || TYPE_BADGES.task;
+  const k = TYPE_BADGES[/** @type {keyof typeof TYPE_BADGES} */ (kind)] ? kind : 'task';
   const s = (doc || document).createElement('span');
   s.className = `iplan-type-badge is-${k}${k === 'goal' ? ' iplan-wg-badge' : ''}${extraCls ? ` ${extraCls}` : ''}`;
   s.setAttribute('role', 'img');
@@ -143,6 +181,7 @@ function typeBadgeEl(doc, kind, extraCls) {
   return s;
 }
 
+/** @param {string} source */
 function sourceMarkEl(source) {
   const meta = SOURCES[source] || SOURCES.todoist;
   const span = document.createElement('span');
@@ -158,6 +197,7 @@ function sourceMarkEl(source) {
   return span;
 }
 
+/** @param {Pick<BoardItem, 'due'>} item @param {string} today */
 function dueChipText(item, today) {
   if (!item.due) return null;
   const bucket = dueBucketOf(item.due, today);
@@ -177,8 +217,14 @@ function dueChipText(item, today) {
 // unknown case.
 // `opts.showPriority` (1.10.0, the Advanced setting Show priority labels,
 // off by default): ICOR plans by time, so the P chip shows only when asked.
+/**
+ * @param {BoardItem} item @param {string} today @param {boolean} [ghost]
+ * @param {{ showPriority?: boolean, waitingFor?: string | null }} [opts]
+ * @returns {CardChip[]}
+ */
 function cardChips(item, today, ghost, opts) {
   const o = opts || {};
+  /** @type {CardChip[]} */
   const out = [];
   // 1.21.0: a done task's past date is history: the date, neutral (only an
   // open task's is "over", in the warning red).
@@ -216,6 +262,7 @@ function cardChips(item, today, ghost, opts) {
 // feed's lens on the left edge, an aria label, and click-through into the
 // detail modal (with the feed, looked up from the settings, so the Google
 // edit deep-link can be built when the feed is Google's).
+/** @param {IcorPlannerPlugin} plugin @param {HTMLElement} chip @param {CalendarEvent} ev */
 function wireEventChip(plugin, chip, ev) {
   if (plugin.calendarStale) chip.addClass('is-stale');
   // An unresolved zone is visible on the chip itself (dashed edge, a mark)
@@ -241,12 +288,17 @@ function wireEventChip(plugin, chip, ev) {
 // the check and the ⋯ are reached by pointer, ⌘↵ and the menu keys.
 // `opts`: { slot: in the Weekly Goals band, highlight: today's Highlight }.
 let cardIdSeq = 0;
+/**
+ * @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {'board' | 'tray'} mode @param {CardView | null} [view]
+ * @param {{ slot?: boolean, highlight?: boolean, tabStop?: boolean, afterTitle?: string | null }} [opts]
+ */
 function renderCard(plugin, item, mode, view, opts) {
   const o = opts || {};
   const today = todayStr();
   const index = view && view.index ? view.index : null;
   const parent = parentOf(item, index);
   const doc = (view && view.contentEl && view.contentEl.ownerDocument) || document;
+  /** @type {<K extends keyof HTMLElementTagNameMap>(p: HTMLElement | null, tag: K, cls?: string | null, text?: string | null) => HTMLElementTagNameMap[K]} */
   const mk = (p, tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; if (p) p.appendChild(n); return n; };
   const card = mk(null, 'div', 'iplan-card');
   card.setAttribute('role', 'group');
@@ -323,6 +375,7 @@ function renderCard(plugin, item, mode, view, opts) {
   titleEl.tabIndex = o.tabStop === false ? -1 : 0;
   const part = !ghost && typeof plugin.partOfItem === 'function' ? plugin.partOfItem(item) : null;
   const meta = mk(bodyEl, 'div', 'iplan-card-meta');
+  /** @param {string} name @param {string | null} cls @param {string | null} [label] */
   const icon = (name, cls, label) => {
     const s = mk(meta, 'span', `iplan-card-icon${cls ? ` ${cls}` : ''}`);
     if (label) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); } else s.setAttribute('aria-hidden', 'true');
@@ -387,17 +440,18 @@ function renderCard(plugin, item, mode, view, opts) {
   // double-click opens it. A ghost, and a card anywhere else (the Agenda's lists), opens at once as before.
   const onBoard = !ghost && view instanceof PlannerBoardView && typeof plugin.selectTask === 'function';
   if (onBoard && plugin.selTask === item.path) card.classList.add('is-selected');
+  /** @param {'key' | 'click'} how */
   const pick = (how) => (onBoard ? plugin.selectTask(item.path, how) : open());
   titleEl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick(e.detail === 0 ? 'key' : 'click'); });
   // A click on the card's ground selects it too; its buttons act alone.
   card.addEventListener('click', (e) => {
     if (e.defaultPrevented) return;
-    if (e.target && e.target.closest && e.target.closest('button') && e.target.closest('button') !== titleEl) return;
+    if (e.target && /** @type {Element} */ (e.target).closest && /** @type {Element} */ (e.target).closest('button') && /** @type {Element} */ (e.target).closest('button') !== titleEl) return;
     pick('click');
   });
   if (onBoard) {
     card.addEventListener('dblclick', (e) => {
-      if (e.target && e.target.closest && e.target.closest('button') && e.target.closest('button') !== titleEl) return;
+      if (e.target && /** @type {Element} */ (e.target).closest && /** @type {Element} */ (e.target).closest('button') && /** @type {Element} */ (e.target).closest('button') !== titleEl) return;
       open();
     });
   }
@@ -406,6 +460,7 @@ function renderCard(plugin, item, mode, view, opts) {
   let keyMenuAt = 0;
   let menuOpen = false;
   let menuHiddenAt = 0;
+  /** @param {MenuPos} pos */
   const menuFrom = (pos) => {
     const menu = showCardMenu(plugin, item, view, pos);
     // Escape gives the focus back to the card's title, not to the page.
@@ -463,6 +518,7 @@ function renderCard(plugin, item, mode, view, opts) {
 // The keys that open a focused card's menu: the menu key, Shift+F10 and
 // "." (1.12.0: Enter opens the task, as a button does). Never with Cmd,
 // Ctrl or Alt, never while composing.
+/** @param {KeyboardEvent | null | undefined} e */
 function cardMenuKey(e) {
   if (!e || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return false;
   if (e.key === 'ContextMenu') return true;
@@ -477,6 +533,10 @@ function cardMenuKey(e) {
 // child's check goes through toggleDoneLocal, the same path its own card
 // uses; the list is a second view of the same notes. Dragging the card
 // carries the parent only: the children keep their own plan.
+/**
+ * @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {ItemIndex | null} index
+ * @param {{ done: number, total: number }} counter @param {HTMLElement} bodyEl @param {CardView | null | undefined} view
+ */
 function renderSubtaskRow(plugin, item, index, counter, bodyEl, view) {
   const kids = childrenOfItem(item, index);
   const listId = `iplan-subs-${Math.abs(hashStr(item.path)).toString(36)}`;
@@ -537,8 +597,9 @@ function renderSubtaskRow(plugin, item, index, counter, bodyEl, view) {
 // write path for a card. Shared by task cards and routine cards. The click
 // that ends the press is swallowed (capture, once) so it neither opens the
 // note nor flips a step under the menu.
+/** @param {HTMLElement} el @param {(pos: MenuPos) => unknown} onMenu */
 function wireLongPress(el, onMenu) {
-  let lpTimer = null, lpStart = null;
+  let lpTimer = /** @type {number | null} */ (null), lpStart = /** @type {MenuPos | null} */ (null);
   const lpCancel = () => { if (lpTimer != null) { window.clearTimeout(lpTimer); lpTimer = null; } };
   el.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
@@ -566,6 +627,10 @@ function wireLongPress(el, onMenu) {
 // rows, a future day's rows disabled; a streak chip on the row when the
 // habit's log is the streak schema. Right-click or long-press a row opens
 // the habit note.
+/**
+ * @param {IcorPlannerPlugin} plugin @param {HabitOccurrence[]} occs @param {string} day @param {string} today
+ * @param {CardView | null} [view]
+ */
 function renderHabitsBlock(plugin, occs, day, today, view) {
   const block = document.createElement('div');
   block.className = 'iplan-habits';
@@ -577,6 +642,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
   word.textContent = 'Habits';
   const count = document.createElement('span');
   count.className = 'iplan-habits-count';
+  /** @param {number} n @param {number} m */
   const say = (n, m) => { count.textContent = `${n} of ${m}`; };
   say(occs.filter((o) => o.checked).length, occs.length);
   head.appendChild(typeBadgeEl(document, 'habit', 'iplan-habits-badge'));
@@ -595,6 +661,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
     onToggle: (id, next) => plugin.toggleHabit(String(id), day, next),
     onProgress: say,
   });
+  /** @param {EventTarget | null} target @param {MenuPos} pos */
   const rowMenu = (target, pos) => {
     const row = target instanceof Element ? target.closest('.iplan-checklist-row') : null;
     if (!row) return;
@@ -602,7 +669,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
     const menu = new Menu();
     menu.addItem((mi) => mi.setTitle('Open habit note').setIcon('file-text').onClick(() => {
       const file = plugin.app.vault.getAbstractFileByPath(path);
-      if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
+      if (file instanceof TFile) void plugin.app.workspace.getLeaf('tab').openFile(file);
     }));
     menu.showAtPosition(pos);
   };
@@ -616,6 +683,7 @@ function renderHabitsBlock(plugin, occs, day, today, view) {
 
 // What a card says it is part of: a project (folder) or a habit (its
 // badge), else nothing. `part` is plugin.partOfItem's answer. Pure.
+/** @param {ItemPart | null | undefined} part */
 function cardPartLine(part) {
   if (!part || !part.name) return null;
   return part.kind === 'habit'
@@ -626,6 +694,7 @@ function cardPartLine(part) {
 // 1.12.1: on the board (Week and Day) a routine is one line, "8:00
 // Morning routine": dotted, neutral, its steps on its page (the tray
 // still shows them as a card). Pure.
+/** @param {RoutineOccurrence} occ */
 function routineRowModel(occ) {
   const routine = occ.routine || {};
   const kicker = routineKicker(occ);
@@ -640,6 +709,7 @@ function routineRowModel(occ) {
   };
 }
 
+/** @param {IcorPlannerPlugin} plugin @param {RoutineOccurrence} occ @param {CardView | null} [view] */
 function renderRoutineRow(plugin, occ, view) {
   const m = routineRowModel(occ);
   const doc = (view && view.contentEl && view.contentEl.ownerDocument) || document;
@@ -671,6 +741,7 @@ function renderRoutineRow(plugin, occ, view) {
 
 // The routine menu, shared by right-click and long-press. Skip writes an S
 // row for the day; Unskip and Reset delete the day's row.
+/** @param {IcorPlannerPlugin} plugin @param {RoutineOccurrence} occ @param {CardView | null | undefined} view @param {MenuPos} pos */
 function showRoutineMenu(plugin, occ, view, pos) {
   const menu = new Menu();
   const path = occ.routine.path;
@@ -696,8 +767,9 @@ function showRoutineMenu(plugin, occ, view, pos) {
 // has no place for one, so the cap goes into the item's own element when
 // there is one; the words never depend on it. 1.13.2 (ICOR-33): the kit's
 // quiet cap, small and muted, like a native menu's shortcut.
+/** @param {import('obsidian').MenuItem} mi @param {string} key */
 function menuKeyCap(mi, key) {
-  const dom = mi && (mi.dom || mi.domEl);
+  const dom = mi && (/** @type {import('obsidian').MenuItem & { dom?: HTMLElement, domEl?: HTMLElement }} */ (mi).dom || /** @type {import('obsidian').MenuItem & { dom?: HTMLElement, domEl?: HTMLElement }} */ (mi).domEl);
   if (!dom || typeof dom.appendChild !== 'function' || !dom.ownerDocument) return mi;
   const cap = dom.ownerDocument.createElement('span');
   cap.className = 'ik-key ik-key--quiet iplan-menu-cap';
@@ -715,10 +787,12 @@ const WEEKLY_GOAL_KEY = 'W';
 // the star and the link, how long, Speedy, open it; then Delete for your
 // own tasks or "Open in <app>" for synced ones. Every item with a key
 // shows it.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {CardView | null | undefined} view @param {MenuPos} pos */
 function showCardMenu(plugin, item, view, pos) {
   const menu = new Menu();
   const today = todayStr();
   // Every move says so, with Undo (1.12.0).
+  /** @param {string} day @param {string} said */
   const move = (day, said) => plugin.withUndo(item.path, said, () => plugin.planOn(item.path, day));
   menu.addItem((mi) => mi.setTitle('Today').setIcon('calendar-check')
     .onClick(() => move(today, 'Planned today.')));
@@ -746,7 +820,7 @@ function showCardMenu(plugin, item, view, pos) {
     menu.addItem((mi) => mi.setTitle(`Open ${item.linkedNote}`)
       .setIcon('file-symlink').onClick(() => {
         const file = linkedFileOf(plugin.app, item.linkedNoteTarget, item.path);
-        if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
+        if (file instanceof TFile) void plugin.app.workspace.getLeaf('tab').openFile(file);
         else new Notice(`No note named ${item.linkedNote} in this vault.`);
       }));
   }
@@ -786,7 +860,7 @@ function showCardMenu(plugin, item, view, pos) {
     menu.addItem((mi) => mi.setTitle('Open parent note')
       .setIcon('corner-left-up').onClick(() => {
         const file = plugin.app.vault.getAbstractFileByPath(parent.path);
-        if (file instanceof TFile) plugin.app.workspace.getLeaf('tab').openFile(file);
+        if (file instanceof TFile) void plugin.app.workspace.getLeaf('tab').openFile(file);
       }));
   }
   if (item.url && isSyncedSource(item.source)) {
@@ -810,6 +884,7 @@ function showCardMenu(plugin, item, view, pos) {
 const DURATION_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240];
 
 // How long a task takes: the choices above, or none.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {MenuPos} pos */
 function showDurationMenu(plugin, item, pos) {
   const menu = new Menu();
   for (const m of DURATION_CHOICES) {
@@ -822,6 +897,7 @@ function showDurationMenu(plugin, item, pos) {
 }
 
 // Priority, P1 (top) to P4, or none: the planner's rank 1 to 4 and 5.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {MenuPos} pos */
 function showPriorityMenu(plugin, item, pos) {
   const menu = new Menu();
   for (const p of [1, 2, 3, 4]) {
@@ -834,9 +910,11 @@ function showPriorityMenu(plugin, item, pos) {
 }
 
 // A due date: a deadline, apart from the day the task is planned on.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {MenuPos} pos */
 function showDueMenu(plugin, item, pos) {
   const today = todayStr();
   const menu = new Menu();
+  /** @param {string} title @param {string} icon @param {string} day */
   const pick = (title, icon, day) => menu.addItem((mi) => mi.setTitle(title).setIcon(icon)
     .setChecked(item.due === day).onClick(() => plugin.setItemField(item.path, 'due', day)));
   pick(`Today (${fmtDayNum(today)})`, 'calendar-check', today);
@@ -856,6 +934,7 @@ function showDueMenu(plugin, item, pos) {
 // Tap-to-plan: pick a day and half of the board's current week. The card
 // lands at the end of the lane (order = wall-clock ms, past every hand
 // order); the next drag renormalizes via orderForInsert.
+/** @param {IcorPlannerPlugin} plugin @param {BoardItem} item @param {CardView | null | undefined} view @param {MenuPos} pos */
 function showPlanMenu(plugin, item, view, pos) {
   const weekStart = (view && view.weekStart) || mondayOf(todayStr());
   const today = todayStr();
@@ -885,6 +964,7 @@ const PICK_A_DAY_LABEL = 'Pick a day...';
 // task cards in DOM order (the same order laneSequence() rendered them in), so
 // a task can be dropped above, between or below calendar events. Event chips
 // are never draggable; they only take part as positions.
+/** @param {HTMLElement} laneEl @param {(path: string, index: number) => unknown} onDrop */
 function wireDropLane(laneEl, onDrop) {
   const clearLine = () => laneEl.querySelectorAll('.iplan-drop-line').forEach((el) => el.remove());
   // Ghost cards (finished occurrences) sit after the live sequence and take
@@ -892,6 +972,7 @@ function wireDropLane(laneEl, onDrop) {
   // from the sequence the drop handler ranks over. A routine block IS in the
   // sequence, skipped (ghost) or not, so it is a position like an event chip.
   const cardsOf = () => Array.from(laneEl.querySelectorAll('.iplan-event, .iplan-card.iplan-routine, .iplan-routine-row, .iplan-card:not(.is-dragging):not(.is-ghost)'));
+  /** @param {number} y */
   const indexForY = (y) => {
     const cards = cardsOf();
     for (let i = 0; i < cards.length; i++) {

@@ -23,8 +23,32 @@ import { MANUAL_SOURCE } from '../sources/registry.js';
 // `manual-<base36 ms>-<6 base36 chars>`. Time-ordered so the ids sort the way
 // they were created, random-tailed so two entries in the same millisecond do
 // not collide. The caller may inject now/rand to make this deterministic.
+/**
+ * @typedef {object} ManualItemFrontmatter A new manual item's frontmatter, every field of the contract.
+ * @property {string} type
+ * @property {string} source
+ * @property {string} external_id
+ * @property {string} title
+ * @property {string} status
+ * @property {string | null} due
+ * @property {number} priority
+ * @property {string | null} url
+ * @property {string[]} tags
+ * @property {string | null} source_status
+ * @property {string | null} planned_day
+ * @property {'am' | 'pm' | null} planned_half
+ * @property {number} planned_order
+ * @property {boolean} weekly_goal
+ * @property {boolean} done_local
+ * @property {string | null} linked_note
+ * @property {number | null} duration_minutes
+ * @property {string} kind
+ * @property {string} created_at
+ */
+
+/** @param {number} [now] @param {() => number} [rand] */
 function manualExternalId(now, rand) {
-  const ms = Number.isFinite(now) ? now : Date.now();
+  const ms = Number.isFinite(now) ? /** @type {number} */ (now) : Date.now();
   const r = typeof rand === 'function' ? rand : Math.random;
   let tail = '';
   for (let i = 0; i < 6; i++) tail += Math.floor(r() * 36).toString(36);
@@ -38,6 +62,7 @@ function manualExternalId(now, rand) {
 //
 // `priority: 5` is written literally rather than left null. 5 is "no
 // priority"; see the coercion note in itemFromFrontmatter.
+/** @param {string} title @param {string} id @param {string} nowIso @returns {ManualItemFrontmatter} */
 function manualItemFrontmatter(title, id, nowIso) {
   return {
     type: 'planner-item',
@@ -73,7 +98,9 @@ function manualItemFrontmatter(title, id, nowIso) {
 // every field written, in that order, so the note on disk and the object
 // the tests read cannot drift apart (before 1.1.0 the note left out
 // linked_note). Strings are JSON-quoted where they are free text.
+/** @param {ManualItemFrontmatter} fm */
 function manualItemText(fm) {
+  /** @template T @param {T | null | undefined} x @returns {T | 'null'} */
   const v = (x) => (x === null || x === undefined ? 'null' : x);
   return [
     '---',

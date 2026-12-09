@@ -290,10 +290,10 @@ Object.assign(IcorPlannerPlugin.prototype, projectsViewPluginHalf);
 
 // 1.6.2: tooltips above, containers named without one (inkTooltips).
 for (const [Cls, rootOf] of [
-  [PlannerBoardView, (v) => v.contentEl], [PlannerTrayView, (v) => v.contentEl],
-  [PlannerProjectsView, (v) => v.contentEl], [PlannerWeekView, (v) => v.contentEl],
-  [SpeedyBatchModal, (v) => v.contentEl], [TaskDetail, (v) => v.host],
-  [RoutineDetail, (v) => v.host], [HabitDetail, (v) => v.host],
+  [PlannerBoardView, (/** @type {PlannerBoardView} */ v) => v.contentEl], [PlannerTrayView, (/** @type {PlannerTrayView} */ v) => v.contentEl],
+  [PlannerProjectsView, (/** @type {PlannerProjectsView} */ v) => v.contentEl], [PlannerWeekView, (/** @type {PlannerWeekView} */ v) => v.contentEl],
+  [SpeedyBatchModal, (/** @type {SpeedyBatchModal} */ v) => v.contentEl], [TaskDetail, (/** @type {TaskDetail} */ v) => v.host],
+  [RoutineDetail, (/** @type {RoutineDetail} */ v) => v.host], [HabitDetail, (/** @type {HabitDetail} */ v) => v.host],
 ]) withInkTooltips(Cls, rootOf);
 
 Object.assign(IcorPlannerPlugin.prototype, interfacePluginHalf);
@@ -304,7 +304,8 @@ module.exports = IcorPlannerPlugin;
 
 // Headless test surface (harmless in Obsidian; the test harness reaches the
 // internals through it instead of duplicating them).
-module.exports.__test = {
+/** @typedef {{ exports: { __test: Record<string, unknown> } }} PlannerModule This bundle's CommonJS module: the plugin, and the test surface beside it. */
+/** @type {PlannerModule} */ (module).exports.__test = {
   projectsBoard, projectRowOf, projectsStatusParts, projectStepOf, goalPickerRows, projectAddSpec, plannerNavItemOf, projectTaskDayText, pvDayText, goalGroupSub,
   OPERATIONS_PATH, PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, projectWorkState, ProjectsKeysModal,
   monthOf, addMonths, monthGrid, firstCountedDay, routineScheduledOn, routineDayState, habitDayState,
@@ -454,7 +455,7 @@ module.exports.__test = {
 };
 
 // 1.11.0: the Calendar lens, for its tests (a block of its own).
-Object.assign(module.exports.__test, {
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, {
   CAL_PX_PER_HOUR, CAL_OPEN_AT_MIN, CAL_SQUEEZE_MIN, CAL_RANGES, calendarEventKey, calendarDayBounds, calendarTimedEvents,
   calendarGaps, calendarAnchoredOrders, anchoredLaneCell, calendarAnchorOf, calendarGapAfter, calendarGapAt, calendarDayModel,
   calendarDaySignature, calendarDayModelCached, calendarEventLanes, calendarDropGap, calendarDropPreview, calendarDropPlan,
@@ -466,7 +467,7 @@ Object.assign(module.exports.__test, {
 });
 
 // 1.12.0: the interface overhaul, for its tests.
-Object.assign(module.exports.__test, {
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, {
   dayIndexOf, isWeekendDay, dayShortName, halfWord, pickerWhereText, weeklyGoalMissed, highlightPickerModel, highlightPickerPlan,
   weeklyGoalStatusText, weeklyGoalPips, qaGoalAndLink, resolveLinkQuery, parseAddLine, addLineChips,
   RAIL_LINE_PX, RAIL_HL_PX, RAIL_FLOOR_PX, RAIL_DIVIDER_PX, RAIL_GAP_PX, RAIL_PAD_PX, RAIL_OVER_PX,
@@ -476,31 +477,31 @@ Object.assign(module.exports.__test, {
 });
 
 // 1.12.1: the gaps against the mockup and the gold Highlight, for its tests.
-Object.assign(module.exports.__test, {
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, {
   goalsFirst, routineRowModel, renderRoutineRow, taskBadgeKind, TYPE_BADGES, cardPartLine, todayHighlightOf, calendarTitleOf, calendarRangeOf,
   addedNoticeText, fuzzyRanges, markedParts, railTitleLines, railHighlightMinPx, RAIL_HL_MAX_LINES, calendarRailWidthFor, calendarRailWidthPx,
   DAY_NAMES, RAIL_CHAR_PX, RAIL_TEXT_LINE_PX, BOARD_PAD_PX, BOARD_NARROW_PX, BOARD_COL_MIN_PX, BOARD_GAP_PX, BOARD_FOLD_PX, boardLayoutFor, boardDayIsQuiet, boardFocusDay,
 });
 
 // 1.18.0: Today, the tray and the week board brought to the INKLINERL mockups (ICOR-59), for their tests.
-Object.assign(module.exports.__test, {
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, {
   todayGroups, leftOverOrder, todayRowMeta, todayStatusParts, boardColumnKinds, boardColumnTracks, BOARD_OPEN_MIN_PX, BOARD_QUIET_PX,
   cardKindGlyph, typeBadgeEl, renderCard,
 });
 
 // 1.13.1: "Open today" opens today (ICOR-52).
-Object.assign(module.exports.__test, { boardShownOn });
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, { boardShownOn });
 // 1.25.0 (ICOR-83): the index the API and the views read.
-Object.assign(module.exports.__test, { PlannerIndex, indexedType, plannerItems, RECONCILE_MS, overdueSplit, monthBefore, fmtDayNumNear });
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, { PlannerIndex, indexedType, plannerItems, RECONCILE_MS, overdueSplit, monthBefore, fmtDayNumNear });
 
 // 1.23.6: "Go to the board (and back)" and the keyboard on the board's card (ICOR-79), for their tests.
-Object.assign(module.exports.__test, { boardLandingEl, boardFocusAdrift, boardEscGoesBack, boardBackKept, BOARD_LAND_HOLD_MS, BOARD_LAND_TICK_MS });
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, { boardLandingEl, boardFocusAdrift, boardEscGoesBack, boardBackKept, BOARD_LAND_HOLD_MS, BOARD_LAND_TICK_MS });
 
 // 1.17.0: the daily page's side (ICOR-64), for its tests.
-Object.assign(module.exports.__test, {
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, {
   SIDE_MIDDAY_DEFAULT, SIDE_LOAD_TIMEOUT_MS, SIDE_DECISION_HINTS, agendaBackTarget,
   PLANNER_PARTS, leftoverInContext, leftoverShownIn, pageRevealOpens, agendaLeftoverLineShown, agendaDueInToday, selectionAction, agendaPlacement, agendaStep, agendaHintsFor, AGENDA_KEYS, AGENDA_SEGMENTS, AGENDA_SEGMENT_LABELS, cxStateOf, cxStateWord, sideMiddayMin, sideAfterMidday, sideFoldDefaults, sideShortDay, sideNextMonday,
   sideMoveTarget, sideLoadText, sideStatusText, sideDayModel, sideSummaries, PLANNER_API_VERSION,
 });
 // 2.0.3: the edit API for ICOR Focus (src/interface/edit-api.js) and the picker's New project row.
-Object.assign(module.exports.__test, { EDIT_FIELDS, taskEditable, editAnchor, statusChoices, newProjectRow });
+Object.assign(/** @type {PlannerModule} */ (module).exports.__test, { EDIT_FIELDS, taskEditable, editAnchor, statusChoices, newProjectRow });

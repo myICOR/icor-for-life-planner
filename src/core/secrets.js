@@ -4,8 +4,26 @@ import { trimmed } from '../sources/registry.js';
 import { DEFAULT_SETTINGS } from './structure.js';
 import { normalizeCalendarFeed, calendarFeeds, migrateCalendarSettings } from '../sources/ics.js';
 
+/** @typedef {import('./structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {import('./structure.js').CalendarFeed} CalendarFeed */
+/**
+ * @typedef {Partial<PlannerSettings> & { icsUrl?: string, habitsFolder?: string }} StoredSettings The settings as data.json
+ *   holds them: any of the fields, and the keys of releases before (icsUrl before 0.8.0, habitsFolder before 0.10.0).
+ */
+/**
+ * @typedef {object} SecretHolder A store of secrets by id: Obsidian's keychain (app.secretStorage), the env file
+ *   (EnvFileStore) or data.json seen the same way (dataJsonStore).
+ * @property {(id: string) => string | null} getSecret
+ * @property {(id: string, value: string) => void | boolean | Promise<boolean>} setSecret the env file answers with its
+ *   write's own promise (true landed, false failed)
+ * @property {() => string[]} listSecrets
+ * @property {() => Promise<void>} [settle] once every queued write is on disk (the env file)
+ * @property {string} [error] the last read or write failure (the env file)
+ */
+
 // The path data.json names, adopted: the old default reads as the new one,
 // because nobody chose it; it was simply what every earlier release wrote.
+/** @param {unknown} v */
 function adoptEnvFilePath(v) {
   const p = normalizeEnvFilePath(v).path;
   return !p || p === LEGACY_ENV_FILE_PATH ? DEFAULT_ENV_FILE_PATH : p;
@@ -13,6 +31,7 @@ function adoptEnvFilePath(v) {
 
 // The older file the default path falls back to, or '' for a path the
 // member chose (that one is read as typed, with no fallback).
+/** @param {string | null | undefined} path */
 function legacyEnvFileFor(path) {
   return trimmed(path) === DEFAULT_ENV_FILE_PATH ? LEGACY_ENV_FILE_PATH : '';
 }
@@ -72,21 +91,26 @@ const SECRET_FIELDS = {
   outlookExpiresAt: 'outlook-expires-at',
   outlookAccount: 'outlook-account',
 };
-const SECRET_FIELD_NAMES = Object.keys(SECRET_FIELDS);
+/** @typedef {keyof typeof SECRET_FIELDS} SecretField A settings field that holds a secret. */
+const SECRET_FIELD_NAMES = /** @type {SecretField[]} */ (Object.keys(SECRET_FIELDS));
 
 // A store id in the alphabet the API accepts: lowercase, digits, dashes.
+/** @param {string | number | null | undefined} suffix */
 function secretKey(suffix) {
   const slug = String(suffix == null ? '' : suffix).toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
   return SECRET_KEY_PREFIX + (slug || 'unnamed');
 }
+/** @param {SecretField} field */
 function fieldSecretKey(field) {
   if (!SECRET_FIELDS[field]) throw new Error(`not a secret field: ${field}`);
   return secretKey(SECRET_FIELDS[field]);
 }
+/** @param {string} feedId */
 function calendarSecretKey(feedId) { return secretKey(`calendar-${feedId}`); }
 
 // Feature detection: the two methods this layer calls, and nothing else.
+/** @param {{ getSecret?: unknown, setSecret?: unknown } | null | undefined} storage */
 function secretStorageUsable(storage) {
   return !!(storage && typeof storage.getSecret === 'function' && typeof storage.setSecret === 'function');
 }
@@ -96,21 +120,26 @@ class SecretVault {
   // EnvFileStore (0.12.0); when it is given it IS the backend and the store
   // is ignored, because the selected backend is the only one read. There is
   // no fallback from one to the other: a fallback hides a misconfiguration.
+  /** @param {SecretHolder | null | undefined} storage @param {EnvFileStore | null} [env] */
   constructor(storage, env) {
-    this.env = secretStorageUsable(env) ? env : null;
-    this.storage = !this.env && secretStorageUsable(storage) ? storage : null;
+    /** @type {EnvFileStore | null} */
+    this.env = secretStorageUsable(env) ? /** @type {EnvFileStore} */ (env) : null;
+    /** @type {SecretHolder | null} */
+    this.storage = !this.env && secretStorageUsable(storage) ? /** @type {SecretHolder} */ (storage) : null;
   }
   get mode() { return this.env ? 'env-file' : (this.storage ? 'store' : 'data-json'); }
   // The settings value this vault answers to, or 'data-json' when neither
   // backend is there (an older Obsidian with the default setting).
   get backend() { return this.env ? 'env-file' : (this.storage ? 'secret-storage' : 'data-json'); }
   available() { return !!(this.env || this.storage); }
+  /** @returns {SecretHolder | null} */
   target() { return this.env || this.storage; }
   // true when a write is on disk by the time set() returns (the store, or
   // nothing). The env file writes through a queue, so there it is false and
   // only put() can say that the value is held.
   get immediate() { return !this.env; }
   // '' when absent, unreadable, or cleared; never null, never a throw.
+  /** @param {string} key @returns {string} */
   get(key) {
     const t = this.target();
     if (!t) return '';
@@ -123,17 +152,19 @@ class SecretVault {
   // writes nothing (the caller keeps it; put() moves it once the write has
   // landed). A clear still queues there: no caller blanks anything on its
   // answer, and a clear that fails leaves an old line, never a lost key.
+  /** @param {string} key @param {unknown} value @returns {boolean} */
   set(key, value) {
     const t = this.target();
     if (!t) return false;
     const v = trimmed(value);
     if (!v) return this.delete(key);
     if (!this.immediate) return false;
-    try { t.setSecret(key, v); return true; } catch { return false; }
+    try { void t.setSecret(key, v); return true; } catch { return false; }
   }
   // The same, awaited: resolves true only once the backend holds the value
   // (for the env file, once its own write reached disk without an error).
   // Never rejects.
+  /** @param {string} key @param {unknown} value @returns {Promise<boolean>} */
   async put(key, value) {
     const t = this.target();
     if (!t) return false;
@@ -142,25 +173,29 @@ class SecretVault {
     if (this.immediate) return this.set(key, v);
     try { return (await t.setSecret(key, v)) === true; } catch { return false; }
   }
+  /** @param {string} key @returns {boolean} */
   delete(key) {
     const t = this.target();
     if (!t) return false;
     if (this.get(key) === '') return true;
-    try { t.setSecret(key, ''); return true; } catch { return false; }
+    try { void t.setSecret(key, ''); return true; } catch { return false; }
   }
   // Resolves once every write the env file has queued is on disk. A store
   // write is synchronous, so there the promise is already settled.
+  /** @returns {Promise<void>} */
   settle() { return this.env && typeof this.env.settle === 'function' ? this.env.settle() : Promise.resolve(); }
 }
 
 // The address of one feed: the entry's own url when it has one (data-json
 // mode, or a feed already resolved by withSecrets), else the store's.
 // Every reader of a feed address goes through here.
+/** @param {{ id?: string, url?: string } | null | undefined} feed @param {SecretVault | null} [vault] @returns {string} */
 function feedUrl(feed, vault) {
   const v = trimmed(feed && feed.url);
   if (v || !vault || !vault.available() || !feed || !feed.id) return v;
   return vault.get(calendarSecretKey(feed.id));
 }
+/** @param {{ id?: string, url?: string }} feed @param {unknown} value @param {SecretVault | null | undefined} vault */
 function setFeedUrl(feed, value, vault) {
   const v = trimmed(value);
   if (feed && feed.id && vault && vault.available() && vault.set(calendarSecretKey(feed.id), v)) {
@@ -170,11 +205,13 @@ function setFeedUrl(feed, value, vault) {
   feed.url = v;
   return false;
 }
+/** @param {{ id?: string } | null | undefined} feed @param {SecretVault | null | undefined} vault */
 function forgetFeedSecret(feed, vault) {
   if (feed && feed.id && vault) vault.delete(calendarSecretKey(feed.id));
 }
 
 // One secret-typed settings field, read and written through the layer.
+/** @param {StoredSettings | null | undefined} settings @param {SecretVault | null | undefined} vault @param {SecretField} field */
 function readSecret(settings, vault, field) {
   const v = trimmed(settings && settings[field]);
   if (v || !vault || !vault.available()) return v;
@@ -184,6 +221,7 @@ function readSecret(settings, vault, field) {
 // In env-file mode a value stays in the field (set() answers false there)
 // until persistSettings moves it through migrateSecretsSettled; the caller
 // that needs the move now asks for a save.
+/** @param {StoredSettings} settings @param {SecretVault | null | undefined} vault @param {SecretField} field @param {unknown} value */
 function writeSecret(settings, vault, field, value) {
   const v = trimmed(value);
   if (vault && vault.available() && vault.set(fieldSecretKey(field), v)) {
@@ -201,8 +239,11 @@ function writeSecret(settings, vault, field, value) {
 // dropped in both modes: the calendar migration has already turned it into
 // the first feed, and a second copy of a credential is one more to leak.
 // Returns { changed, moved }. Idempotent: a second call moves nothing.
+/** @param {StoredSettings | null | undefined} settings @param {SecretVault | null | undefined} vault @returns {{ changed: boolean, moved: string[] }} */
 function migrateSecrets(settings, vault) {
+  /** @type {StoredSettings} */
   const s = settings || {};
+  /** @type {string[]} */
   const moved = [];
   let changed = false;
   if (Object.prototype.hasOwnProperty.call(s, 'icsUrl')) { delete s.icsUrl; changed = true; }
@@ -232,7 +273,9 @@ function migrateSecrets(settings, vault) {
 }
 
 // Whether the settings object still carries a secret in any field or feed.
+/** @param {StoredSettings | null | undefined} settings */
 function settingsHoldSecrets(settings) {
+  /** @type {StoredSettings} */
   const s = settings || {};
   if (SECRET_FIELD_NAMES.some((field) => trimmed(s[field]))) return true;
   // Through the accessor: with no vault given it answers the entry's own address.
@@ -244,14 +287,17 @@ function settingsHoldSecrets(settings) {
 // through put(), and its field is blanked only once that write is on disk.
 // A value whose write failed stays where it was, so a save that follows
 // writes it back to data.json rather than nowhere. Same result shape.
+/** @param {StoredSettings | null | undefined} settings @param {SecretVault | null | undefined} vault */
 async function migrateSecretsSettled(settings, vault) {
   const r = migrateSecrets(settings, vault);
   if (!vault || !vault.available() || vault.immediate) return r;
+  /** @type {StoredSettings} */
   const s = settings || {};
+  /** @type {Array<{ obj: Record<string, unknown>, prop: string, name: string, key: string, value: string }>} */
   const slots = [];
   for (const field of SECRET_FIELD_NAMES) {
     const v = trimmed(s[field]);
-    if (v) slots.push({ obj: s, prop: field, name: field, key: fieldSecretKey(field), value: v });
+    if (v) slots.push({ obj: /** @type {Record<string, unknown>} */ (s), prop: field, name: field, key: fieldSecretKey(field), value: v });
   }
   if (Array.isArray(s.calendars)) {
     s.calendars.forEach((f, i) => {
@@ -259,7 +305,7 @@ async function migrateSecretsSettled(settings, vault) {
       const v = trimmed(f.url);
       if (!v) return;
       if (!f.id) f.id = normalizeCalendarFeed(f, i).id;
-      slots.push({ obj: f, prop: 'url', name: `calendar:${f.id}`, key: calendarSecretKey(f.id), value: v });
+      slots.push({ obj: /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (f)), prop: 'url', name: `calendar:${f.id}`, key: calendarSecretKey(f.id), value: v });
     });
   }
   // Every write queued first, then each awaited in order: the queue lands
@@ -278,8 +324,13 @@ async function migrateSecretsSettled(settings, vault) {
 // The settings with every secret filled back in: a shallow copy, so the
 // `_shadow` map inside is the live one. In data-json mode the copy is the
 // settings as they are. Only ever handed to readers; never saved.
+/**
+ * @template {StoredSettings} S
+ * @param {S | null | undefined} settings @param {SecretVault | null | undefined} vault
+ * @returns {S}
+ */
 function withSecrets(settings, vault) {
-  const s = Object.assign({}, settings || {});
+  const s = /** @type {S} */ (Object.assign({}, settings || {}));
   // Hidden links back to what the copy was made from, for the one writer
   // that runs inside a connector (a rotated Outlook refresh token,
   // saveOutlookTokens): a write must land in the store, or in the settings
@@ -307,7 +358,9 @@ function withSecrets(settings, vault) {
 // The value is carried over once and the old key dropped; a data.json that
 // already has the new key keeps it. Same object back when there is nothing
 // to do, so `changed` stays honest.
+/** @param {StoredSettings | null | undefined} raw @returns {StoredSettings} */
 function migrateHabitSettings(raw) {
+  /** @type {StoredSettings} */
   const s = raw && typeof raw === 'object' ? raw : {};
   if (!Object.prototype.hasOwnProperty.call(s, 'habitsFolder')) return s;
   const out = Object.assign({}, s);
@@ -320,14 +373,17 @@ function migrateHabitSettings(raw) {
 // 1.7.0 it was on by default, so a saved data.json without the key (one
 // written before the switch existed) meant on, and stays on. A saved value
 // is always kept as it is. Pure.
+/** @param {StoredSettings | null | undefined} raw @returns {{ pushEdits?: boolean }} */
 function pushEditsKept(raw) {
+  /** @type {StoredSettings} */
   const r = raw && typeof raw === 'object' ? raw : {};
   if (Object.prototype.hasOwnProperty.call(r, 'pushEdits')) return { pushEdits: r.pushEdits };
   return Object.keys(r).length ? { pushEdits: true } : {};
 }
 
+/** @param {unknown} loaded @param {SecretVault | null | undefined} vault */
 function adoptSettings(loaded, vault) {
-  const raw = loaded && typeof loaded === 'object' ? loaded : {};
+  const raw = /** @type {StoredSettings} */ (loaded && typeof loaded === 'object' ? loaded : {});
   const migrated = migrateHabitSettings(migrateCalendarSettings(raw));
   const secrets = migrateSecrets(migrated, vault);
   // A backend that takes a value only through put() (the env file) leaves
@@ -344,6 +400,7 @@ function adoptSettings(loaded, vault) {
 // never called the operating system's own store, because it is not one: an
 // encrypted blob per vault on desktop, a per-device native store on mobile,
 // in both cases outside the vault and outside data.json.
+/** @param {string} mode @param {boolean | undefined} secretsInStore @param {string | null | undefined} envPath */
 function secretsNoteText(mode, secretsInStore, envPath) {
   if (mode === 'env-file') return `Secrets are stored in the env file at ${trimmed(envPath) || DEFAULT_ENV_FILE_PATH} (inside the vault, one KEY=value line each; a folder whose name starts with a dot is hidden from Obsidian's file list). Only that file is read while it is selected; Obsidian's keychain is not consulted.`;
   if (mode === 'store') return 'Secrets are stored in Obsidian\'s keychain (Settings, General, Keychain): outside the vault and outside data.json, so they are never synced or committed with your notes.';
@@ -370,12 +427,16 @@ function secretsNoteText(mode, secretsInStore, envPath) {
 const SECRETS_BACKENDS = ['secret-storage', 'env-file'];
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_LINE_RE = /^(\s*)(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
+/** @type {Record<string, string>} */
 const BACKEND_LABELS = { 'secret-storage': 'Obsidian\'s keychain', 'env-file': 'the env file', 'data-json': 'this plugin\'s data.json' };
 
+/** @param {unknown} v @returns {'env-file' | 'secret-storage'} */
 function normalizeSecretsBackend(v) { return v === 'env-file' ? 'env-file' : 'secret-storage'; }
+/** @param {string} backend */
 function secretsBackendLabel(backend) { return BACKEND_LABELS[backend] || BACKEND_LABELS['data-json']; }
 
 // A vault-relative file path: forward slashes, no leading slash, no `..`.
+/** @param {unknown} v @returns {{ ok: boolean, path: string, error: string }} */
 function normalizeEnvFilePath(v) {
   const raw = trimmed(v).replace(/\\/g, '/');
   if (!raw) return { ok: false, path: '', error: `Enter a path inside the vault, for example ${DEFAULT_ENV_FILE_PATH}.` };
@@ -389,6 +450,7 @@ function normalizeEnvFilePath(v) {
 // The env key for a store id: the suffix after the plugin prefix in upper
 // snake case (todoist-token becomes TODOIST_TOKEN). A calendar feed's
 // address keeps a PLANNER_ prefix, because the feed id is the member's own.
+/** @param {string | null | undefined} secretId */
 function envKeyFor(secretId) {
   const id = String(secretId == null ? '' : secretId);
   const suffix = id.startsWith(SECRET_KEY_PREFIX) ? id.slice(SECRET_KEY_PREFIX.length) : id;
@@ -398,7 +460,9 @@ function envKeyFor(secretId) {
   return key;
 }
 
+/** @param {string | null | undefined} text @returns {Record<string, string>} */
 function parseEnvText(text) {
+  /** @type {Record<string, string>} */
   const out = {};
   for (const raw of String(text == null ? '' : text).split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
@@ -416,6 +480,7 @@ function parseEnvText(text) {
 }
 
 // The line the plugin writes: bare, unquoted; a value cannot carry a line break.
+/** @param {string} key @param {string | null | undefined} value */
 function envLineFor(key, value) {
   if (!ENV_KEY_RE.test(String(key))) throw new Error('not an env key');
   return `${key}=${String(value == null ? '' : value).replace(/[\r\n]+/g, '')}`;
@@ -427,6 +492,7 @@ function envLineFor(key, value) {
 // byte that came in. The same text back when nothing has to change: the
 // line already reads so, or the key is absent and the value is empty (an
 // empty value is never appended; clearing a present key leaves `KEY=`).
+/** @param {string | null | undefined} text @param {string} key @param {string | null | undefined} value */
 function upsertEnvLine(text, key, value) {
   const src = String(text == null ? '' : text);
   const line = envLineFor(key, value);
@@ -446,7 +512,8 @@ function upsertEnvLine(text, key, value) {
 }
 
 // A failure sentence that cannot carry a value: the error's message only.
-function envErrorText(e) { return trimmed(e && e.message ? e.message : e) || 'unknown error'; }
+/** @param {unknown} e */
+function envErrorText(e) { return trimmed(e && /** @type {{ message?: unknown }} */ (e).message ? /** @type {{ message?: unknown }} */ (e).message : e) || 'unknown error'; }
 
 // The env file seen through the store interface (getSecret, setSecret,
 // listSecrets), so SecretVault wraps it exactly like Obsidian's store. Reads
@@ -467,6 +534,7 @@ function envErrorText(e) { return trimmed(e && e.message ? e.message : e) || 'un
 // it over once, on request; trashLegacy() moves the old copy to the trash,
 // on request. Neither ever runs by itself.
 class EnvFileStore {
+  /** @param {import('obsidian').DataAdapter | null | undefined} adapter @param {string | null | undefined} path @param {string} [fallback] */
   constructor(adapter, path, fallback) {
     this.adapter = adapter || null;
     this.path = trimmed(path) || DEFAULT_ENV_FILE_PATH;
@@ -475,17 +543,21 @@ class EnvFileStore {
     this.active = this.path;
     this.onLegacy = false;
     this.legacyExists = false;
+    /** @type {Record<string, string>} */
     this.values = {};
     this.loaded = false;
     this.exists = false;
     this.error = '';
+    /** @type {Promise<unknown>} */
     this._chain = Promise.resolve();
+    /** @type {Record<string, { key: string, value: string }>} */
     this._latest = {}; // key -> the most recent write of it, for the revert
   }
   // Is there a file at p? An adapter without exists() is trusted for the
   // configured path only; an exists() that throws counts as present for
   // the configured path (the read then reports the error) and as absent
   // for the fallback (which is never worth an error of its own).
+  /** @param {string} p @returns {Promise<boolean>} */
   async _has(p) {
     if (!this.adapter) return false;
     if (typeof this.adapter.exists !== 'function') return p === this.path;
@@ -509,6 +581,7 @@ class EnvFileStore {
   }
   // The folder a file sits in, made when it is missing (the system folder of
   // a vault made before 0.17.0, say). The adapter's mkdir makes every level.
+  /** @param {string} p */
   async _ensureParent(p) {
     const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     if (!dir || !this.adapter || typeof this.adapter.mkdir !== 'function') return;
@@ -569,11 +642,13 @@ class EnvFileStore {
     await this._resolve();
     return gone;
   }
+  /** @param {string} id @returns {string | null} */
   getSecret(id) {
     const k = envKeyFor(id);
     return Object.prototype.hasOwnProperty.call(this.values, k) ? this.values[k] : null;
   }
   listSecrets() { return Object.keys(this.values); }
+  /** @param {string} id @param {string | null | undefined} value @returns {Promise<boolean>} */
   setSecret(id, value) {
     const k = envKeyFor(id);
     const v = String(value == null ? '' : value).replace(/[\r\n]+/g, '');
@@ -584,6 +659,7 @@ class EnvFileStore {
     this._chain = write.then(() => undefined);
     return write;
   }
+  /** @param {{ key: string, value: string }} w */
   async _flush(w) {
     this.error = '';
     let cur = null;
@@ -605,24 +681,29 @@ class EnvFileStore {
   // key: the bytes read just before the write, or nothing when even the
   // read failed (load() would answer the same). A later write of the same
   // key that is still queued answers for itself, so it is left alone.
+  /** @param {{ key: string, value: string }} w @param {string | null} cur */
   _revert(w, cur) {
     if (this._latest[w.key] !== w) return;
     const disk = cur == null ? {} : parseEnvText(cur);
     if (Object.prototype.hasOwnProperty.call(disk, w.key)) this.values[w.key] = disk[w.key];
     else delete this.values[w.key];
   }
-  settle() { return this._chain; }
+  /** @returns {Promise<void>} */
+  settle() { return /** @type {Promise<void>} */ (this._chain); }
 }
 
 // The settings object seen through the same interface, so a value still in
 // data.json can be moved like any other. An id resolves to its field or to
 // the calendar entry it names; anything else is unknown (null, no write).
+/** @param {StoredSettings | null | undefined} settings @returns {SecretHolder} */
 function dataJsonStore(settings) {
+  /** @type {StoredSettings} */
   const s = settings || {};
+  /** @type {(id: string) => { obj: Record<string, unknown>, prop: string } | null} */
   const slot = (id) => {
-    for (const field of SECRET_FIELD_NAMES) if (fieldSecretKey(field) === id) return { obj: s, prop: field };
+    for (const field of SECRET_FIELD_NAMES) if (fieldSecretKey(field) === id) return { obj: /** @type {Record<string, unknown>} */ (s), prop: field };
     for (const f of (Array.isArray(s.calendars) ? s.calendars : [])) {
-      if (f && typeof f === 'object' && f.id && calendarSecretKey(f.id) === id) return { obj: f, prop: 'url' };
+      if (f && typeof f === 'object' && f.id && calendarSecretKey(f.id) === id) return { obj: /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (f)), prop: 'url' };
     }
     return null;
   };
@@ -635,11 +716,14 @@ function dataJsonStore(settings) {
 
 // Which backends hold a value for one id. `holders` maps a backend name to
 // a store-like object, or null when that backend is not there.
+/** @param {string} id @param {Record<string, SecretHolder | null | undefined> | null | undefined} holders @returns {string[]} */
 function secretPresence(id, holders) {
+  /** @type {string[]} */
   const out = [];
   for (const name of Object.keys(holders || {})) {
     const h = holders[name];
     if (!h) continue;
+    /** @type {string | null} */
     let v = null;
     try { v = h.getSecret(id); } catch { v = null; }
     if (trimmed(v)) out.push(name);
@@ -651,17 +735,18 @@ function secretPresence(id, holders) {
 // source is blanked only after the target holds the value: for the env file
 // that means after its write reached disk without an error. false when the
 // source has nothing or the target refused; the source is then untouched.
+/** @param {string} id @param {SecretHolder | null | undefined} from @param {SecretHolder | null | undefined} to */
 async function moveSecret(id, from, to) {
   if (!from || !to || from === to) return false;
   let v = '';
   try { v = trimmed(from.getSecret(id)); } catch { v = ''; }
   if (!v) return false;
-  try { to.setSecret(id, v); } catch { return false; }
+  try { void to.setSecret(id, v); } catch { return false; }
   if (typeof to.settle === 'function') {
     await to.settle();
     if (to.error) return false;
   }
-  try { from.setSecret(id, ''); } catch { /* the target holds it; the status row shows both until the source is cleared */ }
+  try { void from.setSecret(id, ''); } catch { /* the target holds it; the status row shows both until the source is cleared */ }
   if (typeof from.settle === 'function') await from.settle();
   return true;
 }
@@ -677,11 +762,14 @@ const SECRET_SLOT_LABELS = {
   outlookRefreshToken: 'Outlook refresh token',
   outlookAccessToken: 'Outlook access token',
 };
+/** @type {Partial<Record<SecretField, SecretField[]>>} */
 const SECRET_SLOT_COMPANIONS = { outlookAccessToken: ['outlookExpiresAt', 'outlookAccount'] };
+/** @typedef {{ id: string, label: string, envKey: string, ids: string[] }} SecretSlot A row of the settings tab's key list. */
+/** @param {StoredSettings | null | undefined} settings @returns {SecretSlot[]} */
 function secretSlots(settings) {
-  const slots = Object.keys(SECRET_SLOT_LABELS).map((field) => {
+  const slots = /** @type {Array<keyof typeof SECRET_SLOT_LABELS>} */ (Object.keys(SECRET_SLOT_LABELS)).map((field) => {
     const id = fieldSecretKey(field);
-    return { id, label: SECRET_SLOT_LABELS[field], envKey: envKeyFor(id), ids: [field].concat(SECRET_SLOT_COMPANIONS[field] || []).map(fieldSecretKey) };
+    return { id, label: SECRET_SLOT_LABELS[field], envKey: envKeyFor(id), ids: /** @type {SecretField[]} */ ([field]).concat(SECRET_SLOT_COMPANIONS[field] || []).map(fieldSecretKey) };
   });
   for (const f of calendarFeeds(settings)) {
     if (!f || !f.id || f.kind === 'graph') continue;
@@ -693,6 +781,7 @@ function secretSlots(settings) {
 
 // One key's status line: where a value exists, and whether the copy in the
 // selected backend is the one in use.
+/** @param {string[]} present @param {string} selected */
 function secretStatusText(present, selected) {
   const names = present.map(secretsBackendLabel);
   if (!names.length) return 'Not set.';

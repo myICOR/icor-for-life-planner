@@ -17,6 +17,28 @@ import { weeklyGoalsIn, highlightGoalOn } from '../projects/weekly-goals.js';
 import { WEEKDAY_SHORT, dayIndexOf, weeklyGoalMissed } from '../interface/parts.js';
 import { plannerItems } from '../model/vault-index.js';
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {Frontmatter[string]} FmValue A frontmatter value as Obsidian read it. */
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {'speedy' | 'task'} ItemKind */
+/** @typedef {Record<string, FmValue>} ApiInput An object another plugin hands the API (plugin.js ApiInput): plain values, each checked before it is read. */
+/** @typedef {{ id?: FmValue, name?: FmValue, start?: FmValue, minutes?: FmValue }} SpeedyBlockIn A block as data.json or a caller has it, before normalizeSpeedyBlocks. */
+/** @typedef {import('../core/structure.js').SpeedyBlock} SpeedyBlock */
+/**
+ * @typedef {object} SpeedyDayBlock A shallow-work block of one day: a routine that holds Speedies, or a block of the settings.
+ * @property {string} id `routine:<path>` or `block:<id>`
+ * @property {string} name
+ * @property {string} start HH:MM
+ * @property {number} minutes
+ * @property {'routine' | 'block'} kind
+ */
+/** @template {BoardItem} T @typedef {{ block: SpeedyDayBlock, items: T[], minutes: number, open: number }} SpeedyBucket A block's Speedies on a day. */
+/** @typedef {ReturnType<typeof daySummary>} DaySummary */
+/** @typedef {{ b: string } | { over: string }} StatusPart A bold amount, or the over-capacity words, in the Today status line. */
+/** @typedef {{ cls: string, icon?: string, text?: string, title?: string }} RowMetaPart One piece of a Today row's meta. */
+
 /* ========================================================================== *
  * Speedies (1.4.0): Tasks and Speedies, the day's workload, shallow-work blocks
  *
@@ -39,10 +61,12 @@ const SPEEDY_MAX_MINUTES = 15;
 const DAY_ITEMS_MIN = 7;
 const DAY_ITEMS_MAX = 10;
 
+/** @param {FmValue} tags */
 function hasSpeedyLabel(tags) {
   return Array.isArray(tags) && tags.some((t) => String(t == null ? '' : t).trim().toLowerCase().replace(/^#/, '') === SPEEDY_LABEL);
 }
 // What a note says it is: its `kind`, else the source's label, else a Task.
+/** @param {FmValue} raw @param {FmValue} tags @returns {ItemKind} */
 function itemKindOf(raw, tags) {
   const k = String(raw == null ? '' : raw).trim().toLowerCase();
   if (k === 'speedy' || k === 'task') return k;
@@ -50,6 +74,7 @@ function itemKindOf(raw, tags) {
 }
 // What a typed line makes: a Speedy when it says "speedy" or takes under 15
 // minutes, else a Task.
+/** @param {{ kind?: string | null, duration?: FmValue, durationMinutes?: FmValue } | null | undefined} p @returns {ItemKind} */
 function kindOfParsed(p) {
   if (!p) return 'task';
   if (p.kind === 'speedy') return 'speedy';
@@ -60,6 +85,7 @@ function kindOfParsed(p) {
 }
 // After a sync: the kind the source's label now says, when the label was
 // added or taken off there since the note's last pull; null when unchanged.
+/** @param {FmValue} priorTags @param {FmValue} sourceTags @returns {ItemKind | null} */
 function kindAfterSync(priorTags, sourceTags) {
   const before = hasSpeedyLabel(priorTags);
   const after = hasSpeedyLabel(sourceTags);
@@ -67,6 +93,7 @@ function kindAfterSync(priorTags, sourceTags) {
   return after ? 'speedy' : 'task';
 }
 // The source's labels with the speedy label on or off, the rest as they were.
+/** @param {FmValue} tags @param {boolean} on */
 function tagsWithSpeedy(tags, on) {
   const rest = (Array.isArray(tags) ? tags : []).filter((t) => !hasSpeedyLabel([t]));
   return on ? [...rest, SPEEDY_LABEL] : rest;
@@ -75,6 +102,7 @@ function tagsWithSpeedy(tags, on) {
 /* ---- the day's workload ---- */
 
 // "5 h 05 min", "45 min", "2 h": the time card's long form.
+/** @param {number | string | null | undefined} min */
 function fmtDurationLong(min) {
   const n = Math.max(0, Math.round(Number(min) || 0));
   const h = Math.floor(n / 60);
@@ -84,6 +112,7 @@ function fmtDurationLong(min) {
 }
 // A day's work: the minutes of its Tasks (deep) and Speedies (shallow), the
 // number of things on it, against what a day holds.
+/** @param {ReadonlyArray<BoardItem | null | undefined> | null | undefined} items @param {string} day @param {number | null | undefined} capacityHours */
 function daySummary(items, day, capacityHours) {
   let deep = 0;
   let shallow = 0;
@@ -99,6 +128,7 @@ function daySummary(items, day, capacityHours) {
   return { minutes, deep, shallow, count, capacity, over: capacity > 0 && minutes > capacity, crowded: count > DAY_ITEMS_MAX };
 }
 // The same for a set of tasks without a day (a project's open tasks).
+/** @param {ReadonlyArray<BoardItem | null | undefined> | null | undefined} items */
 function workSummary(items) {
   let deep = 0;
   let shallow = 0;
@@ -111,13 +141,16 @@ function workSummary(items) {
   }
   return { minutes: deep + shallow, deep, shallow, count };
 }
+/** @param {import('../model/quick-add.js').DaySplitSummary} sum */
 function summarySplitText(sum) {
   return `Deep work ${fmtDuration(sum.deep)} in Tasks, shallow work ${fmtDuration(sum.shallow)} in Speedies, ${sum.count} thing${sum.count === 1 ? '' : 's'} (a day holds ${DAY_ITEMS_MIN} to ${DAY_ITEMS_MAX})`;
 }
+/** @param {number} n */
 function countNoteText(n) {
   return `${n} things on one day. A day holds ${DAY_ITEMS_MIN} to ${DAY_ITEMS_MAX}, Speedies included: move some to another day.`;
 }
 // The time card of the Today list, as data.
+/** @param {DaySummary} sum */
 function timeCardModel(sum) {
   const fill = sum.capacity > 0 ? Math.min(100, Math.round((sum.minutes / sum.capacity) * 100)) : 0;
   return {
@@ -135,13 +168,16 @@ function timeCardModel(sum) {
 // A routine holds Speedies when its note says `speedies: true`; without
 // it, a morning or an afternoon routine does (the two shallow-work blocks
 // of the ICOR day) and an evening one does not.
+/** @param {{ speedies?: FmValue } | null | undefined} fm @param {string | null | undefined} routineType @returns {boolean} */
 function routineHoldsSpeedies(fm, routineType) {
   if (fm && fm.speedies === true) return true;
   if (fm && fm.speedies === false) return false;
   return routineType === 'morning' || routineType === 'afternoon';
 }
 // The blocks of the settings (speedyBlocks): { id, name, start, minutes }.
+/** @param {Array<SpeedyBlockIn | null | undefined> | null | undefined} raw @returns {SpeedyBlock[]} */
 function normalizeSpeedyBlocks(raw) {
+  /** @type {SpeedyBlock[]} */
   const out = [];
   const seen = new Set();
   for (const b of Array.isArray(raw) ? raw : []) {
@@ -157,14 +193,20 @@ function normalizeSpeedyBlocks(raw) {
 }
 // A new block from one typed line: "16:30 30m", "Speedies after lunch 13:30 45m".
 // The length is 30 minutes when the line names none.
+/** @param {string | null | undefined} text @param {string} [id] @returns {SpeedyBlock | null} */
 function speedyBlockFromText(text, id) {
   const words = String(text == null ? '' : text).trim().split(/\s+/).filter(Boolean);
+  /** @type {string | null} */
   let start = null;
+  /** @type {number | null} */
   let minutes = null;
+  /** @type {string[]} */
   const rest = [];
   for (const w of words) {
+    /** @type {string | null} */
     const hm = start == null ? normalizeHM(w.replace(/[.,]$/, '')) : null;
     if (hm) { start = hm; continue; }
+    /** @type {number | null} */
     const d = minutes == null ? qaDurationOf(w.toLowerCase()) : null;
     if (d != null) { minutes = d; continue; }
     rest.push(w);
@@ -174,7 +216,9 @@ function speedyBlockFromText(text, id) {
 }
 // The shallow-work blocks of a day: its routines that hold Speedies (not
 // skipped), and the blocks of the settings, in time order.
+/** @param {ReadonlyArray<RoutineOccurrence | null | undefined> | null | undefined} routineOccs @param {Array<SpeedyBlockIn | null | undefined> | null | undefined} custom @returns {SpeedyDayBlock[]} */
 function speedyBlocksFor(routineOccs, custom) {
+  /** @type {SpeedyDayBlock[]} */
   const out = [];
   for (const o of routineOccs || []) {
     if (!o || !o.routine || o.skipped) continue;
@@ -191,15 +235,16 @@ function speedyBlocksFor(routineOccs, custom) {
 // ("block:…", "routine:…"), its name (any case, when one block has it),
 // its start ("16:30") or both ("Speedies, 16:30", "Speedies 16:30").
 // Null when no block of the day answers, or the name is not one block's.
+/** @template {{ id: string | null, name: string, start: string }} B @param {ReadonlyArray<B> | null | undefined} blocks @param {FmValue} want @returns {B | null} */
 function speedyBlockMatch(blocks, want) {
   const list = blocks || [];
   const w = String(want == null ? '' : want).trim();
   if (!w) return null;
   const byId = list.find((b) => b.id === w);
   if (byId) return byId;
-  const norm = (x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const hm = (x) => { const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(x).trim()); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
-  const one = (hits) => (hits.length === 1 ? hits[0] : null);
+  const norm = (/** @type {string | null | undefined} */ x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const hm = (/** @type {string} */ x) => { const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(x).trim()); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
+  const one = (/** @type {B[]} */ hits) => (hits.length === 1 ? hits[0] : null);
   const at = hm(w);
   if (at) return one(list.filter((b) => b.start === at));
   const both = /^(.*?)[,\s]+(\d{1,2}[:.]\d{2})$/.exec(w);
@@ -213,6 +258,7 @@ function speedyBlockMatch(blocks, want) {
 // 1.6.1: a block as Do my Speedies heads it: "Speedies, 16:30" for a block
 // that is itself called Speedies (never "Speedies · Speedies, 16:30"),
 // "Speedies · Morning routine, 07:00" for a routine that holds Speedies.
+/** @param {{ name?: string | null, start?: string | null } | null | undefined} block */
 function speedyBatchHeading(block) {
   if (!block) return 'Speedies, not in a block yet';
   const name = String(block.name || '').trim();
@@ -221,6 +267,7 @@ function speedyBatchHeading(block) {
 }
 // 1.6.3 (R6): a block with the default name ("Speedies", "Speedies 16:30",
 // what New Speedy block gives one without a name of its own).
+/** @param {{ name?: string | null, kind?: string } | null | undefined} block */
 function speedyBlockDefaultName(block) {
   return !!block && block.kind !== 'routine' && /^speedies(\s+\d{1,2}[:.]\d{2})?$/i.test(String(block.name || '').trim());
 }
@@ -229,6 +276,7 @@ function speedyBlockDefaultName(block) {
 // a block of your own name and a routine keep their name and show their
 // start ("Morning routine", "07:00 · 15m of 60m"). `label` names the block
 // for a screen reader.
+/** @param {SpeedyDayBlock} block @param {number} minutes */
 function speedyBucketHead(block, minutes) {
   const amount = `${minutes ? fmtDuration(minutes) : '0m'} of ${fmtDuration(block.minutes)}`;
   if (speedyBlockDefaultName(block)) return { name: `${block.start} block`, when: `\u00b7 ${amount}`, label: `${block.start} block` };
@@ -236,6 +284,7 @@ function speedyBucketHead(block, minutes) {
 }
 
 // 1.6.1: where Do my Speedies starts: the first open Speedy, never a done one.
+/** @param {ReadonlyArray<BoardItem> | null | undefined} items */
 function speedyBatchStart(items) {
   const i = (items || []).findIndex((it) => !isDone(it));
   return i >= 0 ? i : 0;
@@ -243,10 +292,16 @@ function speedyBatchStart(items) {
 
 // The day's Speedies in their blocks, and the ones not in a block yet. A
 // Speedy whose block is not there today waits with the loose ones.
+/**
+ * @template {BoardItem} T
+ * @param {ReadonlyArray<T | null | undefined> | null | undefined} items @param {string} day @param {ReadonlyArray<SpeedyDayBlock> | null | undefined} blocks
+ * @returns {{ buckets: SpeedyBucket<T>[], loose: T[] }}
+ */
 function speedyBuckets(items, day, blocks) {
-  const buckets = (blocks || []).map((block) => ({ block, items: [], minutes: 0, open: 0 }));
+  const buckets = (blocks || []).map((block) => /** @type {SpeedyBucket<T>} */ ({ block, items: [], minutes: 0, open: 0 }));
+  /** @type {T[]} */
   const loose = [];
-  const order = (a, b) => (a.plannedOrder || 0) - (b.plannedOrder || 0) || String(a.title).localeCompare(String(b.title));
+  const order = (/** @type {T} */ a, /** @type {T} */ b) => (a.plannedOrder || 0) - (b.plannedOrder || 0) || String(a.title).localeCompare(String(b.title));
   for (const it of items || []) {
     if (!it || it.ghost === true || it.kind !== 'speedy' || it.plannedDay !== day) continue;
     const b = buckets.find((x) => x.block.id === it.speedyBlock);
@@ -261,6 +316,7 @@ function speedyBuckets(items, day, blocks) {
 }
 // The block "Do my Speedies" opens: the one we are in, else the next with
 // open Speedies, else the first with open Speedies; null for none.
+/** @template {BoardItem} T @param {ReadonlyArray<SpeedyBucket<T>> | null | undefined} buckets @param {number} nowMin @returns {SpeedyBucket<T> | null} */
 function speedyBlockNow(buckets, nowMin) {
   const open = (buckets || []).filter((b) => b.open > 0);
   if (!open.length) return null;
@@ -270,12 +326,14 @@ function speedyBlockNow(buckets, nowMin) {
 // What Do my Speedies (its command, the Today list's S) opens: the block we
 // are in or the next with open Speedies ({ id }), else the Speedies not in
 // a block yet ({ id: null }) when one is open, else nothing (null).
+/** @template {BoardItem} T @param {ReadonlyArray<SpeedyBucket<T>> | null | undefined} buckets @param {ReadonlyArray<T> | null | undefined} loose @param {number} nowMin @returns {{ id: string | null } | null} */
 function speedyBatchTarget(buckets, loose, nowMin) {
   const b = speedyBlockNow(buckets, nowMin);
   if (b) return { id: b.block.id };
   return (loose || []).some((it) => !isDone(it)) ? { id: null } : null;
 }
 // The half of the day a block sits in, for the Speedy's card on the board.
+/** @param {{ start: string }} block @param {string | null | undefined} splitHM @returns {'am' | 'pm'} */
 function halfOfBlock(block, splitHM) {
   return hmToMin(block.start, 0) < hmToMin(splitHM, 13 * 60) ? 'am' : 'pm';
 }
@@ -284,8 +342,9 @@ function halfOfBlock(block, splitHM) {
 
 // Is this task the day's highlight? The highlight is a sentence in the week
 // note; a task whose title it names (or that names it) wears the badge.
+/** @param {string | null | undefined} highlight @param {string | null | undefined} title */
 function highlightMatches(highlight, title) {
-  const norm = (x) => String(x == null ? '' : x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const norm = (/** @type {string | null | undefined} */ x) => String(x == null ? '' : x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const h = norm(highlight);
   const t = norm(title);
   if (!h || !t) return false;
@@ -295,15 +354,18 @@ function highlightMatches(highlight, title) {
 }
 // The day's Tasks (not Speedies) in the Today list: the morning first, then
 // the board's order.
+/** @template {BoardItem} T @param {ReadonlyArray<T | null | undefined> | null | undefined} items @param {string} day @returns {T[]} */
 function todayTasks(items, day) {
   return (items || [])
-    .filter((it) => it && it.ghost !== true && it.plannedDay === day && it.kind !== 'speedy')
+    .filter(/** @param {T | null | undefined} it @returns {it is T} */ (it) => it && it.ghost !== true && it.plannedDay === day && it.kind !== 'speedy')
     .sort((a, b) => ((a.plannedHalf === 'pm') - (b.plannedHalf === 'pm')) || ((b.weeklyGoal === true) - (a.weeklyGoal === true)) || ((a.plannedOrder || 0) - (b.plannedOrder || 0)));
 }
 
 // 1.18.0: the Today masthead's status, said once: "10m planned of 6h · 1 task · 31 left over" (a weekend has no
 // capacity: "planned · weekend"). Pure.
+/** @param {{ minutes: number, capacity: number, weekend?: boolean, over?: boolean, overText?: string }} L @param {number} tasks @param {number} leftOver */
 function todayStatusParts(L, tasks, leftOver) {
+  /** @type {Array<string | StatusPart>} */
   const out = [{ b: fmtDuration(L.minutes) || '0h' }, L.weekend ? ' planned · weekend' : ` planned of ${fmtDuration(L.capacity)}`];
   if (L.over) out.push(' · ', { over: L.overText });
   out.push(` · ${tasks} task${tasks === 1 ? '' : 's'}`);
@@ -312,13 +374,16 @@ function todayStatusParts(L, tasks, leftOver) {
 }
 // 1.18.0: the Today page's two groups, as the Day mockup has them: the morning's Tasks and the afternoon's (a task
 // planned on the day with no half reads as the morning, as the board puts it). Speedies have their own group. Pure.
+/** @template {BoardItem} T @param {ReadonlyArray<T | null | undefined> | null | undefined} items @param {string} day */
 function todayGroups(items, day) {
+  /** @type {{ am: T[], pm: T[] }} */
   const out = { am: [], pm: [] };
   for (const it of todayTasks(items, day)) out[it.plannedHalf === 'pm' ? 'pm' : 'am'].push(it);
   return out;
 }
 // Left over, in the order the Today page lists it: a Weekly Goal that was not done first, then the rest as planned.
 // Pure.
+/** @template {BoardItem} T @param {ReadonlyArray<T> | null | undefined} left @param {string} today @returns {T[]} */
 function leftOverOrder(left, today) {
   const all = left || [];
   return [...all.filter((i) => weeklyGoalMissed(i, today)), ...all.filter((i) => !weeklyGoalMissed(i, today))];
@@ -326,8 +391,10 @@ function leftOverOrder(left, today) {
 // What a Today row says at its right, in order, on its one line (1.18.0): the Highlight's gold star and word, else
 // a Weekly Goal's star or a Speedy's bolt (bare glyphs, never an empty square); on a left-over row "Not done · Thu"
 // for a missed Weekly Goal, else the day it was planned; then how long. The project and the source follow. Pure.
+/** @param {BoardItem | null | undefined} it @param {{ highlight?: boolean, leftToday?: string | null, overdueOn?: string | null } | null | undefined} o */
 function todayRowMeta(it, o) {
   const opt = o || {};
+  /** @type {RowMetaPart[]} */
   const out = [];
   if (!it) return out;
   if (opt.highlight) {
@@ -356,12 +423,17 @@ function todayRowMeta(it, o) {
 
 // 1.23.0 (flow qualification F04-05): a project's empty fields to fold, in the schema's order: not required or quick
 // (those stay as invitations), not shown above, not made by the plugin. Pure.
+/**
+ * @param {{ required?: string[], quick?: string[], fields?: string[] } | null | undefined} spec @param {Frontmatter | null | undefined} fm
+ * @param {Set<string>} keep @param {Set<string>} shown @param {(value: FmValue) => boolean} blank @returns {string[]}
+ */
 function pvEmptyFields(spec, fm, keep, shown, blank) {
   if (!spec) return [];
   const order = [...(spec.required || []), ...(spec.quick || []), ...(spec.fields || [])].filter((x, i, a) => a.indexOf(x) === i);
   return order.filter((f) => !keep.has(f) && !shown.has(f) && blank((fm || {})[f]));
 }
 // A field's words: start_date is "Start date". Pure.
+/** @param {string | null | undefined} field */
 function pvFieldLabel(field) {
   const t = String(field || '').replace(/_/g, ' ').trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
@@ -371,15 +443,17 @@ function pvFieldLabel(field) {
 // planned and due before it. Ghosts are history, done work is done. Pure.
 // 1.25.0 (ICOR-83): newest first. With 300 overdue tasks over five years, oldest first put 2021 on top and hid the task
 // planned for last Monday behind "Show 295 more"; what slipped this week is what a member can still act on.
+/** @template {BoardItem} T @param {ReadonlyArray<T | null | undefined> | null | undefined} items @param {string} today @returns {T[]} */
 function overdueItems(items, today) {
-  const late = (i) => (i.plannedDay ? i.plannedDay < today : !!(i.due && i.due < today));
-  const dayOf = (i) => i.plannedDay || i.due || '';
+  const late = (/** @type {T} */ i) => (i.plannedDay ? i.plannedDay < today : !!(i.due && i.due < today));
+  const dayOf = (/** @type {T} */ i) => i.plannedDay || i.due || '';
   return (items || [])
-    .filter((i) => i && !isDone(i) && i.ghost !== true && late(i))
+    .filter(/** @param {T | null | undefined} i @returns {i is T} */ (i) => i && !isDone(i) && i.ghost !== true && late(i))
     .sort((a, b) => (dayOf(a) === dayOf(b) ? (a.plannedOrder || 0) - (b.plannedOrder || 0) : dayOf(b).localeCompare(dayOf(a))));
 }
 
 // The same day a month before `today` (the 31st falls on the month's last day). Pure.
+/** @param {string} today */
 function monthBefore(today) {
   const [y, m, d] = String(today).split('-').map(Number);
   const last = new Date(y, m - 1, 0).getDate();
@@ -388,10 +462,13 @@ function monthBefore(today) {
 
 // 1.25.0 (ICOR-83): the Overdue group in two: what slipped within the last month (shown), and what is older (folded
 // under "N older than a month"). `list` is overdueItems' (newest first), so the split keeps its order. Pure.
+/** @template {BoardItem} T @param {ReadonlyArray<T> | null | undefined} list @param {string} today */
 function overdueSplit(list, today) {
   const cut = monthBefore(today);
-  const dayOf = (i) => i.plannedDay || i.due || '';
+  const dayOf = (/** @type {T} */ i) => i.plannedDay || i.due || '';
+  /** @type {T[]} */
   const recent = [];
+  /** @type {T[]} */
   const older = [];
   for (const it of list || []) (dayOf(it) < cut ? older : recent).push(it);
   return { recent, older, cut };
@@ -399,6 +476,7 @@ function overdueSplit(list, today) {
 
 // Today's Highlight: the Weekly Goal planned on today (the first by board
 // order), or null. Pure.
+/** @template {BoardItem} T @param {ReadonlyArray<T> | null | undefined} items @param {string} today @returns {T | null} */
 function todayHighlightOf(items, today) {
   return highlightGoalOn(weeklyGoalsIn(items, isoWeekOf(today), today), today) || null;
 }
@@ -409,6 +487,7 @@ function todayHighlightOf(items, today) {
 // with their day, time, project and a done box to tick, so tasks can be
 // listed and ticked with the Planner off. Written once, never over a file
 // that is there.
+/** @param {string | null | undefined} plannerRoot */
 function tasksBaseText(plannerRoot) {
   const root = String(plannerRoot || DEFAULT_SETTINGS.plannerFolder).replace(/"/g, '');
   return [
@@ -470,14 +549,16 @@ function tasksBaseText(plannerRoot) {
 /* ---- the API's input shapes (1.4.1) ---- */
 
 // The name a caller gives: `name`, or `title` (ICOR Canvases), trimmed.
+/** @param {ApiInput | null | undefined} o */
 function apiNameOf(o) {
   const raw = o && typeof o === 'object' ? (o.name != null && String(o.name).trim() ? o.name : o.title) : null;
   return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
 }
 // api.addRoutine's spec as createRoutine's input, with New routine's
 // defaults for what is not given. { ok, input, speedies, linkedNote, error }.
+/** @param {ApiInput | null | undefined} spec @param {PlannerSettings} settings */
 function apiRoutineInput(spec, settings) {
-  const s = spec && typeof spec === 'object' ? spec : {};
+  const s = /** @type {ApiInput} */ (spec && typeof spec === 'object' ? spec : {});
   const name = apiNameOf(s);
   if (!name) return { ok: false, error: 'a routine needs a name.' };
   const type = routineTypeOf(s.routineType != null ? s.routineType : s.type);
@@ -497,6 +578,7 @@ function apiRoutineInput(spec, settings) {
 /* ---- menus and dialogs ---- */
 
 // Move a Speedy to a block of its day (today when it has none).
+/** @param {import('../plugin.js').IcorPlannerPlugin} plugin @param {BoardItem} item @param {{ x: number, y: number }} pos */
 function showSpeedyBlockMenu(plugin, item, pos) {
   const day = item.plannedDay || todayStr();
   const blocks = plugin.speedyBlocksOn(day);
@@ -516,6 +598,8 @@ class SpeedyBlockSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {string} path the Speedy's note
+   * @param {string} day
    */
   constructor(app, plugin, path, day) {
     super(app);
@@ -524,8 +608,11 @@ class SpeedyBlockSuggestModal extends FuzzySuggestModal {
     this.day = day;
     this.setPlaceholder('Which Speedy block?');
   }
+  /** @returns {Array<{ id: string | null, name: string, start: string }>} */
   getItems() { return [...this.plugin.speedyBlocksOn(this.day), { id: null, name: 'Not in a block', start: '' }]; }
+  /** @param {{ id: string | null, name: string, start: string }} b */
   getItemText(b) { return b.start ? `${b.name}, ${b.start}` : b.name; }
+  /** @param {{ id: string | null, name: string, start: string }} b */
   onChooseItem(b) { void this.plugin.setSpeedyBlock(this.path, this.day, b.id); }
 }
 
@@ -536,6 +623,8 @@ class SpeedyBatchModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {string} day
+   * @param {string | null} blockId the block to do; null: the Speedies not in a block yet
    */
   constructor(app, plugin, day, blockId) {
     super(app);
@@ -589,7 +678,7 @@ class SpeedyBatchModal extends Modal {
     // the kit's quiet foot.
     IcorKit.keyHints(el, { hints: SPEEDY_BATCH_KEYS, bar: true, cls: 'iplan-batch-keys' });
     window.setTimeout(() => {
-      const cur = list.querySelector('[aria-selected="true"]');
+      const cur = /** @type {HTMLElement | null} */ (list.querySelector('[aria-selected="true"]'));
       if (cur) cur.focus({ preventScroll: false });
     }, 0);
   }
@@ -602,6 +691,7 @@ class SpeedyBatchModal extends Modal {
     if (next >= 0) this.at = next;
     window.setTimeout(() => this.render(), 120);
   }
+  /** @param {KeyboardEvent} e */
   onKey(e) {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); this.at = Math.min((this.items || []).length - 1, this.at + 1); this.render(); }

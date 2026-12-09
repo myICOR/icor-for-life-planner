@@ -5,6 +5,33 @@ import { localDayStr } from '../util/dates.js';
 import { decodeRfc2047 } from '../util/text.js';
 import { degraded, okResult } from './results.js';
 
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ * @typedef {import('./results.js').SourceItemRef} SourceItemRef
+ * @typedef {import('node:tls').TLSSocket} TLSSocket
+ * @typedef {import('node:tls').ConnectionOptions} TlsConnectionOptions
+ * @typedef {import('node:net').Socket} NetSocket
+ */
+/**
+ * @typedef {object} ImapTransport The mailbox's transport, read once off the settings (imapTransportOptions).
+ * @property {string} host
+ * @property {number} port
+ * @property {'tls' | 'starttls'} security
+ * @property {boolean} allowSelfSigned honoured for a loopback host only
+ */
+/** @typedef {{ reason: string, message: string, hint: string | null, docUrl: string | null }} ImapProblem A failure, classified. */
+/** @typedef {{ id: string, label: string, appPasswordUrl: string | null, hint: string | null }} ImapProvider */
+/** @typedef {Error & { code?: string, stage?: string, serverText?: string }} ImapError What a session rejects with. */
+/** @typedef {{ uidValidity?: string, uids?: string[], fetched?: string[] }} ImapContext What a session's steps learn. */
+/**
+ * @typedef {object} ImapStep One command of a session: `cmd` returning null ends the session early.
+ * @property {string} stage
+ * @property {(ctx: ImapContext) => string | null} cmd
+ * @property {(entry: string, ctx: ImapContext) => void} [untagged]
+ */
+
 /* ========================================================================== *
  * Connector: starred email over IMAP (a mail client on top of a Gmail/Outlook
  * account stars the account's own mail, so IMAP \Flagged reads it).
@@ -15,7 +42,9 @@ import { degraded, okResult } from './results.js';
 // Parse an IMAP server stream into complete "entries" respecting {n} literals.
 // Returns { lines: [...], rest: bufferedRemainder }. Each entry is the raw text
 // of one response line WITH any literal payloads inlined after their marker.
+/** @param {string} buf */
 function imapSplitResponses(buf) {
+  /** @type {string[]} */
   const entries = [];
   let i = 0;
   while (true) {
@@ -48,6 +77,7 @@ function imapSplitResponses(buf) {
   return { entries, rest: buf.slice(i) };
 }
 
+/** @param {string} s */
 function imapQuote(s) {
   // CR and LF cannot appear in a quoted string (RFC 3501 section 9);
   // dropping them keeps the login on one line whatever data.json says.
@@ -60,6 +90,7 @@ function imapQuote(s) {
 // editor, agent or sync, and the wire format is line based. The read side
 // only ever produces digits (imapFetchStarredRaw). The message echoes at
 // most 40 characters of the value, never a credential.
+/** @param {string | number | null | undefined} uid */
 function imapUidOrThrow(uid) {
   const v = String(uid == null ? '' : uid);
   if (!/^[1-9]\d{0,9}$/.test(v) || Number(v) > 4294967295) {
@@ -82,6 +113,7 @@ function imapUidOrThrow(uid) {
 // Host -> provider. `hint` is what to do; `appPasswordUrl` is where. Only
 // URLs verified against the provider's own pages are linked; the rest name
 // the path inside the app in words.
+/** @type {Array<{ id: string, label: string, test: RegExp | ((host: string) => boolean), appPasswordUrl: string | null, hint: string }>} */
 const IMAP_PROVIDERS = [
   {
     // Proton Bridge listens on the machine itself; a loopback host IS the
@@ -127,8 +159,13 @@ const IMAP_PROVIDERS = [
     hint: 'Yahoo needs an app password: Account Info, Account Security, Generate app password.',
   },
 ];
+/** @type {ImapProvider} */
 const IMAP_GENERIC_PROVIDER = { id: 'generic', label: 'IMAP', appPasswordUrl: null, hint: null };
 
+/**
+ * @param {string | null | undefined} host
+ * @returns {ImapProvider}
+ */
 function imapProviderOf(host) {
   const h = String(host == null ? '' : host).trim();
   if (!h) return IMAP_GENERIC_PROVIDER;
@@ -148,13 +185,27 @@ const TLS_ERROR_CODES = new Set([
 // auth-oauth-required, tls, dns, refused, timeout, protocol, unsupported.
 // Pure: reads err.message / err.code / err.stage / err.serverText and the
 // host, touches nothing else.
+/**
+ * @param {ImapError | { message?: string, code?: string, stage?: string, serverText?: string } | null | undefined} err
+ * @param {string} host
+ * @param {{ port?: number } | null} [opts]
+ * @returns {ImapProblem}
+ */
 function classifyImapError(err, host, opts) {
+  /** @type {{ message?: string, code?: string, stage?: string, serverText?: string }} */
   const e = err || {};
   const port = (opts && opts.port) || 993;
   const msg = String(e.message || '');
   const code = String(e.code || '');
   const serverText = String(e.serverText || '');
   const provider = imapProviderOf(host);
+  /**
+   * @param {string} reason
+   * @param {string} message
+   * @param {string | null} [hint]
+   * @param {string | null} [docUrl]
+   * @returns {ImapProblem}
+   */
   const out = (reason, message, hint, docUrl) => ({ reason, message, hint: hint || null, docUrl: docUrl || null });
   if (/tls unavailable/i.test(msg)) {
     return out('unsupported', 'Starred email needs the desktop app (IMAP). Todoist, ClickUp, Asana and Calendar still sync here.');
@@ -201,15 +252,18 @@ function classifyImapError(err, host, opts) {
 // Provider presets: one click fills the host and the connection shape for
 // the providers people actually use. `imapPresetFields` maps a preset onto
 // the settings keys; `imapActivePreset` says which chip is pressed.
+/** @type {Array<{ id: string, label: string, host: string, port: number, security: 'tls' | 'starttls', allowSelfSigned: boolean }>} */
 const IMAP_PRESETS = [
   { id: 'gmail', label: 'Gmail', host: 'imap.gmail.com', port: 993, security: 'tls', allowSelfSigned: false },
   { id: 'icloud', label: 'iCloud', host: 'imap.mail.me.com', port: 993, security: 'tls', allowSelfSigned: false },
   { id: 'fastmail', label: 'Fastmail', host: 'imap.fastmail.com', port: 993, security: 'tls', allowSelfSigned: false },
   { id: 'proton-bridge', label: 'Proton Bridge', host: '127.0.0.1', port: 1143, security: 'starttls', allowSelfSigned: true },
 ];
+/** @param {typeof IMAP_PRESETS[number]} preset */
 function imapPresetFields(preset) {
   return { imapHost: preset.host, imapPort: preset.port, imapSecurity: preset.security, imapAllowSelfSigned: preset.allowSelfSigned };
 }
+/** @param {PlannerSettings} settings */
 function imapActivePreset(settings) {
   const opts = imapTransportOptions(settings);
   const hit = IMAP_PRESETS.find((p) => p.host === opts.host && p.port === opts.port && p.security === opts.security);
@@ -219,6 +273,7 @@ function imapActivePreset(settings) {
 // A host on this machine: the only place a self-signed certificate may be
 // accepted. 127.0.0.0/8, ::1 and localhost; nothing that merely starts
 // with those (127.0.0.1.example.com is a remote host).
+/** @param {string | null | undefined} host */
 function isLoopbackHost(host) {
   const h = trimmed(host).toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h === '::1') return true;
@@ -227,6 +282,7 @@ function isLoopbackHost(host) {
 }
 // An IP literal gets no SNI server name: node rejects a servername that is
 // not a host name, and there is no name to verify against anyway.
+/** @param {string | null | undefined} host */
 function isIpLiteral(host) {
   const h = trimmed(host).replace(/^\[|\]$/g, '');
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':');
@@ -237,6 +293,10 @@ function isIpLiteral(host) {
 // two modes (else implicit TLS), and the self-signed allowance is dropped
 // here already unless the host is loopback, so a hand-edited data.json
 // cannot widen it to a remote host.
+/**
+ * @param {PlannerSettings} settings
+ * @returns {ImapTransport}
+ */
 function imapTransportOptions(settings) {
   const s = settings || {};
   const host = trimmed(s.imapHost);
@@ -252,7 +312,13 @@ function imapTransportOptions(settings) {
 // can read what the transport would be asked to do. Certificate
 // verification is on unless the allowance holds AND the host is loopback;
 // the second check is deliberate belt over braces.
+/**
+ * @param {ImapTransport} opts
+ * @param {NetSocket | null} [socket]
+ * @returns {TlsConnectionOptions}
+ */
 function imapTlsOptions(opts, socket) {
+  /** @type {TlsConnectionOptions} */
   const o = { rejectUnauthorized: !(opts.allowSelfSigned && isLoopbackHost(opts.host)) };
   if (socket) o.socket = socket; else { o.host = opts.host; o.port = opts.port; }
   if (!isIpLiteral(opts.host)) o.servername = opts.host;
@@ -260,6 +326,10 @@ function imapTlsOptions(opts, socket) {
 }
 
 // The server would not upgrade: the login is never sent in the clear.
+/**
+ * @param {string | null | undefined} statusLine
+ * @returns {ImapError}
+ */
 function imapStarttlsError(statusLine) {
   return Object.assign(new Error('server does not offer STARTTLS'), { stage: 'starttls', serverText: String(statusLine || '') });
 }
@@ -283,33 +353,53 @@ function imapStarttlsError(statusLine) {
 // STARTTLS: plain connect, read `* OK`, send `A0 STARTTLS`, and ONLY on
 // `A0 OK` wrap the socket in TLS. Any other answer (BAD, NO, a PREAUTH
 // greeting) rejects before a LOGIN exists; there is no plaintext fallback.
+/**
+ * @param {ImapTransport} opts
+ * @param {SourceDeps | undefined} deps
+ * @returns {Promise<[typeof import('node:tls'), typeof import('node:net') | null]>}
+ */
 function imapNodeModules(opts, deps) {
   if (!Platform.isDesktop) return Promise.reject(new Error('tls unavailable'));
   const tls = deps && deps.tls ? deps.tls : import('tls');
   const net = opts.security !== 'starttls' ? null : deps && deps.net ? deps.net : import('net');
   return Promise.all([tls, net]).catch(() => { throw new Error('tls unavailable'); });
 }
+/**
+ * @param {ImapTransport} opts
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<{ socket: TLSSocket, greeted: boolean }>}
+ */
 function imapConnect(opts, deps) {
   if (!Platform.isDesktop) return Promise.reject(new Error('tls unavailable'));
   // Modules at hand (a test's script) connect at once, in this call; Node's own are loaded first.
   if (deps && deps.tls && (opts.security !== 'starttls' || deps.net)) return imapOpen(opts, deps.tls, deps.net);
   return imapNodeModules(opts, deps).then(([tlsMod, netMod]) => imapOpen(opts, tlsMod, netMod));
 }
+/**
+ * @param {ImapTransport} opts
+ * @param {typeof import('node:tls')} tlsMod
+ * @param {typeof import('node:net') | null | undefined} netMod
+ * @returns {Promise<{ socket: TLSSocket, greeted: boolean }>}
+ */
 function imapOpen(opts, tlsMod, netMod) {
   return new Promise((resolve, reject) => {
     // The one raw TLS call site: a direct connection (no plain socket) or
     // the upgrade of one.
+    /** @param {NetSocket | null} plainSocket */
     const secure = (plainSocket) => tlsMod.connect(imapTlsOptions(opts, plainSocket));
     if (opts.security !== 'starttls') {
+      /** @type {TLSSocket} */
       let socket;
       try { socket = secure(null); } catch (e) { return reject(e); }
       return resolve({ socket, greeted: false });
     }
+    /** @type {NetSocket} */
     let plain;
     try { plain = netMod.connect({ host: opts.host, port: opts.port }); } catch (e) { return reject(e); }
     let buffer = '';
     let phase = 'greeting';
     let settled = false;
+    /** @param {Error} err */
     const abort = (err) => {
       if (settled) return;
       settled = true;
@@ -318,7 +408,9 @@ function imapOpen(opts, tlsMod, netMod) {
       reject(err);
     };
     const timer = window.setTimeout(() => abort(new Error('timeout')), 15000);
+    /** @param {Error} err */
     const onError = (err) => abort(err);
+    /** @param {Buffer} chunk */
     const onData = (chunk) => {
       buffer += chunk.toString('binary');
       const { entries, rest } = imapSplitResponses(buffer);
@@ -337,6 +429,7 @@ function imapOpen(opts, tlsMod, netMod) {
           window.clearTimeout(timer);
           plain.removeListener('data', onData);
           plain.removeListener('error', onError);
+          /** @type {TLSSocket} */
           let socket;
           try { socket = secure(plain); } catch (e) { try { plain.destroy(); } catch { /* already gone: the TLS failure is what we report */ } return reject(e); }
           return resolve({ socket, greeted: true });
@@ -350,6 +443,11 @@ function imapOpen(opts, tlsMod, netMod) {
 
 // A tagged non-OK reply as an Error that keeps what the server said and
 // where in the session it said it; the classifier reads both.
+/**
+ * @param {string} stage
+ * @param {string | null | undefined} statusLine
+ * @returns {ImapError}
+ */
 function imapReplyError(stage, statusLine) {
   return Object.assign(new Error(stage === 'login' ? 'auth' : `imap ${stage} failed`), {
     stage, serverText: String(statusLine || ''),
@@ -365,16 +463,28 @@ function imapReplyError(stage, statusLine) {
 // rejects 'server refused connection'; 20 s of silence rejects 'timeout'.
 // The read, the star write and the probe are step lists over this one
 // machine, so their greeting / login / error handling cannot drift apart.
+/**
+ * @param {ImapTransport} opts
+ * @param {string} user
+ * @param {string} pass
+ * @param {ImapStep[]} steps
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<ImapContext>}
+ */
 function imapSession(opts, user, pass, steps, deps) {
   return new Promise((resolve, reject) => {
+    /** @type {ImapContext} */
     const ctx = {};
+    /** @type {TLSSocket | null} */
     let socket = null;
     let buffer = '';
     let stage = 'connect';
     let tagN = 0;
+    /** @type {string | null} */
     let pendingTag = null;
     let stepIndex = -1;
     let settled = false;
+    /** @param {Error} err */
     const fail = (err) => {
       if (settled) return;
       settled = true;
@@ -390,6 +500,7 @@ function imapSession(opts, user, pass, steps, deps) {
       resolve(ctx);
     };
     const timer = window.setTimeout(() => fail(new Error('timeout')), 20000);
+    /** @param {string} cmd */
     const send = (cmd) => {
       tagN += 1;
       pendingTag = `A${tagN}`;
@@ -401,12 +512,14 @@ function imapSession(opts, user, pass, steps, deps) {
       stepIndex += 1;
       if (stepIndex >= steps.length) return logout();
       const step = steps[stepIndex];
+      /** @type {string | null} */
       let cmd;
       try { cmd = step.cmd(ctx); } catch (e) { return fail(e); }
       if (cmd == null) return logout();
       stage = step.stage;
       send(cmd);
     };
+    /** @param {string} entry */
     const onEntry = (entry) => {
       if (stage === 'greeting') {
         if (entry.startsWith('* OK') || entry.startsWith('* PREAUTH')) return login();
@@ -426,13 +539,13 @@ function imapSession(opts, user, pass, steps, deps) {
     imapConnect(opts, deps).then(({ socket: sock, greeted }) => {
       if (settled) { try { sock.destroy(); } catch { /* already gone: we timed out before the connect landed */ } return; }
       socket = sock;
-      socket.on('data', (chunk) => {
+      socket.on('data', (/** @type {Buffer} */ chunk) => {
         buffer += chunk.toString('binary');
         const { entries, rest } = imapSplitResponses(buffer);
         buffer = rest;
         for (const entry of entries) { if (settled) break; onEntry(entry); }
       });
-      socket.on('error', (err) => fail(err));
+      socket.on('error', (/** @type {Error} */ err) => fail(err));
       if (greeted) login(); else stage = 'greeting';
     }, fail);
   });
@@ -440,7 +553,13 @@ function imapSession(opts, user, pass, steps, deps) {
 
 // Raw FETCH entries (header block inlined after the first newline) to the
 // normalized item shape, newest first. Pure.
+/**
+ * @param {string[]} fetched
+ * @param {string} host
+ * @returns {SourceItem[]}
+ */
 function imapItemsFromFetch(fetched, host) {
+  /** @type {SourceItem[]} */
   const items = [];
   for (const entry of fetched) {
     const um = /UID (\d+)/.exec(entry);
@@ -448,6 +567,7 @@ function imapItemsFromFetch(fetched, host) {
     if (!uid) continue;
     const headerText = entry.includes('\n') ? entry.slice(entry.indexOf('\n') + 1) : '';
     const unfolded = headerText.replace(/\r?\n[ \t]+/g, ' ');
+    /** @param {string} name */
     const header = (name) => {
       const hm = new RegExp(`^${name}:\\s*(.*)$`, 'im').exec(unfolded);
       return hm ? hm[1].trim() : null;
@@ -489,7 +609,16 @@ function imapItemsFromFetch(fetched, host) {
 // `report` (optional) is filled with what the session learned about the set
 // as a whole, beside the items it returns: `flagged` is how many UIDs the
 // SEARCH found, which is not the same as how many the FETCH read.
+/**
+ * @param {ImapTransport} opts
+ * @param {string} user
+ * @param {string} pass
+ * @param {number} maxItems
+ * @param {SourceDeps} [deps]
+ * @param {{ flagged?: number, uidValidity?: string | null }} [report]
+ */
 function imapFetchStarredRaw(opts, user, pass, maxItems, deps, report) {
+  /** @type {ImapStep[]} */
   const steps = [
     {
       stage: 'examine', cmd: () => 'EXAMINE INBOX',
@@ -525,6 +654,7 @@ function imapFetchStarredRaw(opts, user, pass, maxItems, deps, report) {
 }
 
 // Classifier reason -> connector reason (the contract the UI renders).
+/** @param {string} reason */
 function imapReasonToConnector(reason) {
   if (reason === 'no-token') return 'no-token';
   if (reason === 'unsupported') return 'unsupported';
@@ -536,6 +666,12 @@ function imapReasonToConnector(reason) {
 // session is worth trying, else { reason, message, hint, docUrl } in the
 // classifier's shape: missing fields, or a host that can never accept a
 // password (the failure is known, and a 20 s timeout teaches nothing).
+/**
+ * @param {ImapTransport} opts
+ * @param {string} user
+ * @param {string} pass
+ * @returns {ImapProblem | null}
+ */
 function imapPreflight(opts, user, pass) {
   if (!opts.host || !user || !pass) {
     return { reason: 'no-token', message: 'Starred email is not connected (host, address or app password missing).', hint: null, docUrl: null };
@@ -551,6 +687,10 @@ function imapPreflight(opts, user, pass) {
 // which is precisely the mail most likely to look finished.
 const EMAIL_MAX_ITEMS = 50;
 
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function emailFetchStarred(settings, deps) {
   const opts = imapTransportOptions(settings);
   const user = trimmed(settings.imapUser);
@@ -558,6 +698,7 @@ async function emailFetchStarred(settings, deps) {
   const early = imapPreflight(opts, user, pass);
   if (early) return degraded('email', imapReasonToConnector(early.reason), early.message, early.hint, early.docUrl);
   try {
+    /** @type {{ flagged?: number, uidValidity?: string | null }} */
     const report = {};
     const items = await imapFetchStarredRaw(opts, user, pass, EMAIL_MAX_ITEMS, deps, report);
     const flagged = Number(report.flagged) || 0;
@@ -578,10 +719,18 @@ async function emailFetchStarred(settings, deps) {
 // It proves the host, the port, the certificate and the credentials, and it
 // never reads a mailbox (no EXAMINE, no SEARCH, no SELECT). Same preflight
 // and same classifier as the sync, so the two can never disagree.
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function imapProbe(settings, deps) {
   const opts = imapTransportOptions(settings);
   const user = trimmed(settings.imapUser);
   const pass = trimmed(settings.imapPassword);
+  /**
+   * @param {boolean} ok
+   * @param {{ reason?: string | null, message: string, hint?: string | null, docUrl?: string | null }} c
+   */
   const out = (ok, c) => ({ ok, reason: c.reason || null, message: c.message, hint: c.hint || null, docUrl: c.docUrl || null });
   const early = imapPreflight(opts, user, pass);
   if (early) return out(false, early);
@@ -596,11 +745,22 @@ async function imapProbe(settings, deps) {
 // The star-write script. Set or clear \Flagged on one message: the ONLY
 // write the mailbox ever sees, armed by completeOnSource. SELECT (not
 // EXAMINE) + exactly one UID STORE.
+/**
+ * @param {ImapTransport} opts
+ * @param {string} user
+ * @param {string} pass
+ * @param {string} uid
+ * @param {boolean} starred
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<void>}
+ */
 function imapSetStarredRaw(opts, user, pass, uid, starred, deps) {
   // The uid is checked before anything else happens: a refused one never
   // opens a socket, and the rejection reaches the caller's notice.
+  /** @type {string} */
   let safeUid;
   try { safeUid = imapUidOrThrow(uid); } catch (e) { return Promise.reject(e); }
+  /** @type {ImapStep[]} */
   const steps = [
     { stage: 'select', cmd: () => 'SELECT INBOX' },
     { stage: 'store', cmd: () => `UID STORE ${safeUid} ${starred ? '+' : '-'}FLAGS (\\Flagged)` },
@@ -622,6 +782,7 @@ function imapSetStarredRaw(opts, user, pass, uid, starred, deps) {
  * which absenceVerdict maps to the harmless completion path. Gmail keeps
  * UIDVALIDITY stable in practice; nothing in the protocol promises it.
  */
+/** @param {string | null | undefined} entry */
 function imapUidValidityOf(entry) {
   const m = /^\* OK \[UIDVALIDITY (\d+)\]/i.exec(String(entry == null ? '' : entry));
   return m ? m[1] : null;
@@ -630,6 +791,10 @@ function imapUidValidityOf(entry) {
 // 'rebuilt' -> every stored UID is meaningless, the probe knows nothing.
 // 'unknown' -> no baseline on one side (a note stamped before 0.15.1, or a
 // server that sent no code): behave exactly as the release before this one.
+/**
+ * @param {string | null | undefined} stored
+ * @param {string | null | undefined} live
+ */
 function uidValidityVerdict(stored, live) {
   if (stored == null || stored === '' || live == null || live === '') return 'unknown';
   return String(stored) === String(live) ? 'same' : 'rebuilt';
@@ -648,11 +813,23 @@ function uidValidityVerdict(stored, live) {
 // mailbox answering with a different one has renumbered, and the answer to
 // "is UID 42 there" is then meaningless rather than negative: null, never
 // true (Flint, 2026-09-17, finding 3).
+/**
+ * @param {ImapTransport} opts
+ * @param {string} user
+ * @param {string} pass
+ * @param {string} uid
+ * @param {SourceDeps | undefined} deps
+ * @param {string | null | undefined} wantUidValidity
+ * @returns {Promise<boolean | null>}
+ */
 function imapProbeGoneRaw(opts, user, pass, uid, deps, wantUidValidity) {
+  /** @type {string} */
   let safeUid;
   try { safeUid = imapUidOrThrow(uid); } catch (e) { return Promise.reject(e); }
   let seen = false;
+  /** @type {string | null} */
   let live = null;
+  /** @type {ImapStep[]} */
   const steps = [
     {
       stage: 'select', cmd: () => 'EXAMINE INBOX',
@@ -673,6 +850,11 @@ function imapProbeGoneRaw(opts, user, pass, uid, deps, wantUidValidity) {
 // `deps.shadow` is the item's shadow, handed down by probeGoneIds: it carries
 // the generation this UID was fetched under. Absent (an older note, another
 // caller) the probe behaves as it did before 0.15.1.
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceItemRef} item
+ * @param {SourceDeps} [deps]
+ */
 async function emailProbeGone(settings, item, deps) {
   const s = settings || {};
   if (!CONNECTORS.email.configured(s)) return null;

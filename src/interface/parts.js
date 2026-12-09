@@ -20,24 +20,62 @@ import { WEEKLY_GOAL_LIMIT, boardOrderCompare, weeklyGoalsIn } from '../projects
  * day's load and the ICOR Focus gate. The drawing is further down.
  * ========================================================================== */
 
+/** A task as the board draws it: a planner item, or a recurring one's ghost occurrence (completion.js ghostItemsFor).
+ *  @typedef {import('../model/items.js').PlannerItem & { ghost?: boolean }} BoardItem */
+/** The project or habit a task moves (plugin.partOfItem).
+ *  @typedef {{ name: string, kind: 'project' | 'habit', path: string }} ItemPart */
+/** What a task can be linked to (plugin.linkCandidates): a project (`sub` its goal) or a habit (`sub` its rhythm).
+ *  @typedef {{ path: string, name: string, kind: string, sub?: string }} LinkCandidate */
+/** A row of a picker (IplanPickerModal): what it shows, and what choosing it does.
+ *  @typedef {object} PickerRow
+ *  @property {string} title
+ *  @property {string | null} [sub]
+ *  @property {string} [icon]
+ *  @property {boolean} [star]
+ *  @property {string} [source]
+ *  @property {string} [path]
+ *  @property {'move' | 'star' | 'link'} [action]
+ *  @property {ItemPart} [part]
+ *  @property {string} [kind]
+ *  @property {boolean} [clear]
+ *  @property {string} [make]
+ */
+/** @typedef {{ id: string, label: string, note?: string | null, empty?: string, rows: PickerRow[] }} PickerGroup */
+/** @typedef {{ groups: PickerGroup[] }} PickerModel */
+/** @typedef {{ path: string, star: boolean, day: string | null, half: string | null, order: number | null }} HighlightPlan */
+/** @typedef {ReturnType<typeof parseQuickAdd> & { weeklyGoal: boolean, linkQuery: string | null, link: LinkCandidate | null }} AddLine */
+/** A task in a Calendar rail, in its order.
+ *  @typedef {{ path: string, duration?: number | null, highlight?: boolean, after?: string | null, afterTitle?: string | null, minPx?: number }} RailTask */
+/** @typedef {{ path: string, top: number, height: number, short: boolean, highlight: boolean }} RailBlock */
+/** Obsidian's App with its community plugins (not in Obsidian's published types): the ones turned on, and each by id.
+ *  @typedef {import('obsidian').App & { plugins?: { enabledPlugins?: Set<string>, plugins?: Record<string, { api?: FocusApi } | undefined> } }} AppWithPlugins */
+/** ICOR Focus's API, as far as the Planner calls it.
+ *  @typedef {{ version?: string, open: (view: string, range?: { from: string, to: string }) => unknown }} FocusApi */
+
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const WEEKDAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+/** @param {string} day */
 function dayIndexOf(day) { return (new Date(`${day}T12:00:00`).getDay() + 6) % 7; }
+/** @param {string} day */
 function isWeekendDay(day) { return dayIndexOf(day) >= 5; }
+/** @param {string} day @param {string} today @returns {string} */
 function dayShortName(day, today) { return day === today ? 'Today' : WEEKDAY_SHORT[dayIndexOf(day)]; }
+/** @param {string | null | undefined} half */
 function halfWord(half) { return half === 'pm' ? 'afternoon' : 'morning'; }
 
 /* ---- the Highlight picker ------------------------------------------------- */
 
 // Where a task sits now, as the picker says it: "No day yet", "Today ·
 // morning", "Wed · afternoon".
+/** @param {BoardItem | null | undefined} item @param {string} today */
 function pickerWhereText(item, today) {
   if (!item || !item.plannedDay) return 'No day yet';
   return `${dayShortName(item.plannedDay, today)} · ${halfWord(item.plannedHalf)}`;
 }
 
 // A Weekly Goal on a day that has passed, still open.
+/** @param {BoardItem | null | undefined} item @param {string} today */
 function weeklyGoalMissed(item, today) {
   return !!(item && item.weeklyGoal && item.plannedDay && item.plannedDay < today && !isDone(item));
 }
@@ -50,18 +88,26 @@ function weeklyGoalMissed(item, today) {
 //     what it moves, then stars it.
 // `opts`: { day (the day it plans on, or null from the tray), today,
 // partOf(item) -> { name, kind: 'project'|'habit' } or null, query, max }.
+/**
+ * @param {BoardItem[] | null | undefined} items
+ * @param {{ day?: string | null, today?: string, partOf?: (it: BoardItem) => ItemPart | null, query?: string, max?: number }} [opts]
+ * @returns {PickerModel & { title: string, day: string | null, five: boolean, count: number, rows: PickerRow[] }}
+ */
 function highlightPickerModel(items, opts) {
   const o = opts || {};
   const today = o.today || todayStr();
   const target = o.day || null;
   const q = String(o.query || '').trim().toLowerCase();
+  /** @param {BoardItem} it */
   const fits = (it) => !q || String(it.title || '').toLowerCase().includes(q);
   const partOf = typeof o.partOf === 'function' ? o.partOf : () => null;
+  /** @type {BoardItem[]} */
   const goals = weeklyGoalsIn(items || [], isoWeekOf(target || today), today);
   const five = goals.length >= WEEKLY_GOAL_LIMIT;
   const short = target ? dayShortName(target, today) : '';
   const title = target === today ? 'Choose today’s Highlight' : target ? `Choose a Weekly Goal for ${short}` : 'Star a Weekly Goal';
   const there = target === today ? 'today' : short;
+  /** @type {PickerGroup[]} */
   const groups = [];
   if (target) {
     const rows = goals.filter((g) => !isDone(g) && g.plannedDay !== target && fits(g)).map((g) => ({
@@ -81,7 +127,9 @@ function highlightPickerModel(items, opts) {
       return boardOrderCompare(a, b);
     });
   const max = Number.isFinite(o.max) ? o.max : 8;
+  /** @type {{ it: BoardItem, part: ItemPart }[]} */
   const linked = [];
+  /** @type {BoardItem[]} */
   const unlinked = [];
   for (const it of open) {
     const part = partOf(it);
@@ -107,11 +155,18 @@ function highlightPickerModel(items, opts) {
 // half in progress for today and the morning for any other day. When the
 // day has a Weekly Goal already, the new one goes first, so it is the
 // day's Highlight (the first by board order).
+/**
+ * @param {{ action?: string } | null | undefined} row
+ * @param {BoardItem | null | undefined} item
+ * @param {{ day?: string | null, today?: string, nowHalf?: string, items?: BoardItem[], now?: number }} [opts]
+ * @returns {HighlightPlan | null}
+ */
 function highlightPickerPlan(row, item, opts) {
   const o = opts || {};
   const today = o.today || todayStr();
   const day = o.day || null;
   if (!row || !item) return null;
+  /** @type {HighlightPlan} */
   const plan = { path: item.path, star: true, day: null, half: null, order: null };
   if (!day) return plan;
   plan.day = day;
@@ -130,6 +185,7 @@ function highlightPickerPlan(row, item, opts) {
 }
 
 // "2 done · 5 set", or "None yet". Pure.
+/** @param {BoardItem[] | null | undefined} goals */
 function weeklyGoalStatusText(goals) {
   const n = (goals || []).length;
   if (!n) return 'None yet';
@@ -138,6 +194,7 @@ function weeklyGoalStatusText(goals) {
 
 // The band's pips: one per goal set (filled when done), empty outlines for
 // the rest of five. Pure.
+/** @param {BoardItem[] | null | undefined} goals @returns {string[]} */
 function weeklyGoalPips(goals) {
   const list = goals || [];
   const done = list.filter((g) => isDone(g)).length;
@@ -149,10 +206,13 @@ function weeklyGoalPips(goals) {
 // A line's `*` (a Weekly Goal) and its `@name` (the project or habit it
 // moves), read only by the add field (opts.goalAndLink): api.parse and a
 // note's line keep their words. Returns the line without them.
+/** @param {string | null | undefined} text */
 function qaGoalAndLink(text) {
   const words = String(text == null ? '' : text).trim().split(/\s+/).filter(Boolean);
   let weeklyGoal = false;
+  /** @type {string | null} */
   let linkQuery = null;
+  /** @type {string[]} */
   const rest = [];
   for (const w of words) {
     if (w === '*') { weeklyGoal = true; continue; }
@@ -166,11 +226,18 @@ function qaGoalAndLink(text) {
 // The project or habit an @word names, the way ICOR Objects' @ list finds
 // one: the name starts with it, then a word of the name starts with it, then
 // the name holds it. `candidates`: [{ path, name, kind }]. Pure.
+/**
+ * @param {string} query
+ * @param {LinkCandidate[] | null | undefined} candidates
+ * @returns {LinkCandidate | null}
+ */
 function resolveLinkQuery(query, candidates) {
+  /** @param {string | null | undefined} s */
   const fold = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const q = fold(query);
   if (!q) return null;
   const qs = q.replace(/ /g, '');
+  /** @type {{ c: LinkCandidate, score: number } | null} */
   let best = null;
   for (const c of candidates || []) {
     if (!c || !c.name) continue;
@@ -188,10 +255,15 @@ function resolveLinkQuery(query, candidates) {
 
 // The line, read the add field's way: parseQuickAdd plus the star and the
 // project or habit. Pure, given the candidates.
+/**
+ * @param {string} text
+ * @param {{ today?: string, splitHour?: number, nowHour?: number, candidates?: LinkCandidate[] }} [opts]
+ * @returns {AddLine}
+ */
 function parseAddLine(text, opts) {
   const o = opts || {};
   const gl = qaGoalAndLink(text);
-  const parsed = parseQuickAdd(gl.text, o);
+  const parsed = /** @type {AddLine} */ (parseQuickAdd(gl.text, o));
   parsed.weeklyGoal = gl.weeklyGoal;
   parsed.linkQuery = gl.linkQuery;
   parsed.link = gl.linkQuery ? resolveLinkQuery(gl.linkQuery, o.candidates) : null;
@@ -201,10 +273,17 @@ function parseAddLine(text, opts) {
 // "What it understood", as chips: the day, the half, how long, Speedy, the
 // project or habit, and the star (with "Not linked" beside it when there is
 // nothing it moves). A priority is read and kept, never shown. Pure.
+/**
+ * @param {AddLine | null | undefined} parsed
+ * @param {string} today
+ * @returns {{ kind: string, text: string, linkKind?: string }[]}
+ */
 function addLineChips(parsed, today) {
   if (!parsed) return [];
+  /** @type {{ kind: string, text: string, linkKind?: string }[]} */
   const out = [];
   if (parsed.day) {
+    /** @type {string} */
     let text;
     if (parsed.day === today) text = 'Today';
     else if (parsed.day === addDays(today, 1)) text = 'Tomorrow';
@@ -237,6 +316,11 @@ const RAIL_OVER_PX = 18;      // the "45m over" line at the rail's end
 
 // The minutes of [from, to) left once the events and routines that fall in
 // it are taken out (overlaps counted once). Pure.
+/**
+ * @param {number} from
+ * @param {number} to
+ * @param {{ start: number, end: number }[] | null | undefined} busy
+ */
 function railFreeMinutes(from, to, busy) {
   const spans = (busy || []).map((b) => [Math.max(from, b.start), Math.min(to, b.end)]).filter(([s, e]) => e > s)
     .sort((a, b) => a[0] - b[0]);
@@ -254,6 +338,7 @@ function railFreeMinutes(from, to, busy) {
 // lines up with an hour. `tasks`: [{ path, duration, highlight, after,
 // afterTitle }] in order. Too full: the blocks shrink to fit, down to a
 // floor, and the rail says how much is over. Pure.
+/** @param {{ railPx?: number, freeMin?: number, tasks?: RailTask[] } | null | undefined} input */
 function calendarRailLayout(input) {
   const o = input || {};
   const railPx = Math.max(0, Number(o.railPx) || 0);
@@ -264,6 +349,7 @@ function calendarRailLayout(input) {
   const over = n > 0 && needMin > freeMin;
   const overMin = over ? needMin - freeMin : 0;
   let dividers = 0;
+  /** @type {string | null | undefined} */
   let lastAfter = null;
   for (const t of tasks) {
     if (t.after && t.after !== lastAfter) dividers += 1;
@@ -273,7 +359,9 @@ function calendarRailLayout(input) {
   const avail = Math.max(0, railPx - fixed);
   const base = over ? needMin : (freeMin || needMin);
   const k = base > 0 ? avail / base : 0;
+  /** @type {RailBlock[]} */
   const blocks = [];
+  /** @type {{ after: string, text: string, top: number }[]} */
   const lines = [];
   let y = RAIL_PAD_PX / 2;
   lastAfter = null;
@@ -303,6 +391,7 @@ function calendarRailLayout(input) {
 // line breaks. About 6.4px a character at 12px. Pure.
 const RAIL_CHAR_PX = 6.4;
 const RAIL_TEXT_LINE_PX = 15;
+/** @param {string | null | undefined} title @param {number} widthPx */
 function railTitleLines(title, widthPx) {
   const per = Math.max(4, Math.floor((Number(widthPx) || 0) / RAIL_CHAR_PX));
   const words = String(title || '').split(/\s+/).filter(Boolean);
@@ -323,6 +412,7 @@ function railTitleLines(title, widthPx) {
 // title is its tooltip and its label), the meta line, the padding. Never
 // under RAIL_HL_PX. The star takes 14px of the title's width. Pure.
 const RAIL_HL_MAX_LINES = 4;
+/** @param {string} title @param {number} railWidthPx @param {boolean} hasMeta */
 function railHighlightMinPx(title, railWidthPx, hasMeta) {
   const text = Math.max(24, (Number(railWidthPx) || 0) - 6 - 12 - 2 - 14);
   const lines = railWidthPx ? Math.min(RAIL_HL_MAX_LINES, railTitleLines(title, text)) : 2;
@@ -331,12 +421,17 @@ function railHighlightMinPx(title, railWidthPx, hasMeta) {
 // The rail's width in a column: the pane's width (the view, never the
 // window) less the padding and the hours gutter, shared by the days, times
 // the rail's part of a column (58% in a week, 40% else). 0 when unknown.
+/** @param {number} paneWidthPx @param {number} days @param {boolean} week */
 function calendarRailWidthFor(paneWidthPx, days, week) {
   const w = Number(paneWidthPx) || 0;
   if (!w || !days) return 0;
   const col = (w - 56 - 48) / days;
   return Math.max(0, Math.round(col * (week ? 0.58 : 0.4) - 4));
 }
+/**
+ * @param {{ contentEl?: HTMLElement, _calDayCount?: number } | null | undefined} view
+ * @param {unknown} [m] the day's model (not read)
+ */
 function calendarRailWidthPx(view, m) {
   const el = view && view.contentEl;
   const w = el && typeof el.clientWidth === 'number' ? el.clientWidth : 0;
@@ -346,6 +441,11 @@ function calendarRailWidthPx(view, m) {
 
 // Where a drop in a rail lands: the slot among its blocks (by the pointer's
 // height in the rail) and the event the block above comes after. Pure.
+/**
+ * @param {{ blocks?: RailBlock[] } | null | undefined} layout
+ * @param {number} y
+ * @param {{ after?: string | null }[] | null | undefined} tasks
+ */
 function railDropSlot(layout, y, tasks) {
   const blocks = (layout && layout.blocks) || [];
   let slot = blocks.length;
@@ -358,7 +458,14 @@ function railDropSlot(layout, y, tasks) {
 
 // Beside the events: the half by height, and the event a dropped task comes
 // after: the last one that ends at or above the drop. Pure.
+/**
+ * @param {{ key: string, half: string, start: number, end: number }[] | null | undefined} timed
+ * @param {number} minute
+ * @param {string} half
+ * @returns {string | null}
+ */
 function eventsDropAfter(timed, minute, half) {
+  /** @type {{ key: string, half: string, start: number, end: number } | null} */
   let best = null;
   for (const t of timed || []) {
     if (t.half !== half) continue;
@@ -374,6 +481,12 @@ function eventsDropAfter(timed, minute, half) {
 // key moves to, or -1. Down and Up walk a column (across its halves), Right
 // and Left go to the next or previous column that has a card, keeping the
 // lane and the row where they can; Home and End, the first and the last.
+/**
+ * @param {{ col: number, lane: number, row: number }[] | null | undefined} cells
+ * @param {number} from
+ * @param {string} key
+ * @returns {number}
+ */
 function boardMoveTarget(cells, from, key) {
   const list = cells || [];
   if (!list.length) return -1;
@@ -381,6 +494,7 @@ function boardMoveTarget(cells, from, key) {
   if (key === 'End') return list.length - 1;
   const cur = list[from];
   if (!cur) return list.length ? 0 : -1;
+  /** @param {number} c */
   const inCol = (c) => list.map((x, i) => ({ x, i })).filter(({ x }) => x.col === c)
     .sort((a, b) => a.x.lane - b.x.lane || a.x.row - b.x.row);
   if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -407,6 +521,7 @@ function boardMoveTarget(cells, from, key) {
 }
 
 // The roving tab stop: the active card takes Tab, every other card -1.
+/** @param {number} count @param {number} active @returns {number[]} */
 function rovingTabIndexes(count, active) {
   const a = Number.isFinite(active) && active >= 0 && active < count ? active : 0;
   return Array.from({ length: Math.max(0, count) }, (_, i) => (i === a ? 0 : -1));
@@ -415,12 +530,13 @@ function rovingTabIndexes(count, active) {
 // A single-letter key for the board: bare, not repeated, never while typing
 // or composing, and only when the focus is in the board itself (a field in
 // the view is typing). Answers the lower-case letter or null.
+/** @param {KeyboardEvent | null | undefined} e @returns {string | null} */
 function boardLetterKey(e) {
   if (!e || e.defaultPrevented || e.isComposing || e.repeat) return null;
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
   const k = typeof e.key === 'string' && e.key.length === 1 ? e.key.toLowerCase() : '';
   if (!k) return null;
-  const t = e.target;
+  const t = /** @type {{ isContentEditable?: boolean, tagName?: string, closest?: (selector: string) => Element | null } | null} */ (e.target);
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return null;
   if (t && typeof t.closest === 'function' && t.closest('.modal-container, .menu')) return null;
   return k;
@@ -430,6 +546,7 @@ function boardLetterKey(e) {
 
 // What a day head says about its hours. Workdays have a capacity ("1h 40m
 // of 6h", "1h 30m over"); the weekend has none ("3h", "Weekend"). Pure.
+/** @param {BoardItem[]} items @param {string} day @param {number} capacityHours */
 function dayLoadModel(items, day, capacityHours) {
   const sum = daySummary(items, day, capacityHours);
   const weekend = isWeekendDay(day);
@@ -438,6 +555,7 @@ function dayLoadModel(items, day, capacityHours) {
   const overMin = over ? sum.minutes - cap : 0;
   const scale = Math.max(sum.minutes, cap) || 1;
   const capText = cap ? fmtDuration(cap) : '';
+  /** @type {string} */
   let text;
   if (weekend) text = sum.minutes ? `${fmtDuration(sum.minutes)} · weekend` : 'Weekend';
   else text = `${fmtDuration(sum.minutes)} of ${capText}`;
@@ -454,6 +572,7 @@ function dayLoadModel(items, day, capacityHours) {
 
 // The Week's status line, as parts: "30 Nov \u2013 6 Dec · 18h 5m planned of
 // 30h on workdays · weekend 3h 30m". Capacity counts workdays only. Pure.
+/** @param {BoardItem[]} items @param {string} weekStart @param {number} capacityHours */
 function weekStatusModel(items, weekStart, capacityHours) {
   const days = weekDays(weekStart);
   let work = 0;
@@ -466,9 +585,11 @@ function weekStatusModel(items, weekStart, capacityHours) {
   return { range: weekRangeText(weekStart), planned: fmtDuration(work), capacity: fmtDuration(cap), weekend: weekend ? fmtDuration(weekend) : null, over: work > cap };
 }
 
+/** @param {string} weekStart */
 function weekRangeText(weekStart) {
   const a = new Date(`${weekStart}T12:00:00`);
   const b = new Date(`${addDays(weekStart, 6)}T12:00:00`);
+  /** @param {Date} d */
   const mon = (d) => d.toLocaleString('en-GB', { month: 'short' });
   return a.getMonth() === b.getMonth()
     ? `${a.getDate()} \u2013 ${b.getDate()} ${mon(b)}`
@@ -479,8 +600,14 @@ function weekRangeText(weekStart) {
 
 // What a screen reader hears after a card's title: what the eye sees. Pure.
 // `o`: { highlight, part: { name } or null, source label, after }.
+/**
+ * @param {BoardItem} item
+ * @param {string} today
+ * @param {{ highlight?: boolean, part?: { name?: string } | null, after?: string | null }} [o]
+ */
 function cardDescription(item, today, o) {
   const x = o || {};
+  /** @type {string[]} */
   const p = [];
   if (x.highlight) p.push(isDone(item) ? 'Today’s Highlight, done' : 'Today’s Highlight');
   else if (item.weeklyGoal) p.push('Weekly Goal');
@@ -503,6 +630,7 @@ const FOCUS_PLUGIN_ID = 'icor-for-life-focus';
 // The Focus version whose api.open('map', { from, to }) takes a week.
 const FOCUS_RANGE_VERSION = [2, 4, 0].join('.'); // a quoted version literal is kept out of the source
 
+/** @param {string | null | undefined} v @param {string} min */
 function versionAtLeast(v, min) {
   const a = String(v || '').split('.').map((x) => parseInt(x, 10) || 0);
   const b = String(min).split('.').map((x) => parseInt(x, 10) || 0);
@@ -512,9 +640,13 @@ function versionAtLeast(v, min) {
 
 // ICOR Focus's API when Focus is on and offers it, else null: no plugin
 // depends on another, so the button is drawn only when this answers.
+/**
+ * @param {import('obsidian').App | null | undefined} app
+ * @returns {FocusApi | null}
+ */
 function focusMapApi(app) {
   try {
-    const p = app && app.plugins;
+    const p = app && /** @type {AppWithPlugins} */ (app).plugins;
     if (!p || !p.enabledPlugins || typeof p.enabledPlugins.has !== 'function' || !p.enabledPlugins.has(FOCUS_PLUGIN_ID)) return null;
     const pl = p.plugins && p.plugins[FOCUS_PLUGIN_ID];
     const api = pl && pl.api;
@@ -523,6 +655,10 @@ function focusMapApi(app) {
 }
 
 // Open Focus's map; with a Focus that takes a range, on the week shown.
+/**
+ * @param {import('obsidian').App | null | undefined} app
+ * @param {{ from?: string, to?: string } | null} [range]
+ */
 function openFocusMap(app, range) {
   const api = focusMapApi(app);
   if (!api) return false;

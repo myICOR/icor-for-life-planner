@@ -9,11 +9,20 @@ import { detectConferenceUrl } from '../sources/calendar-cache.js';
 // Inside this window the countdown carries the marker: state ink, on the
 // number only. Under NEXT_SECONDS_MS the label switches to M:SS and the tick
 // to one second.
+/**
+ * @typedef {Parameters<typeof detectConferenceUrl>[0] & { allDay?: boolean, start?: Date | string | null, end?: Date | string | null, continues?: boolean, title?: string | null }} StripEvent
+ *   A per-day calendar event as the strip reads it.
+ */
+/** @typedef {{ title: string, start: string, end: string, joinUrl: string | null }} TimedEntry Anything else with a clock time. */
+/** @typedef {{ title: string, start: number, end: number, joinUrl: string | null }} StripEntry */
+/** @typedef {NonNullable<ReturnType<typeof nextBadgeModel>>} NextBadgeModel */
+
 const NEXT_URGENT_MS = 15 * 60000;
 const NEXT_SECONDS_MS = 5 * 60000;
 
 // The countdown two ways: the label the strip paints (mono, short) and the
 // spoken form the screen reader gets. startMs and nowMs are epoch millis.
+/** @param {number} startMs @param {number} nowMs @returns {{ label: string, spoken: string }} */
 function fmtNextCountdown(startMs, nowMs) {
   const leftMs = startMs - nowMs;
   if (leftMs <= 0) return { label: 'now', spoken: 'running now' };
@@ -27,6 +36,7 @@ function fmtNextCountdown(startMs, nowMs) {
   const d = Math.floor(mins / 1440);
   const h = Math.floor((mins % 1440) / 60);
   const m = mins % 60;
+  /** @param {number} n @param {string} word */
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   if (d > 0) return { label: h > 0 ? `in ${d}d ${h}h` : `in ${d}d`, spoken: `in ${plural(d, 'day')}${h > 0 ? ` ${plural(h, 'hour')}` : ''}` };
   if (h > 0) return { label: m > 0 ? `in ${h}h ${m}m` : `in ${h}h`, spoken: `in ${plural(h, 'hour')}${m > 0 ? ` ${plural(m, 'minute')}` : ''}` };
@@ -36,7 +46,9 @@ function fmtNextCountdown(startMs, nowMs) {
 // Routine instances as timed entries for the model: a routine is the one
 // planner thing besides a calendar event that owns a clock time (tasks carry
 // a date only). Skipped and finished instances are not upcoming.
+/** @param {import('./routines.js').RoutineOccurrence[] | null | undefined} occs */
 function routineTimedEntries(occs) {
+  /** @type {TimedEntry[]} */
   const out = [];
   for (const occ of occs || []) {
     if (!occ || !occ.day || occ.skipped) continue;
@@ -64,11 +76,15 @@ function routineTimedEntries(occs) {
 // where urgent is the 15 minute marker window, imminent the 5 minute M:SS
 // window, and key identifies the entry so the live region speaks only when
 // the entry changes, never on a tick.
+/** @param {Array<StripEvent | null | undefined> | null | undefined} events @param {Array<TimedEntry | null | undefined> | null | undefined} items @param {Date} now */
 function nextBadgeModel(events, items, now) {
   const t = now.getTime();
   const today = localDayStr(now);
+  /** @type {StripEntry | null} */
   let running = null;
+  /** @type {StripEntry | null} */
   let next = null;
+  /** @param {string | null | undefined} title @param {Date | string} startIso @param {Date | string} endIso @param {string | null | undefined} joinUrl */
   const consider = (title, startIso, endIso, joinUrl) => {
     const s = new Date(startIso).getTime();
     const e = new Date(endIso).getTime();
@@ -88,7 +104,7 @@ function nextBadgeModel(events, items, now) {
     if (!it || !it.start || !it.end) continue;
     consider(it.title, it.start, it.end, it.joinUrl);
   }
-  const pick = running || next;
+  const pick = /** @type {StripEntry | null} */ (running || next);
   if (!pick) return null;
   const msLeft = pick.start - t;
   const { label, spoken } = fmtNextCountdown(pick.start, t);
@@ -129,7 +145,9 @@ function nextBadgeModel(events, items, now) {
 const NEXT_STRIP_LOGO_HOST = '.workspace-leaf-content[data-type="file-explorer"]';
 const NEXT_STRIP_EXPLORER_TAB = '.workspace-tab-header[data-type="file-explorer"]';
 const NEXT_STRIP_SPLIT_HOST = '.workspace-split.mod-left-split .workspace-tabs';
+/** @param {ParentNode | null | undefined} root @returns {{ place: 'logo' | 'split', parent: Element, before: Element | null } | null} */
 function nextStripMountPoint(root) {
+  /** @param {ParentNode | null | undefined} el @param {string} sel @returns {Element | null} */
   const q = (el, sel) => (el && typeof el.querySelector === 'function') ? el.querySelector(sel) : null;
   const explorer = q(root, NEXT_STRIP_LOGO_HOST);
   if (explorer) {

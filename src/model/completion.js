@@ -18,11 +18,18 @@
  * in either direction (a reopen on a recurring task reverts its due date).
  * ========================================================================== */
 
+/** @typedef {import('./items.js').PlannerItem} PlannerItem */
+/** @typedef {import('./items.js').ItemOccurrence} ItemOccurrence */
+/** @typedef {PlannerItem & { ghost?: boolean, notePath?: string }} BoardItem An item as the board draws it: a ghost is a finished occurrence. */
+/** @typedef {{ done?: boolean, doneAt?: number, due?: string | null }} ShadowState What a shadow says about completion: what the source last agreed to. */
+/** @typedef {ReturnType<typeof syncCompletionPlan>} SyncCompletionPlan */
+
 // Did the source's due move forward past the baseline? Unknown recurrence
 // (an older note, or ClickUp) counts as recurring: the rule keys on the due
 // having MOVED while a baseline existed, which a one-off task's edit also
 // satisfies only when the user changed the date at the source, and for a
 // one-off the fetch says recurring: false and the rule stands down.
+/** @param {Pick<PlannerItem, 'recurring'>} prior @param {{ due?: string | null } | null | undefined} sourceItem @param {ShadowState | null | undefined} shadow */
 function occurrenceAdvanced(prior, sourceItem, shadow) {
   return prior.recurring !== false
     && !!(shadow && shadow.due && sourceItem && sourceItem.due && sourceItem.due > shadow.due);
@@ -42,8 +49,16 @@ function occurrenceAdvanced(prior, sourceItem, shadow) {
 //   clearReopenPending       the source confirmed the reopen (the item is open)
 //   resetChildrenDoneLocal   an advance: the new occurrence's subtasks start
 //                            unchecked here (upsertSource applies it)
+/**
+ * @param {{ prior: PlannerItem, sourceItem: { due?: string | null } | null | undefined, shadow: ShadowState | null | undefined, completeOnSource?: boolean, recurringAdvance?: string }} args
+ */
 function syncCompletionPlan({ prior, sourceItem, shadow, completeOnSource, recurringAdvance }) {
   const shadowDone = shadow ? !!shadow.done : false;
+  /**
+   * @type {{ advanced: boolean, resetDoneLocal: boolean, movePlan: { day: string, half: 'am' | 'pm' } | null, clearPlan: boolean,
+   *   occurrence: { due: string | null, plannedDay: string | null, plannedHalf: 'am' | 'pm' | null } | null, lastCompletedDue: string | null,
+   *   pushClose: boolean, pushReopen: boolean, nextShadowDone: boolean, clearReopenPending: boolean, resetChildrenDoneLocal: boolean }}
+   */
   const base = {
     advanced: false, resetDoneLocal: false, movePlan: null, clearPlan: false,
     occurrence: null, lastCompletedDue: null,
@@ -115,6 +130,7 @@ function syncCompletionPlan({ prior, sourceItem, shadow, completeOnSource, recur
 //   push           the source closed it: reopen here now, tell the source
 //   refuse-local   the source closed it and nothing may reach the source:
 //                  say so, change nothing
+/** @param {{ statusDone: boolean, completeOnSource: boolean, synced: boolean }} args @returns {'local-only' | 'push' | 'refuse-local'} */
 function reopenDecision({ statusDone, completeOnSource, synced }) {
   if (!statusDone || !synced) return 'local-only';
   return completeOnSource ? 'push' : 'refuse-local';
@@ -155,6 +171,7 @@ function reopenDecision({ statusDone, completeOnSource, synced }) {
  * after every sync write and a reopen needs the explicit flag. The signal
  * saves work; the invariant is carried by the other two layers.
  */
+/** @param {number | null | undefined} recordedMtime @param {number | null | undefined} liveMtime */
 function syncWriteIsOwn(recordedMtime, liveMtime) {
   if (!Number.isFinite(recordedMtime) || !Number.isFinite(liveMtime)) return false;
   return recordedMtime === liveMtime;
@@ -167,6 +184,7 @@ const SYNC_WRITE_MAX_PATHS = 500;
 
 // Newest last, oldest dropped past the cap.
 const OCCURRENCE_CAP = 30;
+/** @template T @param {T[] | null | undefined} list @param {T} occurrence @param {number} [cap] @returns {T[]} */
 function appendOccurrence(list, occurrence, cap) {
   const max = Number.isFinite(cap) && cap > 0 ? cap : OCCURRENCE_CAP;
   const out = (Array.isArray(list) ? list : []).concat([occurrence]);
@@ -179,7 +197,9 @@ function appendOccurrence(list, occurrence, cap) {
 // these; the board renders them through renderCard with `ghost` set, which
 // disables the check, the drag and the menu. `path` is made distinct so lane
 // sequencing never confuses a ghost with its live card; `notePath` opens it.
+/** @param {PlannerItem[] | null | undefined} items */
 function ghostItemsFor(items) {
+  /** @type {BoardItem[]} */
   const out = [];
   for (const it of items || []) {
     (it.occurrences || []).forEach((occ, i) => {
@@ -210,13 +230,24 @@ function ghostItemsFor(items) {
 // pruned by two rules instead: no note carries the id any more, or the done
 // shadow is older than `maxDoneAgeMs`. Returns the keys to drop.
 const DONE_SHADOW_MAX_AGE_MS = 90 * 86400000;
+/**
+ * @param {Record<string, ShadowState | null | undefined> | null | undefined} shadowMap
+ * @param {string} source
+ * @param {Set<string>} existingIds
+ * @param {Set<string>} openIds
+ * @param {number} nowMs
+ * @param {number} [maxDoneAgeMs]
+ * @returns {string[]}
+ */
 function pruneShadows(shadowMap, source, existingIds, openIds, nowMs, maxDoneAgeMs) {
-  const maxAge = Number.isFinite(maxDoneAgeMs) ? maxDoneAgeMs : DONE_SHADOW_MAX_AGE_MS;
+  const maxAge = Number.isFinite(maxDoneAgeMs) ? /** @type {number} */ (maxDoneAgeMs) : DONE_SHADOW_MAX_AGE_MS;
+  /** @type {string[]} */
   const drop = [];
   const prefix = `${source}:`;
   for (const key of Object.keys(shadowMap || {})) {
     if (!key.startsWith(prefix)) continue;
     const id = key.slice(prefix.length);
+    /** @type {ShadowState} */
     const sh = shadowMap[key] || {};
     if (!existingIds.has(id) && !openIds.has(id)) { drop.push(key); continue; }
     if (sh.done === true && Number.isFinite(sh.doneAt) && nowMs - sh.doneAt > maxAge) drop.push(key);

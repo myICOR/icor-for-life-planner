@@ -45,6 +45,22 @@ import {
 } from '../context/daily-side.js';
 import { plannerItems } from '../model/vault-index.js';
 
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/** @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../model/habits.js').HabitOccurrence} HabitOccurrence */
+/** @typedef {import('../model/weeks.js').WeekModel} WeekModel */
+/** @typedef {import('../interface/draw.js').StatusPart} StatusPart */
+/** @typedef {import('../icor-kit/index.ts').SegSpec} SegSpec */
+/** @typedef {import('../icor-kit/index.ts').SegHandle} SegHandle */
+/** @typedef {'week' | 'day' | 'today'} BoardMode What the board shows: the week's columns, one day, or the Today list. */
+/** @typedef {'week' | 'day' | 'today' | 'projects'} PlannerPage One of the four Planner pages of the masthead. */
+/** @typedef {import('../calendar/calendar-lens.js').LensSelection} BoardLensSel The card the lens switch keeps selected (the Calendar lens's fields on this view: src/types/plugin-fields-calendar-lens.d.ts). */
+/** @typedef {[string, string | null, () => unknown]} EmptyAction An empty view's action: its words, its key (or none), what it does. */
+/** @typedef {{ lunchEnabled?: boolean, lunchStart?: string, lunchEnd?: string, splitTime?: string }} NoonSettings The settings the lunch line reads. */
+
 /* ========================================================================== *
  * Board view - the weekly planner in the main pane
  * ========================================================================== */
@@ -53,6 +69,7 @@ import { plannerItems } from '../model/vault-index.js';
 // lunch band with its hours, as one element that spans every column. It is
 // what a screen reader hears once, where the columns' own dividers are
 // hidden from it as well as from sight.
+/** @param {NoonSettings} settings @param {Document} [doc] @returns {HTMLDivElement} */
 function noonLine(settings, doc) {
   const s = settings || {};
   const d = doc || document;
@@ -68,6 +85,7 @@ function noonLine(settings, doc) {
   el.appendChild(label);
   return el;
 }
+/** @param {NoonSettings | null | undefined} s @returns {string} */
 function noonLineText(s) {
   return s && s.lunchEnabled
     ? `${s.lunchStart || '12:30'} - ${s.lunchEnd || '13:30'} Lunch`
@@ -78,6 +96,13 @@ function noonLineText(s) {
 // The card path the board gives the focus back to after a repaint
 // (1.2.0): the card that has it, or the card focused last when the focus
 // fell to the page (a menu closed) within a few seconds. Null otherwise.
+/**
+ * @param {Element | null | undefined} active
+ * @param {HTMLElement | null | undefined} rootEl
+ * @param {{ path: string, at?: number } | null | undefined} kbCard
+ * @param {number} now
+ * @returns {string | null}
+ */
 function cardToRefocus(active, rootEl, kbCard, now) {
   // 1.12.0: the focus sits on a card's title button (or the card itself).
   const card = active && rootEl && rootEl.contains(active) && typeof active.closest === 'function' ? active.closest('.iplan-card[data-path]') : null;
@@ -93,15 +118,16 @@ function cardToRefocus(active, rootEl, kbCard, now) {
 // Obsidian hotkey is set); they act only while the Today list is the active
 // view.
 const TODAY_VIEW_KEYS = Object.freeze({ h: 'highlight', s: 'speedies' });
+/** @param {KeyboardEvent | null | undefined} e @returns {string | null} */
 function boardTodayKey(e) {
   if (!e || e.defaultPrevented || e.isComposing || e.repeat) return null;
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
   const k = typeof e.key === 'string' ? e.key.toLowerCase() : '';
   if (!Object.prototype.hasOwnProperty.call(TODAY_VIEW_KEYS, k)) return null;
-  const t = e.target;
+  const t = /** @type {HTMLElement | null} */ (e.target);
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return null;
   if (typeof document !== 'undefined' && document.querySelector && document.querySelector('.modal-container')) return null;
-  return TODAY_VIEW_KEYS[k];
+  return TODAY_VIEW_KEYS[/** @type {keyof typeof TODAY_VIEW_KEYS} */ (k)];
 }
 
 // 1.6.0: key hints as key caps, never prose: [[cap, words], ...]. 1.13.2
@@ -114,6 +140,7 @@ const SPEEDY_BATCH_KEYS = Object.freeze([['space', 'tick and go on'], ['↑↓',
 // asks for it. Its key is H either way.
 // The Today list's Highlight slot (1.10.0): `goal` is the Weekly Goal
 // planned today ({ title, done }), or null. Pure.
+/** @param {{ title?: string, done?: boolean } | null | undefined} goal */
 function todayHighlightSlot(goal) {
   const text = goal && typeof goal.title === 'string' ? goal.title.trim() : '';
   if (!text) return { empty: true, text: '', done: false, label: 'Set today’s Highlight', key: 'H' };
@@ -129,7 +156,9 @@ const PLANNER_PAGES = Object.freeze([['Week', 'week'], ['Day', 'day'], ['Today',
 // 1.20.0 (ICOR-70): every segmented control is the ICOR kit's one (kit 1.8.0): a flat soft fill on the chosen
 // segment, 32 px (44 on touch), keys as quiet hints, roving focus and arrow keys. The iplan-seg and iplan-seg-btn
 // classes stay for the Planner's own layout rules.
+/** @param {HTMLElement} parent @param {SegSpec} spec @returns {SegHandle} */
 function plannerSeg(parent, spec) {
+  /** @param {HTMLElement} el */
   const mark = (el) => { for (const b of el.querySelectorAll('.ik-seg__opt')) b.classList.toggle('is-active', b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-checked') === 'true'); };
   const h = IcorKit.segmentedControl(parent, {
     ...spec, cls: `iplan-seg${spec.cls ? ` ${spec.cls}` : ''}`, options: spec.options.map((o) => ({ ...o, cls: `iplan-seg-btn${o.cls ? ` ${o.cls}` : ''}` })),
@@ -141,14 +170,27 @@ function plannerSeg(parent, spec) {
   return h;
 }
 // The four pages as the kit's tablist; W, D, T and P are the Planner's own keys (hints only).
+/** @param {HTMLElement} parent @param {PlannerPage} active @param {(page: PlannerPage) => unknown} onPage @returns {SegHandle} */
 function plannerPagesSeg(parent, active, onPage) {
   return plannerSeg(parent, {
     // manual: an arrow moves the focus, Enter or Space opens the page (each page is a whole view to draw)
     id: 'iplan-pages', label: 'Planner views', cls: 'iplan-pages', value: active, manual: true,
     options: PLANNER_PAGES.map(([label, page]) => ({ value: page, label, key: label.charAt(0) })),
-    onChange: (page) => onPage(page),
+    onChange: (page) => onPage(/** @type {PlannerPage} */ (page)),
   });
 }
+/**
+ * @typedef {object} MastheadSpec
+ * @property {string} title
+ * @property {string} [titleClass]
+ * @property {PlannerPage} active
+ * @property {(page: PlannerPage) => unknown} onPage
+ * @property {{ current: string, onSwitch: () => unknown } | null} [lens] Planner | Calendar (calendarLensOption)
+ * @property {string} [help]
+ * @property {StatusPart[] | null} [status]
+ * @property {Array<{ label: string, icon: string, run: () => unknown }> | null} [more]
+ */
+/** @param {HTMLElement} el @param {MastheadSpec} spec */
 function renderPlannerMasthead(el, { title, titleClass, active, onPage, lens, help, status, more }) {
   const head = el.createDiv({ cls: 'iplan-masthead' });
   const bar = head.createDiv({ cls: 'iplan-toolbar' });
@@ -203,8 +245,10 @@ function renderPlannerMasthead(el, { title, titleClass, active, onPage, lens, he
 // week), in that order. `kindOf(path)` answers a kind or null.
 const PLANNER_CHANGE_KINDS = Object.freeze(['task', 'routine', 'habit', 'week']);
 const PLANNER_CHANGE_EVENT = 'icor-planner:changed';
+/** @param {Array<string | null | undefined> | null | undefined} paths @param {((path: string) => string | null) | null | undefined} kindOf */
 function plannerChangeOf(paths, kindOf) {
-  const list = [...new Set((paths || []).filter((p) => typeof p === 'string' && p))].sort();
+  const list = [...new Set(/** @type {string[]} */ ((paths || []).filter((p) => typeof p === 'string' && p)))].sort();
+  /** @type {Set<string>} */
   const kinds = new Set();
   for (const p of list) {
     const k = typeof kindOf === 'function' ? kindOf(p) : null;
@@ -224,12 +268,14 @@ function plannerChangeOf(paths, kindOf) {
 //    (data-tooltip-position="top"), unless it already says where.
 const TOOLTIP_CONTAINER_ROLES = Object.freeze(['list', 'listbox', 'group', 'tablist', 'radiogroup', 'grid', 'region', 'toolbar']);
 let tooltipLabelSeq = 0;
+/** @param {Element} node @returns {boolean} */
 function isTooltipContainer(node) {
   const role = node.getAttribute('role');
   if (role) return TOOLTIP_CONTAINER_ROLES.includes(role);
   // a plain block with a name and nothing to press: a card, a pane
   return /^(DIV|SECTION)$/.test(node.tagName || '') && !node.hasAttribute('tabindex');
 }
+/** @param {Element | null | undefined} root @returns {number} */
 function inkTooltips(root) {
   if (!root || typeof root.querySelectorAll !== 'function') return 0;
   let n = 0;
@@ -253,13 +299,24 @@ function inkTooltips(root) {
 }
 // Every Planner page runs inkTooltips over what it painted: its render()
 // is wrapped once, sync or async alike.
+/**
+ * @typedef {((this: unknown, ...args: never[]) => unknown) & { inkTooltips?: boolean }} PagePaint A page's render, marked
+ *  once wrapped.
+ * @typedef {{ then?: unknown } | null | undefined} PaintResult What a render returns: nothing, or a promise (an async one).
+ */
+/**
+ * @template {{ render: PagePaint }} V
+ * @param {{ prototype: V }} Cls
+ * @param {(view: V) => Element | null | undefined} rootOf
+ */
 function withInkTooltips(Cls, rootOf) {
   const paint = Cls.prototype.render;
   if (typeof paint !== 'function' || paint.inkTooltips) return;
+  /** @this {V} @param {...never} args */
   const wrapped = function (...args) {
-    const out = paint.apply(this, args);
+    const out = /** @type {PaintResult} */ (paint.apply(this, args));
     const after = () => { try { inkTooltips(rootOf(this)); } catch (e) { void e; } };
-    if (out && typeof out.then === 'function') return out.then((v) => { after(); return v; });
+    if (out && typeof out.then === 'function') return /** @type {Promise<unknown>} */ (out).then((v) => { after(); return v; });
     after();
     return out;
   };
@@ -276,29 +333,42 @@ class PlannerBoardView extends ItemView {
     super(leaf);
     this.plugin = plugin;
     this.weekStart = mondayOf(todayStr());
+    /** @type {BoardMode} */
     this.mode = 'week'; // 'week' | 'day'
     this.day = todayStr();
+    /** @type {import('../model/subtasks.js').ItemIndex | null} */
     this.index = null;          // buildItemIndex, per render
+    /** @type {Set<string>} */
     this.expanded = new Set();  // parent paths whose subtask list is open
     // 1.1.0: the week notes the board shows from (iso -> model or null),
     // read after each paint and painted again only when they changed.
+    /** @type {Map<string, WeekModel | null>} */
     this.weekModels = new Map();
     this._weekSig = '';
+    /** @type {string | null} */
     this.hlOpen = null;         // the day whose highlight field is open
+    /** @type {string | null} */
     this.hlDraft = null;        // its text while typed
     this.hlFocus = false;
     this.prioAdding = false;    // the week strip's Add priority field
     this.prioDraft = '';
     this.prioFocus = false;
     // 1.12.0: view state of the new board.
+    /** @type {boolean | null} */
     this.weekendOpen = null;    // null: open when the weekend has something on it
+    /** @type {string | null} */
     this.narrowDay = null;      // 1.12.1: the day a pane under 700px shows
+    /** @type {Set<string>} */
     this.openLanes = new Set(); // 'day|half' lanes showing all their cards
+    /** @type {string | null} */
     this._rovePath = null;      // the card that holds the board's tab stop
     this.trayOpen = true;       // the docked tray (1200px and wider)
     this.trayPeek = false;      // the tray over the view (narrower)
+    /** @type {null} */
     this.tray = null;
+    /** @type {HTMLDivElement | null} */
     this.bodyEl = null;
+    /** @type {HTMLDivElement | null} */
     this.trayDock = null;
   }
 
@@ -309,8 +379,9 @@ class PlannerBoardView extends ItemView {
   syncTabTitle() {
     const t = this.getDisplayText();
     if (t === this._tabTitle) return;
+    /** @type {string | undefined} */
     this._tabTitle = t;
-    if (this.leaf && typeof this.leaf.updateHeader === 'function') { try { this.leaf.updateHeader(); } catch (e) { void e; /* the title updates at the next layout */ } }
+    if (this.leaf && typeof /** @type {{ updateHeader?: () => void }} */ (this.leaf).updateHeader === 'function') { try { /** @type {{ updateHeader: () => void }} */ (this.leaf).updateHeader(); } catch (e) { void e; /* the title updates at the next layout */ } }
   }
   getIcon() { return 'calendar-range'; }
 
@@ -331,8 +402,9 @@ class PlannerBoardView extends ItemView {
       if (typeof this.addAction === 'function') {
         this.addAction(AGENDA_ICON, 'Show or hide the Agenda', () => this.toggleTray());
       }
-      const RO = (this.containerEl.ownerDocument.defaultView || {}).ResizeObserver;
+      const RO = /** @type {{ ResizeObserver?: typeof ResizeObserver }} */ (this.containerEl.ownerDocument.defaultView || {}).ResizeObserver;
       if (RO) {
+        /** @type {boolean | null} */
         let wide = null;
         const ro = new RO(() => {
           const w = body.clientWidth >= 1200;
@@ -356,7 +428,7 @@ class PlannerBoardView extends ItemView {
     // 1.11.0: V switches Planner and Calendar (calendarLensWire).
     calendarLensWire(this);
     if (this.plugin.anySourceConfigured() && !this.plugin.lastSyncAt && !this.plugin.syncing) {
-      this.plugin.syncNow(false);
+      void this.plugin.syncNow(false);
     }
   }
 
@@ -368,7 +440,9 @@ class PlannerBoardView extends ItemView {
     const MO = doc && doc.defaultView && doc.defaultView.MutationObserver;
     if (!MO || !doc.body) return;
     const mo = new MO((recs) => {
-      for (const r of recs) for (const n of r.removedNodes || []) if (n.classList && n.classList.contains('menu')) this._menuGoneAt = Date.now();
+      for (const r of recs) for (const n of r.removedNodes || []) if (/** @type {Element} */ (n).classList && /** @type {Element} */ (n).classList.contains('menu'))
+        /** @type {number | undefined} */
+        this._menuGoneAt = Date.now();
     });
     mo.observe(doc.body, { childList: true });
     this.register(() => mo.disconnect());
@@ -377,7 +451,7 @@ class PlannerBoardView extends ItemView {
   // 1.23.6 (ICOR-79): the keyboard onto the board's landing card (boardLandingEl), scrolled into view. True when it
   // landed.
   landOnBoard() {
-    const el = boardLandingEl(this.contentEl, { mode: this.mode, lens: this.lens, sel: this._lensSel });
+    const el = /** @type {HTMLElement | null} */ (boardLandingEl(this.contentEl, { mode: this.mode, lens: this.lens, sel: this._lensSel }));
     if (!el || el.isConnected === false || typeof el.focus !== 'function') return false;
     el.focus({ preventScroll: true });
     if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -389,11 +463,25 @@ class PlannerBoardView extends ItemView {
   // (boardFocusAdrift) lands again. A pointer press ends the hold; so does a key, after the keyboard is put back on
   // the card if it was lost, so the key (a Tab, an arrow, Esc) acts from the card.
   // `originEl`: the tab the command was run from, whose taking the keyboard back counts as lost too.
+  /**
+   * @typedef {object} BoardLandHold The keyboard held on the board's landing card for a while (holdBoardLanding).
+   * @property {number} ticks
+   * @property {number | null} timer
+   * @property {number | null} armed
+   * @property {Window} win
+   * @property {Document} doc
+   * @property {() => void} [onDown]
+   * @property {() => void} [onKey]
+   * @property {boolean} [listening]
+   */
+  /** @param {HTMLElement | null} [originEl] */
   holdBoardLanding(originEl) {
     this.releaseBoardLanding();
     const doc = this.containerEl.ownerDocument;
     const win = doc.defaultView || window;
+    /** @type {BoardLandHold} */
     const hold = { ticks: Math.ceil(BOARD_LAND_HOLD_MS / BOARD_LAND_TICK_MS), timer: null, armed: null, win, doc };
+    /** @type {BoardLandHold | null | undefined} */
     this._landHold = hold;
     const origin = originEl && !originEl.contains(this.containerEl) ? originEl : null;
     const adrift = () => boardFocusAdrift(doc.activeElement, this.containerEl, [this.containerEl, this.contentEl, this.bodyEl].filter(Boolean), origin);
@@ -433,6 +521,10 @@ class PlannerBoardView extends ItemView {
   }
 
   getState() { return { weekStart: this.weekStart, mode: this.mode, day: this.day, trayOpen: this.trayOpen !== false, ...calendarLensStateOf(this) }; }
+  /**
+   * @param {{ trayOpen?: unknown, weekStart?: string, mode?: string, day?: string, lens?: string, calRange?: string, calStart?: string } | null | undefined} state
+   * @param {import('obsidian').ViewStateResult} result
+   */
   async setState(state, result) {
     if (state) {
       calendarLensSetState(this, state);
@@ -451,6 +543,7 @@ class PlannerBoardView extends ItemView {
    * shallow-work blocks, and what is left over from earlier days. A time
    * card on top says the day's workload: deep and shallow, and how many
    * things against the 7 to 10 a day holds. The one focus is the list. */
+  /** @param {HTMLElement} el @param {ReadonlyArray<BoardItem>} items @param {string} today */
   renderToday(el, items, today) {
     const plugin = this.plugin;
     // 1.18.0 (ICOR-59, 5 Dec: "the 'today' page layout is not correct"): the approved Day mockup's layout. One
@@ -484,11 +577,13 @@ class PlannerBoardView extends ItemView {
     }
 
     /* ---- Morning and Afternoon ---- */
-    for (const half of ['am', 'pm']) {
+    for (const half of /** @type {Array<'am' | 'pm'>} */ (['am', 'pm'])) {
       const list = groups[half];
       const g = wrap.createDiv({ cls: `iplan-tgroup iplan-tgroup-${half}` });
       const key = `${today}|${half}`;
-      if (!this.foldedHalves) this.foldedHalves = new Set();
+      if (!this.foldedHalves)
+        /** @type {Set<string> | undefined} */
+        this.foldedHalves = new Set();
       this.renderHalfHead(g, today, half, true, list.length, false);
       if (this.foldedHalves.has(key)) continue;
       if (list.length) {
@@ -556,6 +651,7 @@ class PlannerBoardView extends ItemView {
 
   // 1.23.0: the Overdue group at the top of Today: a head with the word in warning red, the count and what it holds,
   // then the rows, each saying "Overdue · <day>" in red at its right (never the colour alone).
+  /** @param {HTMLElement} wrap @param {BoardItem[]} list @param {string} today */
   renderOverdueGroup(wrap, list, today) {
     const g = wrap.createDiv({ cls: 'iplan-tgroup iplan-today-overdue' });
     const h = g.createDiv({ cls: 'iplan-tgroup-head ik-group' });
@@ -574,7 +670,9 @@ class PlannerBoardView extends ItemView {
     const fold = g.createEl('button', { cls: 'iplan-today-more iplan-today-older ik-btn ik-btn--sm ik-btn--ghost', attr: { type: 'button', 'aria-expanded': String(open) } });
     setIcon(fold.createSpan({ cls: 'iplan-today-older-chev', attr: { 'aria-hidden': 'true' } }), open ? 'chevron-down' : 'chevron-right');
     fold.createSpan({ text: `${older.length} older than a month` });
-    fold.addEventListener('click', () => { this.overdueOlder = !this.overdueOlder; this.render(); });
+    fold.addEventListener('click', () => {
+      /** @type {boolean | undefined} */
+      this.overdueOlder = !this.overdueOlder; this.render(); });
     if (!open) return;
     const olderBody = g.createDiv({ cls: 'iplan-today-list iplan-today-older-list', attr: { role: 'list', 'aria-label': `Overdue for more than a month, ${older.length} task${older.length === 1 ? '' : 's'}` } });
     for (const it of older) this.renderTodayRow(olderBody, it, false, false, { overdueOn: today });
@@ -582,6 +680,7 @@ class PlannerBoardView extends ItemView {
 
   // 1.18.0: the day's load as one flat line under the masthead (whose status says the numbers): the meter, then
   // what it is made of. No card round it (INKLINERL rule 18).
+  /** @param {HTMLElement} parent @param {ReadonlyArray<BoardItem>} items @param {string} day @param {number} capacityHours */
   renderLoadLine(parent, items, day, capacityHours) {
     const L = dayLoadModel(items, day, capacityHours);
     const line = parent.createDiv({ cls: 'iplan-loadline' });
@@ -595,6 +694,7 @@ class PlannerBoardView extends ItemView {
     if (sW) meter.createEl('i', { cls: 'is-speedy' }).style.width = `${sW}%`;
     if (oW) meter.createEl('i', { cls: 'is-over' }).style.width = `${oW}%`;
     const legend = line.createDiv({ cls: 'iplan-loadcard-legend', attr: { 'aria-hidden': 'true' } });
+    /** @param {string} cls @param {string} text */
     const key = (cls, text) => { const s = legend.createSpan(); s.createEl('i', { cls }); s.createSpan({ text }); };
     key('is-deep', `Deep work ${fmtDuration(L.deep) || '0m'}`);
     key('is-speedy', `Speedies ${fmtDuration(L.shallow) || '0m'}`);
@@ -606,6 +706,13 @@ class PlannerBoardView extends ItemView {
   // One dense row (1.18.0): the status glyph that ticks it, the title, then its meta at the right on the same line:
   // a Weekly Goal's star, "Not done · Thu" or the day it was planned, how long, the project. A left-over row ends in
   // Move (the card's plan menu). Enter opens, Space ticks, the menu key or a right-click opens the card's menu.
+  /**
+   * @param {HTMLElement} parent
+   * @param {BoardItem} it
+   * @param {boolean} highlight
+   * @param {boolean} [loose]
+   * @param {{ overdueOn?: string }} [opts]
+   */
   renderTodayRow(parent, it, highlight, loose, opts) {
     const plugin = this.plugin;
     const row = parent.createDiv({ cls: 'iplan-today-row', attr: { role: 'listitem', tabindex: '0', 'data-path': it.path } });
@@ -650,7 +757,9 @@ class PlannerBoardView extends ItemView {
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); showCardMenu(plugin, it, this, { x: e.clientX, y: e.clientY }); });
     row.addEventListener('focus', () => {
       plugin.noteFocusedCard(it.path, row);
-      if (this._arrowTo === it.path) { this._arrowTo = null; plugin.selectTask(it.path, 'arrow'); }
+      if (this._arrowTo === it.path) {
+        /** @type {string | null | undefined} */
+        this._arrowTo = null; plugin.selectTask(it.path, 'arrow'); }
     });
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
@@ -659,7 +768,7 @@ class PlannerBoardView extends ItemView {
       else if (e.key === ' ') { e.preventDefault(); void plugin.tickWithUndo(it.path); }
       else if (cardMenuKey(e)) { e.preventDefault(); showCardMenu(plugin, it, this, menuAt()); }
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const rows = [...this.contentEl.querySelectorAll('.iplan-today-row[tabindex="0"]')];
+        const rows = /** @type {HTMLElement[]} */ ([...this.contentEl.querySelectorAll('.iplan-today-row[tabindex="0"]')]);
         const i = rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1);
         if (rows[i]) { e.preventDefault(); this._arrowTo = rows[i].getAttribute('data-path'); rows[i].focus(); }
       }
@@ -667,6 +776,7 @@ class PlannerBoardView extends ItemView {
   }
 
   // 1.6.4 (R3-26): the day turned while the board was open.
+  /** @param {string} prev @param {string} next */
   rollDay(prev, next) {
     const st = boardStateAfterRollover({ mode: this.mode, day: this.day, weekStart: this.weekStart }, prev, next);
     this.day = st.day;
@@ -674,8 +784,11 @@ class PlannerBoardView extends ItemView {
     this.render();
   }
 
+  /** @param {string} weekStart */
   setWeek(weekStart) { this.weekStart = weekStart; this.render(); }
+  /** @param {string} day */
   setDay(day) { this.day = day; this.weekStart = mondayOf(day); this.render(); }
+  /** @param {BoardMode} mode */
   setMode(mode) {
     this.mode = mode;
     if (mode === 'day' && !this.day) this.day = todayStr();
@@ -695,6 +808,7 @@ class PlannerBoardView extends ItemView {
       // 1.2.0: the focused card keeps the focus through a repaint (a plan
       // from its menu repaints the board), as does the one a menu was
       // opened from when the menu let the focus go.
+      /** @type {string | null | undefined} */
       this._refocus = cardToRefocus(active, el, this.plugin._kbCard, Date.now());
     } catch { /* no document in a headless context */ }
     el.empty();
@@ -716,8 +830,11 @@ class PlannerBoardView extends ItemView {
     /* ---- the head (1.12.0): tool row, then title, "?", status, end ---- */
     const focusApi = !isDay ? focusMapApi(this.app) : null;
     const openFocus = () => openFocusMap(this.app, { from: this.weekStart, to: addDays(this.weekStart, 6) });
+    /** @type {string} */
     let title;
+    /** @type {StatusPart[]} */
     let status;
+    /** @type {string} */
     let help;
     if (isToday) {
       // 1.18.0: the Day mockup's head: the date as the title, the load and the count as its one status line.
@@ -754,6 +871,7 @@ class PlannerBoardView extends ItemView {
       help, status,
       more: focusApi ? [{ label: 'Where the week went', icon: 'map', run: openFocus }] : null,
     });
+    /** @param {string} icon @param {string} label @param {() => unknown} fn */
     const mkNavBtn = (icon, label, fn) => {
       const b = nav.createEl('button', { cls: 'iplan-nav-btn ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
       setIcon(b, icon);
@@ -774,7 +892,7 @@ class PlannerBoardView extends ItemView {
     const syncBtn = nav.createEl('button', { cls: 'iplan-nav-btn iplan-sync-btn ik-icon-btn', attr: { type: 'button', 'aria-label': 'Sync now' } });
     setIcon(syncBtn, 'refresh-cw');
     if (this.plugin.syncing) syncBtn.addClass('is-syncing');
-    syncBtn.addEventListener('click', () => this.plugin.syncNow(true));
+    syncBtn.addEventListener('click', () => { void this.plugin.syncNow(true); });
     // The board's primary action: Add task, a calm button with its key (1.3.0:
     // neutral, never the filled marker). Only its plus under 700px.
     const addBtn = nav.createEl('button', {
@@ -794,6 +912,7 @@ class PlannerBoardView extends ItemView {
     }
 
     /* ---- source status line (only when something needs saying) ---- */
+    /** @type {string[]} */
     const notices = [];
     for (const key of SYNCED_SOURCES) {
       const st = this.plugin.syncStatus[key];
@@ -830,6 +949,7 @@ class PlannerBoardView extends ItemView {
     // 956px pane), unless today is on it; "Fold the weekend" or a click
     // on a strip opens it.
     const weekendOpen = this.weekendOpen == null ? visibleDays.some((d) => isWeekendDay(d) && d === today) : this.weekendOpen;
+    /** @type {boolean | undefined} */
     this._weekendOpenNow = weekendOpen;
     if (isDay && !items.some((it) => it.plannedDay === this.day) && !events.some((ev) => ev.day === this.day) &&
         !this.plugin.habitsFor(this.day, today).length) {
@@ -859,10 +979,12 @@ class PlannerBoardView extends ItemView {
     const focusDay = boardFocusDay(visibleDays, this.narrowDay, today);
     if (!isDay) this.renderDayStrip(el, visibleDays, focusDay, today, items, weekendOpen);
     const board = el.createDiv({ cls: 'iplan-board' });
+    /** @type {HTMLDivElement | undefined} */
     this._board = board;
     const weekHasHabits = visibleDays.some((d) => this.plugin.habitsFor(d, today).length > 0);
     if (weekHasHabits) board.addClass('has-habits');
     if (isDay) board.addClass('is-day');
+    /** @param {string} day */
     const folded = (day) => !isDay && isWeekendDay(day) && !weekendOpen;
     board.style.setProperty('--iplan-day-count', String(visibleDays.length));
     // 1.14.0: a workday with nothing on it (no task, event or routine) and
@@ -875,15 +997,18 @@ class PlannerBoardView extends ItemView {
       hasHabits: (d) => this.plugin.habitsFor(d, today).length > 0,
     });
     const kindOf = new Map(visibleDays.map((d, i) => [d, kinds[i]]));
+    /** @param {string} day */
     const quietDay = (day) => kindOf.get(day) === 'quiet';
     const cols = boardColumnTracks(kinds, BOARD_GAP_PX);
     board.style.setProperty('--iplan-cols', cols.tracks);
     // 1.12.1 (3 Dec 2026: "highlight should not sit separate from the
     // rest"): a Weekly Goal sits in its own day's list, starred, at the top
     // of its half; today's is the Highlight, marked in gold. No band row.
+    /** @type {Map<string, BoardItem>} */
     const hlOf = new Map();
     for (const d of visibleDays) { const g = highlightGoalOn(goals, d); if (g) hlOf.set(d, g); }
 
+    /** @type {Map<string, BoardItem[]>} */
     const itemsByCell = new Map(); // day|half -> items
     for (const it of items) {
       const half = it.plannedHalf || (it.weeklyGoal && it.plannedDay ? 'am' : null);
@@ -895,6 +1020,7 @@ class PlannerBoardView extends ItemView {
     for (const list of itemsByCell.values()) list.sort((a, b) => a.plannedOrder - b.plannedOrder);
     // Finished occurrences of recurring tasks, rendered after the live
     // sequence of their lane, read-only.
+    /** @type {Map<string, BoardItem[]>} */
     const ghostsByCell = new Map();
     for (const g of ghostItemsFor(items)) {
       const key = `${g.plannedDay}|${g.plannedHalf}`;
@@ -902,6 +1028,7 @@ class PlannerBoardView extends ItemView {
       ghostsByCell.get(key).push(g);
     }
     for (const list of ghostsByCell.values()) list.sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')));
+    /** @type {Map<string, RoutineOccurrence[]>} */
     const routinesByCell = new Map();
     for (const day of visibleDays) {
       for (const occ of this.plugin.routinesFor(day)) {
@@ -910,7 +1037,9 @@ class PlannerBoardView extends ItemView {
         routinesByCell.get(key).push(occ);
       }
     }
+    /** @type {Map<string, Array<CalendarEvent & { start: string }>>} A timed event (not all-day, with a half) has its start. */
     const eventsByCell = new Map();
+    /** @type {Map<string, CalendarEvent[]>} */
     const allDayByDay = new Map();
     for (const ev of events) {
       if (ev.allDay || !ev.half) {
@@ -924,6 +1053,7 @@ class PlannerBoardView extends ItemView {
     }
     // The board's one tab stop (1.12.0): every card's title, the empty
     // slots and "+2 more" are cells; arrows move between them.
+    /** @param {Element | null} node @param {number} col @param {number} lane @param {number} row */
     const rove = (node, col, lane, row) => {
       if (!node) return;
       node.setAttribute('data-rove', '');
@@ -931,6 +1061,7 @@ class PlannerBoardView extends ItemView {
       node.setAttribute('data-lane', String(lane));
       node.setAttribute('data-row', String(row));
     };
+    /** @param {HTMLElement} card @param {number} col @param {number} lane @param {number} row */
     const roveCard = (card, col, lane, row) => rove(card.querySelector('.iplan-card-title'), col, lane, row);
 
     visibleDays.forEach((day, colIdx) => {
@@ -946,6 +1077,7 @@ class PlannerBoardView extends ItemView {
       this.renderDayHead(col, day, today, items, capacityHours, hl, quietDay(day));
 
       const amPart = col.createDiv({ cls: 'iplan-day-part is-am' });
+      /** @type {HTMLDivElement | null} */
       let pmPart = null;
       const allDay = allDayByDay.get(day) || [];
       if (allDay.length) {
@@ -959,7 +1091,7 @@ class PlannerBoardView extends ItemView {
       }
 
       if (quietDay(day)) col.addClass('is-quiet');
-      for (const half of ['am', 'pm']) {
+      for (const half of /** @type {Array<'am' | 'pm'>} */ (['am', 'pm'])) {
         // 1.14.0 (rec. 3): no clock line between the halves. Tasks have a
         // day, a half and an order, never a time: the day reads in two
         // groups, Morning and Afternoon. Routines and events keep their own
@@ -1045,7 +1177,11 @@ class PlannerBoardView extends ItemView {
       // 1.12.1: nothing runs across today's cards: no countdown row under
       // its head and no "now" line (tasks have no clock time; the day's
       // one meter is its load, in the head).
-      if (day === today) { this._todayCol = null; this._nowRail = null; }
+      if (day === today) {
+        /** @type {HTMLElement | null | undefined} */
+        this._todayCol = null;
+        /** @type {HTMLElement | null | undefined} */
+        this._nowRail = null; }
     });
     // 1.14.0: no line across the week where the morning ends: the halves
     // are groups with their names (renderHalfHead), never a clock time.
@@ -1055,11 +1191,12 @@ class PlannerBoardView extends ItemView {
     const win = el.ownerDocument.defaultView || window;
     if (prevScroll != null && this._scrollKey === scrollKey) board.scrollLeft = prevScroll;
     else win.requestAnimationFrame(() => this.scrollBoardToToday(board));
+    /** @type {string | undefined} */
     this._scrollKey = scrollKey;
     if (this._refocus) {
-      const again = [...board.querySelectorAll('.iplan-card')].find((c) => c.getAttribute('data-path') === this._refocus);
+      const again = /** @type {HTMLElement[]} */ ([...board.querySelectorAll('.iplan-card')]).find((c) => c.getAttribute('data-path') === this._refocus);
       this._refocus = null;
-      const target = again && again.querySelector('.iplan-card-title');
+      const target = /** @type {HTMLElement | null | undefined} */ (again && again.querySelector('.iplan-card-title'));
       // In view too: a card planned on another day may now be off screen.
       if (target) { target.focus({ preventScroll: true }); again.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     }
@@ -1078,10 +1215,12 @@ class PlannerBoardView extends ItemView {
   // One tab stop for the board (1.12.0): the cell focused last (else
   // today's first, else the first) takes Tab; arrows move between cells,
   // within a lane, across the halves and across the days.
+  /** @param {HTMLElement} board */
   wireRoving(board) {
-    const cells = [...board.querySelectorAll('[data-rove]')];
+    const cells = /** @type {HTMLElement[]} */ ([...board.querySelectorAll('[data-rove]')]);
     if (!cells.length) return;
     const pos = cells.map((n) => ({ col: Number(n.getAttribute('data-col')), lane: Number(n.getAttribute('data-lane')), row: Number(n.getAttribute('data-row')) }));
+    /** @param {Element} n */
     const pathOf = (n) => { const c = n.closest('.iplan-card'); return c ? c.getAttribute('data-path') : null; };
     let active = this._rovePath ? cells.findIndex((n) => pathOf(n) === this._rovePath) : -1;
     // 1.23.6 (ICOR-79): today's first card before today's other cells (its Choose Highlight line, its habits).
@@ -1090,17 +1229,18 @@ class PlannerBoardView extends ItemView {
     if (active < 0) active = 0;
     const tabs = rovingTabIndexes(cells.length, active);
     cells.forEach((n, i) => { n.tabIndex = tabs[i]; });
+    /** @param {number} i */
     const take = (i) => {
       cells.forEach((n, k) => { n.tabIndex = k === i ? 0 : -1; });
       this._rovePath = pathOf(cells[i]);
     };
     board.addEventListener('focusin', (e) => {
-      const i = cells.indexOf(e.target);
+      const i = cells.indexOf(/** @type {HTMLElement} */ (e.target));
       if (i >= 0 && cells[i].tabIndex !== 0) take(i);
     });
     board.addEventListener('keydown', (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return;
-      const i = cells.indexOf(e.target);
+      const i = cells.indexOf(/** @type {HTMLElement} */ (e.target));
       if (i < 0 || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();
       const to = boardMoveTarget(pos, i, e.key);
@@ -1115,9 +1255,10 @@ class PlannerBoardView extends ItemView {
   }
 
   // A drop on a workday's slot makes the task that day's Weekly Goal.
+  /** @param {HTMLElement} slot @param {string} day */
   wireSlotDrop(slot, day) {
     slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('is-drop'); });
-    slot.addEventListener('dragleave', (e) => { if (!slot.contains(e.relatedTarget)) slot.classList.remove('is-drop'); });
+    slot.addEventListener('dragleave', (e) => { if (!slot.contains(/** @type {Node | null} */ (e.relatedTarget))) slot.classList.remove('is-drop'); });
     slot.addEventListener('drop', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1129,6 +1270,15 @@ class PlannerBoardView extends ItemView {
 
   // The day's head: weekday and date as an h2 (with the day's Weekly Goal
   // in its name), the Today pill, the load meter and its words.
+  /**
+   * @param {HTMLElement} col
+   * @param {string} day
+   * @param {string} today
+   * @param {ReadonlyArray<BoardItem>} items
+   * @param {number} capacityHours
+   * @param {BoardItem | null} goal
+   * @param {boolean} quiet
+   */
   renderDayHead(col, day, today, items, capacityHours, goal, quiet) {
     const head = col.createDiv({ cls: 'iplan-day-head' });
     const h2 = head.createEl('h2', { cls: 'iplan-day-h' });
@@ -1154,6 +1304,7 @@ class PlannerBoardView extends ItemView {
 
   // A folded weekend day: a 48px strip with the date, the planned time and
   // the number of events; a click opens the weekend.
+  /** @param {HTMLElement} board @param {string} day @param {number} colIdx @param {ReadonlyArray<BoardItem>} items @param {CalendarEvent[]} events */
   renderWeekendFold(board, day, colIdx, items, events) {
     const L = dayLoadModel(items, day, 0);
     const evs = events.filter((ev) => ev.day === day).length;
@@ -1170,9 +1321,18 @@ class PlannerBoardView extends ItemView {
   // 1.12.1: the seven-day strip of a narrow pane (under 700px): a day's
   // short name and date, a dot when it has open tasks; one is pressed and
   // the board shows that day. A folded weekend day opens the weekend.
+  /**
+   * @param {HTMLElement} el
+   * @param {string[]} visibleDays
+   * @param {string} focusDay
+   * @param {string} today
+   * @param {ReadonlyArray<BoardItem>} items
+   * @param {boolean} weekendOpen
+   */
   renderDayStrip(el, visibleDays, focusDay, today, items, weekendOpen) {
     const strip = el.createDiv({ cls: 'iplan-daystrip', attr: { role: 'group', 'aria-label': 'Days of the week' } });
     strip.style.setProperty('--iplan-strip-n', String(visibleDays.length));
+    /** @type {HTMLButtonElement[]} */
     const buttons = [];
     for (const day of visibleDays) {
       const L = dayLoadModel(items, day, 0);
@@ -1198,6 +1358,7 @@ class PlannerBoardView extends ItemView {
   // done · 5 set", one pip per goal (none while there are none), "More than
   // five" past five, the goals with no day yet as chips, and Fold the
   // weekend (not over an empty week, which draws no days to fold).
+  /** @param {HTMLElement} el @param {BoardItem[]} goals @param {string} today @param {string[]} visibleDays */
   renderGoalsHead(el, goals, today, visibleDays) {
     const h = el.createDiv({ cls: 'iplan-wghead', attr: { role: 'group', 'aria-label': 'Weekly Goals' } });
     const t = h.createSpan({ cls: 'iplan-wghead-title' });
@@ -1241,6 +1402,7 @@ class PlannerBoardView extends ItemView {
   // An empty view: a badge, a line, a sentence, and what to do.
   // 1.12.4: the empty week or day as one line above the columns, never in
   // their place.
+  /** @param {HTMLElement} el @param {string} title @param {string} text @param {EmptyAction[] | null} [actions] */
   renderEmptyHint(el, title, text, actions) {
     const box = el.createDiv({ cls: 'iplan-empty-hint' });
     const tx = box.createDiv({ cls: 'iplan-empty-hint-text' });
@@ -1260,6 +1422,7 @@ class PlannerBoardView extends ItemView {
     return box;
   }
 
+  /** @param {HTMLElement} el @param {string} icon @param {string} title @param {string} text @param {EmptyAction[] | null} [actions] */
   renderEmpty(el, icon, title, text, actions) {
     const box = el.createDiv({ cls: 'iplan-empty' });
     setIcon(box.createSpan({ cls: 'iplan-empty-badge', attr: { 'aria-hidden': 'true' } }), icon);
@@ -1281,6 +1444,7 @@ class PlannerBoardView extends ItemView {
 
   // The load card: the day's planned time against what a day holds, a
   // meter (deep work, Speedies, the over part after a gap) and its legend.
+  /** @param {HTMLElement} parent @param {ReadonlyArray<BoardItem>} items @param {string} day @param {number} capacityHours */
   renderLoadCard(parent, items, day, capacityHours) {
     const L = dayLoadModel(items, day, capacityHours);
     const card = parent.createDiv({ cls: 'iplan-loadcard ik-card' });
@@ -1298,6 +1462,7 @@ class PlannerBoardView extends ItemView {
     if (sW) meter.createEl('i', { cls: 'is-speedy' }).style.width = `${sW}%`;
     if (oW) meter.createEl('i', { cls: 'is-over' }).style.width = `${oW}%`;
     const legend = card.createDiv({ cls: 'iplan-loadcard-legend', attr: { 'aria-hidden': 'true' } });
+    /** @param {string} cls @param {string} text */
     const key = (cls, text) => { const s = legend.createSpan(); s.createEl('i', { cls }); s.createSpan({ text }); };
     key('is-deep', `Deep work ${fmtDuration(L.deep) || '0m'}`);
     key('is-speedy', `Speedies ${fmtDuration(L.shallow) || '0m'}`);
@@ -1323,6 +1488,7 @@ class PlannerBoardView extends ItemView {
 
   // The board's tray button and "Show my tasks": show the sidebar tray, or
   // fold the sidebar away when the tray is already showing there.
+  /** @param {boolean} [force] */
   toggleTray(force) {
     const ws = this.app.workspace;
     const leaves = ws.getLeavesOfType(TRAY_VIEW_TYPE);
@@ -1335,6 +1501,7 @@ class PlannerBoardView extends ItemView {
   // The board's own keys (1.12.0), only while the focus is in the view and
   // never while typing: G, L, W, D, T, P, N, S; ⌥← ⌥→ for the week or day.
   // 1.23.3: W on a card makes it a Weekly Goal (as its menu and Context say); W elsewhere shows the week.
+  /** @param {KeyboardEvent | null | undefined} e */
   onBoardKey(e) {
     if (!e || e.defaultPrevented) return;
     // 1.23.6 (ICOR-79): Esc on the board, after "Go to the board", back to where that came from (boardEscGoesBack).
@@ -1345,7 +1512,7 @@ class PlannerBoardView extends ItemView {
       return;
     }
     if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      const t = e.target;
+      const t = /** @type {HTMLElement | null} */ (e.target);
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
       e.preventDefault();
       this.step(e.key === 'ArrowRight' ? 1 : -1);
@@ -1353,7 +1520,7 @@ class PlannerBoardView extends ItemView {
     }
     const k = boardLetterKey(e);
     if (!k) return;
-    const card = e.target && e.target.closest ? e.target.closest('.iplan-card[data-path]') : null;
+    const card = e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('.iplan-card[data-path]') : null;
     const path = card ? card.getAttribute('data-path') : null;
     const today = todayStr();
     const run = {
@@ -1366,17 +1533,19 @@ class PlannerBoardView extends ItemView {
       p: () => this.plugin.showProjectsIn(this.leaf),
       n: () => new QuickAddModal(this.app, this.plugin).open(),
       s: () => (this.mode === 'today' ? this.plugin.openSpeedyBatch() : null),
-    }[k];
+    }[/** @type {'g' | 'l' | 'w' | 'd' | 't' | 'p' | 'n' | 's'} */ (k)];
     if (!run || (k === 'l' && !path) || (k === 's' && this.mode !== 'today')) return;
     e.preventDefault();
     void run();
   }
 
   // ⌥← ⌥→: the previous or next week, or day.
+  /** @param {number} n */
   step(n) {
     if (this.lens === 'calendar') {
       const cal = calendarStateOf(this);
       const by = calendarRangeStep(cal.range);
+      /** @type {{ range: string, start: string } | undefined} */
       this.cal = { range: cal.range, start: addDays(cal.start, n * by) };
       this.render();
       return;
@@ -1386,9 +1555,12 @@ class PlannerBoardView extends ItemView {
   }
 
   // Read the week notes the board shows; paint again only when one changed.
+  /** @param {string[]} isos */
   async loadWeeks(isos) {
+    /** @type {Map<string, WeekModel | null>} */
     const next = new Map();
     for (const iso of isos) {
+      /** @type {WeekModel | null} */
       let model = null;
       try { model = await this.plugin.readWeek(iso); } catch { model = null; }
       next.set(iso, model);
@@ -1408,6 +1580,7 @@ class PlannerBoardView extends ItemView {
   // over the lane it was typed in.
   // When the week does not fit (the board scrolls sideways), today is the
   // day in view; a week without today starts at its first day.
+  /** @param {HTMLElement | null | undefined} board */
   scrollBoardToToday(board) {
     if (!board || !board.isConnected || board.scrollWidth <= board.clientWidth) return;
     const col = board.querySelector('.iplan-day.is-today');
@@ -1418,6 +1591,7 @@ class PlannerBoardView extends ItemView {
   // One day's cell in the habits row: the shared block, with its head as
   // the row's switch (aria-expanded), and a dot per habit for the folded
   // look. An empty cell keeps the row whole on a day without habits.
+  /** @param {HabitOccurrence[]} occs @param {string} day @param {string} today @returns {HTMLElement} */
   habitsCell(occs, day, today) {
     const open = this.plugin.settings.boardHabitsOpen === true;
     const block = occs.length
@@ -1460,8 +1634,8 @@ class PlannerBoardView extends ItemView {
         await this.plugin.saveSettings();
         this.render();
       };
-      head.addEventListener('click', (e) => { e.preventDefault(); flip(); });
-      head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+      head.addEventListener('click', (e) => { e.preventDefault(); void flip(); });
+      head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void flip(); } });
     }
     return block;
   }
@@ -1469,6 +1643,15 @@ class PlannerBoardView extends ItemView {
   // 1.14.0 (rec. 3): a half's head. On the week a small "Morning" or
   // "Afternoon" over its cards; on the Day view a group head (.ik-group):
   // fold, the half's name, its count and a + that adds to it.
+  /**
+   * @param {HTMLElement} part
+   * @param {string} day
+   * @param {string} half 'am' or 'pm'
+   * @param {boolean} isDay
+   * @param {number} count
+   * @param {boolean} quiet
+   * @returns {HTMLDivElement | null}
+   */
   renderHalfHead(part, day, half, isDay, count, quiet) {
     const name = half === 'pm' ? 'Afternoon' : 'Morning';
     if (!isDay) {
@@ -1490,6 +1673,7 @@ class PlannerBoardView extends ItemView {
     return head;
   }
 
+  /** @param {HTMLElement} lane @param {string} day @param {'am' | 'pm'} half @param {boolean} laneEmpty @param {boolean} isDay */
   renderLaneAdd(lane, day, half, laneEmpty, isDay) {
     const key = `${day}|${half}`;
     const wrap = lane.createDiv({ cls: 'iplan-lane-add' });
@@ -1501,7 +1685,9 @@ class PlannerBoardView extends ItemView {
       btn.createSpan({ text: isDay && !laneEmpty ? `Add to the ${halfWord(half)}` : 'Add' });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        /** @type {string | null | undefined} */
         this.laneAddOpen = key;
+        /** @type {boolean | undefined} */
         this.laneAddFocus = true;
         this.render();
       });
@@ -1514,17 +1700,18 @@ class PlannerBoardView extends ItemView {
     input.value = this.laneAddDraft || '';
     input.addEventListener('input', () => { this.laneAddDraft = input.value; });
     const close = () => { this.laneAddOpen = null; this.laneAddDraft = ''; this.render(); };
-    input.addEventListener('keydown', async (e) => {
+    input.addEventListener('keydown', (e) => { void (async () => {
       if (e.key === 'Escape') { e.preventDefault(); close(); return; }
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
       const value = input.value.trim();
       if (!value) return;
       input.value = '';
+      /** @type {string | undefined} */
       this.laneAddDraft = '';
       this.laneAddFocus = true;
       await this.plugin.addQuickTask(value, { day, half });
-    });
+    })(); });
     // Deferred for the same reason as the tray's field: blur fires before a
     // click, and closing at once would eat the click that caused it.
     input.addEventListener('blur', () => {
@@ -1540,6 +1727,7 @@ class PlannerBoardView extends ItemView {
     }
   }
 
+  /** @param {HTMLElement} chip @param {CalendarEvent} ev */
   wireEvent(chip, ev) {
     // Cache-rehydrated events render pale + pulsing until a live fetch lands.
     wireEventChip(this.plugin, chip, ev);
@@ -1550,6 +1738,7 @@ class PlannerBoardView extends ItemView {
   // The live day-progress marker on today's column (cockpit's progress rail).
   updateNowRail() {
     if (!this._todayCol || !this._nowRail || !this._todayCol.isConnected) return;
+    /** @param {string | null | undefined} hm @param {number} fallback */
     const parse = (hm, fallback) => {
       const m = /^(\d{1,2}):(\d{2})$/.exec(hm || '');
       return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;

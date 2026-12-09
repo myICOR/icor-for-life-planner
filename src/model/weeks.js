@@ -36,6 +36,12 @@ import { basenameOf } from './habits.js';
  * the shape, never who wrote it.
  * ========================================================================== */
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {{ line: number, done: boolean, text: string }} ChecklistBlockItem */
+/** @typedef {{ found: boolean, schema: string | null, start: number, end: number, items: ChecklistBlockItem[] }} ChecklistBlock */
+/** @typedef {{ date: string | null, text: string, done: string }} DayHighlight A daily highlight: its sentence and its marker. */
+/** @typedef {NonNullable<ReturnType<typeof weekFromNote>>} WeekModel A week note, read. */
+
 const WEEK_TYPE = 'planner-week';
 const WEEK_PRIORITIES_SENTINEL = 'weekly-priorities';
 const WEEK_PRIORITIES_SECTION = { heading: '## Weekly priorities', schema: 'checklist' };
@@ -46,12 +52,14 @@ const WEEK_ISO_RE = /^\d{4}-W\d{2}$/;
 // the plugin: Y done, N not done, _ or blank pending.
 const WEEK_HIGHLIGHT_MARKERS = ['Y', 'N', '_'];
 
+/** @param {number} n */
 const p2 = (n) => String(n).padStart(2, '0');
 const DAY_MS = 86400000;
 
 // The ISO week a local day falls in, as YYYY-Www. Computed in UTC on purpose:
 // the arithmetic is whole days and a local Date crossing a DST boundary can
 // land an hour short of the next midnight.
+/** @param {string | null | undefined} dayStr @returns {string | null} */
 function isoWeekOf(dayStr) {
   const parts = String(dayStr == null ? '' : dayStr).split('-').map(Number);
   if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) return null;
@@ -69,6 +77,7 @@ function isoWeekOf(dayStr) {
 // The Monday of an ISO week, or null when the string is not one. A week
 // number a year does not have (2026-W53) is null rather than a silent roll
 // into January: the round trip through isoWeekOf is the check.
+/** @param {string | null | undefined} iso @returns {string | null} */
 function mondayOfIsoWeek(iso) {
   const s = String(iso == null ? '' : iso).trim();
   if (!WEEK_ISO_RE.test(s)) return null;
@@ -83,6 +92,7 @@ function mondayOfIsoWeek(iso) {
 }
 
 // The seven days of an ISO week, Monday first.
+/** @param {string | null | undefined} iso @returns {string[]} */
 function isoWeekDays(iso) {
   const monday = mondayOfIsoWeek(iso);
   return monday ? weekDays(monday) : [];
@@ -96,11 +106,14 @@ function isoWeekDays(iso) {
 // block runs to the next heading, and a line inside it that is not a checkbox
 // is ignored and left exactly as it is - a person's note between two
 // priorities is not the plugin's to rewrite.
+/** @param {string | null | undefined} body @param {string} sentinelName @returns {ChecklistBlock} */
 function parseChecklistBlock(body, sentinelName) {
   const lines = splitLogLines(body);
   const re = logSentinelRe(sentinelName);
+  /** @type {ChecklistBlock} */
   const none = { found: false, schema: null, start: -1, end: -1, items: [] };
   let start = -1;
+  /** @type {string | null} */
   let schema = null;
   for (let i = 0; i < lines.length; i++) {
     const m = re.exec(lines[i]);
@@ -111,6 +124,7 @@ function parseChecklistBlock(body, sentinelName) {
     break;
   }
   if (start < 0) return none;
+  /** @type {ChecklistBlockItem[]} */
   const items = [];
   let end = start + 1;
   for (let i = start + 1; i < lines.length; i++) {
@@ -128,6 +142,7 @@ const CHECKLIST_ITEM_RE = /^(\s*(?:[-*+])\s+\[)([ xX])(\]\s+)(.*?)\s*$/;
 
 // Flips ONE box, in place, keeping the line's own bullet, indent, wording and
 // line ending. Anything else in the file comes back byte for byte.
+/** @param {string | null | undefined} body @param {string} sentinelName @param {number} index */
 function toggleChecklistItem(body, sentinelName, index) {
   const text = String(body == null ? '' : body);
   const parsed = parseChecklistBlock(text, sentinelName);
@@ -137,7 +152,7 @@ function toggleChecklistItem(body, sentinelName, index) {
   const raw = lines[item.line];
   const eol = raw.endsWith('\r') ? '\r' : '';
   const flipped = raw.replace(/\r$/, '').replace(CHECKLIST_ITEM_RE,
-    (_all, head, _box, tail, label) => `${head}${item.done ? ' ' : 'x'}${tail}${label}`);
+    (/** @type {string} */ _all, /** @type {string} */ head, /** @type {string} */ _box, /** @type {string} */ tail, /** @type {string} */ label) => `${head}${item.done ? ' ' : 'x'}${tail}${label}`);
   lines[item.line] = flipped + eol;
   return lines.join('\n');
 }
@@ -146,6 +161,7 @@ function toggleChecklistItem(body, sentinelName, index) {
 // section from `createWith` when the note has no such block yet. An empty or
 // blank text is refused (nothing is written), because a blank priority is a
 // row nobody can act on.
+/** @param {string | null | undefined} body @param {string} sentinelName @param {string | null | undefined} text @param {{ heading?: string, schema?: string } | null | undefined} [createWith] */
 function addChecklistItem(body, sentinelName, text, createWith) {
   const base = String(body == null ? '' : body);
   const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
@@ -177,6 +193,7 @@ function addChecklistItem(body, sentinelName, text, createWith) {
 // newline would end the row, so both are removed rather than escaped: the
 // parser splits on a bare pipe, and a cell nobody can read back is worse
 // than a sentence missing one character.
+/** @param {string | null | undefined} raw */
 function highlightCellText(raw) {
   return String(raw == null ? '' : raw).replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -184,12 +201,14 @@ function highlightCellText(raw) {
 // The row for a date, read out of the Date | Highlight | Done shape: the
 // generic table reader calls cell 1 the marker, and here cell 1 is the
 // sentence and cell 2 is the marker.
+/** @param {import('./checklists.js').LogTable} parsed @param {string} date @returns {DayHighlight | null} */
 function highlightRowFor(parsed, date) {
   const row = logRowFor(parsed, date);
   if (!row) return null;
   return { date, text: row.marker, done: (row.rest && row.rest[0]) || '' };
 }
 
+/** @param {string | null | undefined} body @returns {DayHighlight[]} */
 function weekHighlights(body) {
   const parsed = parseLogTable(body, WEEK_HIGHLIGHTS_SENTINEL);
   return parsed.rows.filter((r) => r.date)
@@ -198,6 +217,7 @@ function weekHighlights(body) {
 
 // The next body after the day's sentence is set. The marker is carried over
 // untouched: setting the words is not confirming the day.
+/** @param {string} data @param {string} date @param {string | null | undefined} text */
 function weekHighlightAfterSet(data, date, text) {
   const row = highlightRowFor(parseLogTable(data, WEEK_HIGHLIGHTS_SENTINEL), date);
   return upsertLogRow(data, WEEK_HIGHLIGHTS_SENTINEL, {
@@ -211,6 +231,7 @@ function weekHighlightAfterSet(data, date, text) {
 // The next body after the day is marked. The sentence is carried over
 // untouched, and a day with no sentence yet is still markable (an empty
 // first cell, which the table reads back as an empty highlight).
+/** @param {string} data @param {string} date @param {string | null | undefined} marker */
 function weekHighlightAfterMark(data, date, marker) {
   const m = String(marker == null ? '' : marker).trim().toUpperCase();
   const row = highlightRowFor(parseLogTable(data, WEEK_HIGHLIGHTS_SENTINEL), date);
@@ -224,6 +245,7 @@ function weekHighlightAfterMark(data, date, marker) {
 
 /* ---- the note ------------------------------------------------------------ */
 
+/** @param {Frontmatter | null | undefined} fm @returns {fm is Frontmatter} */
 function isPlannerWeekFrontmatter(fm) {
   return !!fm && typeof fm === 'object' && String(fm.type == null ? '' : fm.type).trim() === WEEK_TYPE;
 }
@@ -231,6 +253,7 @@ function isPlannerWeekFrontmatter(fm) {
 // The week a note describes, or null for any other note. The `week` field
 // wins; a note whose field is missing or malformed falls back to its own
 // filename, which is the ISO week by construction.
+/** @param {Frontmatter | null | undefined} fm @param {string | null | undefined} body @param {string | null | undefined} path */
 function weekFromNote(fm, body, path) {
   if (!isPlannerWeekFrontmatter(fm)) return null;
   const field = String(fm.week == null ? '' : fm.week).trim();
@@ -252,6 +275,7 @@ function weekFromNote(fm, body, path) {
 // The note a new week starts as: the frontmatter of record, the two headings,
 // the two sentinels, and the highlights header. No rows: an empty week is an
 // empty week, and a seeded placeholder is a row nobody wrote.
+/** @param {string} iso @param {string | null} [nowIso] */
 function weekTemplate(iso, nowIso) {
   return [
     '---',
@@ -275,6 +299,7 @@ function weekTemplate(iso, nowIso) {
 }
 
 // "2 of 3 done", or the empty week in words.
+/** @param {WeekModel | null | undefined} week */
 function weekPriorityProgress(week) {
   const total = week && week.priorities ? week.priorities.length : 0;
   if (!total) return 'No priorities yet.';

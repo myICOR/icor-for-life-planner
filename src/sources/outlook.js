@@ -7,6 +7,78 @@ import { resolveTzid, calendarTzWarning } from '../util/timezones.js';
 import { degraded, okResult, truncatedWarning } from './results.js';
 import { tagCalendarDefs } from './ics.js';
 
+/* ---- Outlook's shapes (2.0.4: JSDoc types, which the typed lint reads) ---- */
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').RequestFn} RequestFn
+ * @typedef {import('./results.js').HttpResponse} HttpResponse
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ * @typedef {import('./results.js').SourceItemRef} SourceItemRef
+ * @typedef {import('./ics.js').CalendarDef} CalendarDef
+ * @typedef {import('./ics.js').CalendarFeed} CalendarFeed
+ * @typedef {import('./ics.js').IcsDate} IcsDate
+ */
+/**
+ * @typedef {PlannerSettings & { _live?: PlannerSettings | null, _vault?: import('../core/secrets.js').SecretVault | null }} ResolvedSettings
+ *   The copy of the settings a connector runs with (withSecrets): its secrets read in, and hidden links back to the
+ *   settings it was made from and the vault, where a rotated token is written.
+ */
+/** @typedef {Error & { gone?: boolean }} GoneError A write's error that knows the task is gone at the source (404). */
+/** @typedef {Error & { reason?: string, hint?: string, codes?: number[] }} OutlookError A sign-in or Graph failure, mapped. */
+/** @typedef {{ reason: string, message: string, hint: string | null, codes: number[] }} AadProblem What an AADSTS answer means. */
+/**
+ * @typedef {object} AadReply A Microsoft identity platform answer: a token, a device code, or an error.
+ * @property {string} [access_token]
+ * @property {string} [refresh_token]
+ * @property {number | string} [expires_in]
+ * @property {string} [scope]
+ * @property {string} [device_code]
+ * @property {string} [user_code]
+ * @property {string} [verification_uri]
+ * @property {number | string} [interval]
+ * @property {string} [message]
+ * @property {string} [error]
+ * @property {string} [error_description]
+ * @property {unknown[]} [error_codes]
+ */
+/** @typedef {{ accessToken: string, refreshToken: string | null, expiresIn: number, scope: string }} OutlookTokenReply */
+/**
+ * @typedef {object} GraphMessage One message of /me/messages, the fields the $select asks for.
+ * @property {string} [id]
+ * @property {string} [subject]
+ * @property {string} [bodyPreview]
+ * @property {string} [importance]
+ * @property {string} [webLink]
+ * @property {{ flagStatus?: string }} [flag]
+ * @property {string} [parentFolderId]
+ */
+/** @typedef {{ dateTime?: string, timeZone?: string }} GraphDateTime Graph's dateTimeTimeZone. */
+/**
+ * @typedef {object} GraphEvent One row of /me/calendarView, the fields the $select asks for.
+ * @property {string} [id]
+ * @property {string} [subject]
+ * @property {string} [bodyPreview]
+ * @property {GraphDateTime} [start]
+ * @property {GraphDateTime} [end]
+ * @property {boolean} [isAllDay]
+ * @property {{ displayName?: string }} [location]
+ * @property {string} [webLink]
+ * @property {boolean} [isOnlineMeeting]
+ * @property {{ joinUrl?: string } | null} [onlineMeeting]
+ */
+/**
+ * @template T
+ * @typedef {{ value?: T[], '@odata.nextLink'?: string }} GraphPage One page of a Graph collection.
+ */
+/** @typedef {{ url: string, method?: string, headers?: Record<string, string>, body?: unknown }} GraphCall */
+/**
+ * @typedef {object} TokenSink Where a token write lands (outlookTokenSink).
+ * @property {PlannerSettings} live
+ * @property {import('../core/secrets.js').SecretVault | null} vault
+ * @property {PlannerSettings} view
+ */
+
 /* ========================================================================== *
  * Connector: Outlook through Microsoft Graph (2026-09-06), signed in with the
  * member's OWN Entra app registration. myICOR holds no developer account,
@@ -57,6 +129,7 @@ const OUTLOOK_NOTICE = 'You are creating this in your own Microsoft account. Pap
 const OUTLOOK_GUIDE_URL = 'https://github.com/myICOR/icor-for-life-planner/blob/main/docs/outlook-setup-guide.md';
 // Where the member revokes the grant on Microsoft's side. Signing out here
 // deletes the local tokens; it cannot revoke anything server-side.
+/** @type {Record<string, string>} */
 const OUTLOOK_REVOKE_URLS = {
   work: 'https://myaccount.microsoft.com/',
   personal: 'https://account.live.com/consent/Manage',
@@ -65,6 +138,7 @@ const OUTLOOK_REVOKE_URLS = {
 /* ---- the injectable runtime: requestUrl, sleep, now, crypto ---- */
 // Every network path takes `deps` so a test can script the wire; the real
 // thing is what runs when nothing is handed in.
+/** @type {(deps?: SourceDeps | null) => RequestFn} */
 const requestUrlOf = (deps) => (deps && deps.requestUrl) || requestUrl;
 
 /* ---- "that task is not there any more" (0.15.0) --------------------------
@@ -83,19 +157,29 @@ const requestUrlOf = (deps) => (deps && deps.requestUrl) || requestUrl;
  * well (Flint, 2026-09-17, finding 1). Every writer that can tell sets the
  * flag: todoistWrite, clickupWrite, clickupApi and graphHttpError.
  */
+/**
+ * @param {string} label
+ * @returns {GoneError}
+ */
 function goneError(label) {
+  /** @type {GoneError} */
   const e = new Error(`${label} HTTP 404`);
   e.gone = true;
   return e;
 }
+/** @param {{ gone?: boolean } | null | undefined} e */
 function isGoneError(e) {
   return !!e && e.gone === true;
 }
+/** @type {(deps?: SourceDeps | null) => (ms: number) => Promise<void>} */
 const sleepOf = (deps) => (deps && deps.sleep) || ((ms) => new Promise((resolve) => window.setTimeout(resolve, ms)));
+/** @type {(deps?: SourceDeps | null) => () => number} */
 const nowOf = (deps) => (deps && deps.now) || (() => Date.now());
+/** @type {(deps?: SourceDeps | null) => Crypto} */
 const cryptoOf = (deps) => (deps && deps.crypto) || crypto;
 
 /* ---- PKCE, the state nonce, the authorize URL ---- */
+/** @param {Uint8Array} bytes */
 function base64url(bytes) {
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -104,28 +188,37 @@ function base64url(bytes) {
 }
 // The S256 challenge of a verifier: base64url(SHA-256(verifier)), no padding.
 // WebCrypto on desktop and mobile alike (Node's global crypto in the tests).
+/**
+ * @param {string} verifier
+ * @param {SourceDeps} [deps]
+ */
 async function pkceChallenge(verifier, deps) {
   const digest = await cryptoOf(deps).subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   return base64url(new Uint8Array(digest));
 }
+/** @param {SourceDeps} [deps] */
 async function pkcePair(deps) {
   const raw = new Uint8Array(32);
   cryptoOf(deps).getRandomValues(raw);
   const verifier = base64url(raw);
   return { verifier, challenge: await pkceChallenge(verifier, deps) };
 }
+/** @param {SourceDeps} [deps] */
 function randomState(deps) {
   const raw = new Uint8Array(16);
   cryptoOf(deps).getRandomValues(raw);
   return base64url(raw);
 }
 
+/** @param {PlannerSettings | null | undefined} settings */
 function outlookTenant(settings) {
   const t = trimmed(settings && settings.outlookTenant);
   return OUTLOOK_TENANTS.includes(t) ? t : 'common';
 }
+/** @param {boolean} write */
 function outlookScopeString(write) { return (write ? OUTLOOK_SCOPES_WRITE : OUTLOOK_SCOPES_READ).join(' '); }
 
+/** @param {{ clientId: string, tenant: string, scopes: string, redirectUri?: string, state: string, challenge: string }} req */
 function authorizeUrl({ clientId, tenant, scopes, redirectUri, state, challenge }) {
   const q = [
     ['client_id', clientId],
@@ -145,7 +238,12 @@ function authorizeUrl({ clientId, tenant, scopes, redirectUri, state, challenge 
 
 // What came back on the obsidian:// URL, checked against the state nonce
 // this session issued. Never trusts a code whose state does not match.
+/**
+ * @param {Record<string, string> | null | undefined} params what the obsidian:// URL carried
+ * @param {string | null | undefined} expectedState
+ */
 function parseAuthCallback(params, expectedState) {
+  /** @type {Record<string, string>} */
   const p = params && typeof params === 'object' ? params : {};
   if (p.error) {
     const m = mapAadError({ error: String(p.error), error_description: p.error_description ? String(p.error_description) : '' });
@@ -161,13 +259,25 @@ function parseAuthCallback(params, expectedState) {
 /* ---- token responses and the AADSTS error mapping ---- */
 // The body as JSON, or null. requestUrl's `json` is a getter that throws on
 // a non-JSON body, so both doors are tried and neither is allowed to throw.
+/**
+ * @param {HttpResponse | null | undefined} res
+ * @returns {unknown} the JSON body, read with the shape the caller expects
+ */
 function tokenJson(res) {
   if (!res) return null;
   try { if (res.json && typeof res.json === 'object') return res.json; } catch { /* not JSON */ }
   try { return res.text ? JSON.parse(res.text) : null; } catch { return null; }
 }
 
+/**
+ * @param {string} reason
+ * @param {string} message
+ * @param {string | null} [hint]
+ * @param {number[]} [codes]
+ * @returns {OutlookError}
+ */
 function outlookError(reason, message, hint, codes) {
+  /** @type {OutlookError} */
   const e = new Error(message);
   e.reason = reason;
   if (hint) e.hint = hint;
@@ -177,8 +287,11 @@ function outlookError(reason, message, hint, codes) {
 
 // The AADSTS numbers a response carries: the error_codes array and the
 // ones spelled inside the description, deduplicated.
+/** @param {AadReply | null | undefined} body */
 function aadCodesOf(body) {
+  /** @type {Set<number>} */
   const out = new Set();
+  /** @type {AadReply} */
   const b = body || {};
   for (const c of Array.isArray(b.error_codes) ? b.error_codes : []) if (Number.isFinite(Number(c))) out.add(Number(c));
   const re = /AADSTS(\d+)/g;
@@ -188,6 +301,7 @@ function aadCodesOf(body) {
 }
 // Microsoft's description: the sentence, without the AADSTS prefix and the
 // trace, correlation and timestamp tail.
+/** @param {string | null | undefined} desc */
 function cleanAadDescription(desc) {
   let s = String(desc == null ? '' : desc).trim();
   const cut = s.search(/\s+Trace ID:/);
@@ -200,6 +314,7 @@ function cleanAadDescription(desc) {
 // second line when there is something to do. Anything not listed shows
 // Microsoft's own sentence rather than a blank; the table is Microsoft's
 // and changes, so it is not chased beyond these rows.
+/** @type {Array<{ codes: number[], reason: string, message: string, hint?: string }>} */
 const AAD_ERROR_ROWS = [
   { codes: [7000218], reason: 'misconfigured', message: 'Your Entra app isn\'t set up as a public client yet.', hint: 'Open Authentication in the Azure/Entra portal and set \'Allow public client flows\' to Yes.' },
   { codes: [50011], reason: 'misconfigured', message: 'The sign-in redirect doesn\'t match what\'s registered.', hint: `Check that ${OUTLOOK_REDIRECT_URI} is added exactly under 'Mobile and desktop applications'.` },
@@ -210,7 +325,12 @@ const AAD_ERROR_ROWS = [
 ];
 const AAD_CONFIG_ERRORS = new Set(['invalid_client', 'unauthorized_client', 'invalid_request', 'invalid_scope', 'unsupported_grant_type', 'invalid_resource']);
 
+/**
+ * @param {AadReply | null | undefined} body
+ * @returns {AadProblem}
+ */
 function mapAadError(body) {
+  /** @type {AadReply} */
   const b = body || {};
   const codes = aadCodesOf(b);
   const error = trimmed(b.error);
@@ -228,8 +348,13 @@ function mapAadError(body) {
 
 // A token endpoint reply -> { accessToken, refreshToken | null, expiresIn,
 // scope }, or a thrown error carrying the mapped reason and the AADSTS codes.
+/**
+ * @param {HttpResponse | null | undefined} res
+ * @returns {OutlookTokenReply}
+ */
 function parseTokenResponse(res) {
   const status = Number(res && res.status) || 0;
+  /** @type {AadReply | null} */
   const json = tokenJson(res);
   if (status >= 200 && status < 300 && json && json.access_token) {
     return {
@@ -249,7 +374,9 @@ function parseTokenResponse(res) {
 
 // Retry-After in milliseconds; 2 seconds when the header is missing (one
 // retry, so the backoff is one step).
+/** @param {HttpResponse | null | undefined} res */
 function retryAfterMs(res) {
+  /** @type {Record<string, string>} */
   const h = (res && res.headers) || {};
   const raw = h['retry-after'] != null ? h['retry-after'] : h['Retry-After'];
   const n = Number(raw);
@@ -258,6 +385,11 @@ function retryAfterMs(res) {
 
 // One form-encoded POST to login.microsoftonline.com, retried exactly once
 // after a 429 or 503, waiting the Retry-After it named.
+/**
+ * @param {string} url
+ * @param {Record<string, string>} form
+ * @param {SourceDeps} [deps]
+ */
 async function oauthPost(url, form, deps) {
   const rq = requestUrlOf(deps);
   const body = new URLSearchParams(form).toString();
@@ -273,8 +405,13 @@ async function oauthPost(url, form, deps) {
   }
   return res;
 }
+/** @param {string} tenant */
 const tokenEndpoint = (tenant) => `${OUTLOOK_LOGIN_HOST}/${tenant || 'common'}/oauth2/v2.0/token`;
 
+/**
+ * @param {{ clientId: string, tenant: string, code: string, redirectUri?: string, verifier: string, scopes: string }} req
+ * @param {SourceDeps} [deps]
+ */
 async function tokenExchange({ clientId, tenant, code, redirectUri, verifier, scopes }, deps) {
   const res = await oauthPost(tokenEndpoint(tenant), {
     client_id: clientId,
@@ -286,6 +423,10 @@ async function tokenExchange({ clientId, tenant, code, redirectUri, verifier, sc
   }, deps);
   return parseTokenResponse(res);
 }
+/**
+ * @param {{ clientId: string, tenant: string, refreshToken: string, scopes: string }} req
+ * @param {SourceDeps} [deps]
+ */
 async function tokenRefresh({ clientId, tenant, refreshToken, scopes }, deps) {
   const res = await oauthPost(tokenEndpoint(tenant), {
     client_id: clientId,
@@ -297,8 +438,13 @@ async function tokenRefresh({ clientId, tenant, refreshToken, scopes }, deps) {
 }
 
 /* ---- the device code fallback ---- */
+/**
+ * @param {{ clientId: string, tenant: string, scopes: string }} req
+ * @param {SourceDeps} [deps]
+ */
 async function deviceCodeStart({ clientId, tenant, scopes }, deps) {
   const res = await oauthPost(`${OUTLOOK_LOGIN_HOST}/${tenant || 'common'}/oauth2/v2.0/devicecode`, { client_id: clientId, scope: scopes }, deps);
+  /** @type {AadReply | null} */
   const json = tokenJson(res);
   const status = Number(res && res.status) || 0;
   if (status >= 200 && status < 300 && json && json.device_code && json.user_code) {
@@ -319,6 +465,10 @@ async function deviceCodeStart({ clientId, tenant, scopes }, deps) {
 }
 // Poll until Microsoft confirms, declines, or the code expires; slow_down
 // widens the interval as the protocol asks. `deps.cancelled()` stops it.
+/**
+ * @param {{ clientId: string, tenant: string, deviceCode: string, interval: number, expiresIn: number }} req
+ * @param {SourceDeps} [deps]
+ */
 async function deviceCodePoll({ clientId, tenant, deviceCode, interval, expiresIn }, deps) {
   const sleep = sleepOf(deps);
   const now = nowOf(deps);
@@ -334,6 +484,7 @@ async function deviceCodePoll({ clientId, tenant, deviceCode, interval, expiresI
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       device_code: deviceCode,
     }, deps);
+    /** @type {AadReply | null} */
     const json = tokenJson(res);
     if (json && json.access_token) return parseTokenResponse(res);
     const err = json ? trimmed(json.error) : '';
@@ -347,13 +498,16 @@ async function deviceCodePoll({ clientId, tenant, deviceCode, interval, expiresI
 }
 
 /* ---- the stored sign-in ---- */
+/** @param {PlannerSettings} settings */
 function outlookSignedIn(settings) {
   const s = settings || {};
   return !!(trimmed(s.outlookClientId) && trimmed(s.outlookRefreshToken));
 }
+/** @param {PlannerSettings | null | undefined} settings */
 function outlookHasWriteScope(settings) {
   return /(^|\s)Mail\.ReadWrite(\s|$)/.test(String((settings && settings.outlookScopes) || ''));
 }
+/** @param {PlannerSettings} settings */
 function outlookTokens(settings) {
   const s = settings || {};
   return {
@@ -367,18 +521,31 @@ function outlookTokens(settings) {
 // connector holds knows the settings it was resolved from and the vault
 // (withSecrets). `view` is that copy, kept current so the rest of the same
 // run reads the rotated token, never the one Microsoft just retired.
+/**
+ * @param {ResolvedSettings} s
+ * @returns {TokenSink}
+ */
 function outlookTokenSink(s) {
   const view = s || {};
   return { live: view._live || view, vault: view._vault || null, view };
 }
 // Persist what a token response carried. The refresh token rotates: a new
 // one overwrites the stored one; an absent one leaves it untouched.
+/**
+ * @param {TokenSink} sink
+ * @param {{ accessToken?: string | null, refreshToken?: string | null, expiresIn?: number, account?: string | null }} tokens
+ * @param {number | null} [now]
+ */
 function saveOutlookTokens(sink, tokens, now) {
   const k = sink || {};
   const live = k.live || {};
   const t = tokens || {};
   const at = (now == null ? Date.now() : now) + Math.max(0, Number(t.expiresIn) || 0) * 1000;
   let held = true;
+  /**
+   * @param {import('../core/secrets.js').SecretField} field
+   * @param {string} value
+   */
   const put = (field, value) => {
     held = writeSecret(live, k.vault, field, value) && held;
     if (k.view && k.view !== live) k.view[field] = value;
@@ -393,6 +560,7 @@ function saveOutlookTokens(sink, tokens, now) {
   if (!held && typeof live._persist === 'function') live._persist();
 }
 // Sign-out: the four keys cleared, in the store or in the settings.
+/** @param {TokenSink} sink */
 function clearOutlookTokens(sink) {
   const k = sink || {};
   const live = k.live || {};
@@ -405,6 +573,12 @@ function clearOutlookTokens(sink) {
 
 // A usable access token: the cached one while it has a minute left, else a
 // refresh (proactive), and a refresh on demand (`force`, after a 401).
+/**
+ * @param {ResolvedSettings} s
+ * @param {SourceDeps | undefined} deps
+ * @param {boolean} force
+ * @returns {Promise<string>}
+ */
 async function ensureAccessToken(s, deps, force) {
   const t = outlookTokens(s);
   if (!t.refreshToken) throw outlookError('no-token', 'Outlook is not signed in.');
@@ -419,8 +593,13 @@ async function ensureAccessToken(s, deps, force) {
 }
 
 /* ---- Graph requests ---- */
+/**
+ * @param {HttpResponse | null | undefined} res
+ * @returns {OutlookError & GoneError}
+ */
 function graphHttpError(res) {
   const status = Number(res && res.status) || 0;
+  /** @type {{ error?: { code?: string } } | null} */
   const json = tokenJson(res);
   const code = json && json.error && json.error.code ? String(json.error.code) : '';
   if (status === 401) return outlookError('no-token', 'Microsoft rejected the token. Sign in again.');
@@ -438,9 +617,16 @@ function graphHttpError(res) {
 // and retries once (never twice); a 429 or 503 waits Retry-After and
 // retries once; anything else that is not 2xx is the mapped error, without
 // a retry. Returns the JSON body ({} for an empty reply).
+/**
+ * @param {ResolvedSettings} s
+ * @param {SourceDeps | undefined} deps
+ * @param {GraphCall} req
+ * @returns {Promise<Record<string, unknown>>} the JSON body ({} for an empty reply), read with the shape the caller expects
+ */
 async function graphRequest(s, deps, req) {
   const rq = requestUrlOf(deps);
   const r = req || {};
+  /** @param {string} token */
   const call = (token) => rq({
     url: r.url, method: r.method || 'GET', throw: false,
     headers: Object.assign(
@@ -460,7 +646,7 @@ async function graphRequest(s, deps, req) {
     res = await call(token);
   }
   const status = Number(res && res.status) || 0;
-  if (status >= 200 && status < 300) return tokenJson(res) || {};
+  if (status >= 200 && status < 300) return /** @type {Record<string, unknown> | null} */ (tokenJson(res)) || {};
   throw graphHttpError(res);
 }
 
@@ -472,6 +658,7 @@ async function graphRequest(s, deps, req) {
 // not be able to send the token there. Anything else ends the page walk
 // as if there were no next page. Pure; a string in, the string or null.
 const GRAPH_ORIGIN = 'https://graph.microsoft.com/';
+/** @param {string | null | undefined} link */
 function graphNextLink(link) {
   const raw = link == null ? '' : String(link);
   return raw.startsWith(GRAPH_ORIGIN) ? raw : null;
@@ -485,6 +672,7 @@ function outlookMessagesQuery() {
 }
 // Outlook's three levels onto the planner's five, the same rungs ClickUp's
 // normal and low land on: high 1, normal 3, low 4.
+/** @param {string | null | undefined} importance */
 function outlookPriorityRank(importance) {
   const v = String(importance == null ? '' : importance).toLowerCase();
   if (v === 'high') return 1;
@@ -493,6 +681,10 @@ function outlookPriorityRank(importance) {
 }
 // One Graph message -> the normalized item every task connector returns.
 // Mail carries no due date in this design; the folder id is the list id.
+/**
+ * @param {GraphMessage | null | undefined} m
+ * @returns {SourceItem}
+ */
 function outlookItemFromMessage(m) {
   const msg = m || {};
   return {
@@ -511,15 +703,22 @@ function outlookItemFromMessage(m) {
     parentId: null,
   };
 }
+/**
+ * @param {ResolvedSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function outlookFetchOpen(settings, deps) {
   const s = settings || {};
   if (!trimmed(s.outlookClientId)) return degraded('outlook', 'no-token', 'Outlook is not connected (no client id).');
   if (!outlookSignedIn(s)) return degraded('outlook', 'no-token', 'Outlook is not signed in.');
   try {
+    /** @type {SourceItem[]} */
     const items = [];
+    /** @type {string | null} */
     let url = `${GRAPH_BASE}/me/messages?${outlookMessagesQuery()}`;
     let refused = false;
     for (let page = 0; page < 10 && url; page++) {
+      /** @type {GraphPage<GraphMessage>} */
       const data = await graphRequest(s, deps, { url });
       for (const m of Array.isArray(data.value) ? data.value : []) {
         const it = outlookItemFromMessage(m);
@@ -540,12 +739,19 @@ async function outlookFetchOpen(settings, deps) {
     if (url) return okResult('outlook', items, truncatedWarning(items.length), false);
     return okResult('outlook', items);
   } catch (e) {
-    return degraded('outlook', (e && e.reason) || 'unreachable', (e && e.message) || 'Outlook is unreachable.', e && e.hint);
+    const err = /** @type {OutlookError | null | undefined} */ (e);
+    return degraded('outlook', (err && err.reason) || 'unreachable', (err && err.message) || 'Outlook is unreachable.', err && err.hint);
   }
 }
 // The one write: the flag status. complete on close, flagged on reopen.
 // Refused here, before any call, when the sign-in never granted the write
 // permission; the toggle's own hint says how to grant it.
+/**
+ * @param {ResolvedSettings} settings
+ * @param {SourceItemRef} item
+ * @param {boolean} closed
+ * @param {SourceDeps} [deps]
+ */
 async function outlookSetClosed(settings, item, closed, deps) {
   const s = settings || {};
   if (!outlookSignedIn(s)) throw new Error('Outlook is not signed in');
@@ -562,6 +768,11 @@ async function outlookSetClosed(settings, item, closed, deps) {
 // id changes on a move, so Graph answers 404 for the old one). A message
 // that is still there but no longer flagged is not deleted, it is completed,
 // and reconcile handles that as it always has.
+/**
+ * @param {ResolvedSettings} settings
+ * @param {SourceItemRef} item
+ * @param {SourceDeps} [deps]
+ */
 async function outlookProbeGone(settings, item, deps) {
   const s = settings || {};
   if (!outlookSignedIn(s)) return null;
@@ -577,6 +788,7 @@ async function outlookProbeGone(settings, item, deps) {
 }
 
 // The settings tab's one line on the sign-in.
+/** @param {PlannerSettings} settings */
 function outlookStatusText(settings) {
   const s = settings || {};
   if (!trimmed(s.outlookClientId)) return 'Paste your Application (client) ID above, then sign in.';
@@ -589,15 +801,21 @@ function outlookStatusText(settings) {
 /* ---- the Outlook calendar through calendarView ---- */
 // The window: from a week before the earliest week the board shows (or
 // this week) to two weeks past the latest one. Day strings, end exclusive.
+/**
+ * @param {string} today
+ * @param {string[] | null | undefined} visibleWeekStarts
+ */
 function graphCalendarWindow(today, visibleWeekStarts) {
   const starts = [mondayOf(today)]
     .concat((visibleWeekStarts || []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))).map((d) => mondayOf(String(d))))
     .sort();
   return { startDay: addDays(starts[0], -7), endDay: addDays(starts[starts.length - 1], 7 + 14) };
 }
+/** @param {string} day */
 const localDayStart = (day) => { const [y, m, d] = String(day).split('-').map(Number); return new Date(y, m - 1, d); };
 // The query string for one window. The bounds carry a trailing Z: Graph
 // reads them by the offset they state, whatever the Prefer header says.
+/** @param {{ startDay: string, endDay: string }} win */
 function graphCalendarQuery(win) {
   const start = localDayStart(win.startDay).toISOString();
   const end = localDayStart(win.endDay).toISOString();
@@ -609,6 +827,10 @@ function graphCalendarQuery(win) {
 // new Date() to guess local time. Any other zone Microsoft names goes
 // through the same resolver the ICS path uses; one it cannot resolve is
 // read as UTC and flagged, never guessed with confidence.
+/**
+ * @param {GraphDateTime | null | undefined} x
+ * @returns {IcsDate | null}
+ */
 function graphInstant(x) {
   const raw = String((x && x.dateTime) || '').trim();
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(raw);
@@ -627,6 +849,10 @@ function graphInstant(x) {
   if (r.fixedOffsetMin != null) return { allDay: false, day: null, instant: new Date(utc().getTime() - r.fixedOffsetMin * 60000), tzUnresolved: null };
   return { allDay: false, day: null, instant: utc(), tzUnresolved: tz };
 }
+/**
+ * @param {GraphDateTime | null | undefined} x
+ * @returns {IcsDate | null}
+ */
 function graphAllDay(x) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((x && x.dateTime) || ''));
   if (!m) return null;
@@ -636,12 +862,17 @@ function graphAllDay(x) {
 // rrule, no exdates, no override; the server already unrolled the series.
 // The meeting link is stated as such (conferenceUrl) only when Graph says
 // the event is an online meeting; otherwise the key is absent.
+/**
+ * @param {GraphEvent | null | undefined} ev
+ * @returns {CalendarDef | null}
+ */
 function graphEventDef(ev) {
   if (!ev || !ev.id || !ev.start) return null;
   const allDay = ev.isAllDay === true;
   const start = allDay ? graphAllDay(ev.start) : graphInstant(ev.start);
   if (!start) return null;
   const end = ev.end ? (allDay ? graphAllDay(ev.end) : graphInstant(ev.end)) : null;
+  /** @type {CalendarDef} */
   const def = {
     uid: String(ev.id),
     title: trimmed(ev.subject) || '(no title)',
@@ -657,14 +888,22 @@ function graphEventDef(ev) {
   if (join) def.conferenceUrl = join;
   return def;
 }
+/**
+ * @param {CalendarFeed} feed
+ * @param {ResolvedSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function outlookCalendarFetchFeed(feed, settings, deps) {
   const s = settings || {};
   if (!outlookSignedIn(s)) return degraded('outlook-calendar', 'no-token', 'Outlook calendar is not connected (not signed in).');
   try {
     const win = graphCalendarWindow(todayStr(), deps && deps.visibleWeekStarts);
+    /** @type {CalendarDef[]} */
     const defs = [];
+    /** @type {string | null} */
     let url = `${GRAPH_BASE}/me/calendarView?${graphCalendarQuery(win)}`;
     for (let page = 0; page < 10 && url; page++) {
+      /** @type {GraphPage<GraphEvent>} */
       const data = await graphRequest(s, deps, { url, headers: { Prefer: 'outlook.timezone="UTC"' } });
       for (const ev of Array.isArray(data.value) ? data.value : []) {
         const d = graphEventDef(ev);
@@ -674,7 +913,8 @@ async function outlookCalendarFetchFeed(feed, settings, deps) {
     }
     return okResult('outlook-calendar', tagCalendarDefs(defs, feed), calendarTzWarning(defs));
   } catch (e) {
-    return degraded('outlook-calendar', (e && e.reason) || 'unreachable', (e && e.message) || 'Outlook calendar is unreachable.', e && e.hint);
+    const err = /** @type {OutlookError | null | undefined} */ (e);
+    return degraded('outlook-calendar', (err && err.reason) || 'unreachable', (err && err.message) || 'Outlook calendar is unreachable.', err && err.hint);
   }
 }
 
