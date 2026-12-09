@@ -105,6 +105,8 @@ function itemFromFrontmatter(fm, path, basename) {
     sourceStatus: fm.source_status != null ? String(fm.source_status) : null,
     listId: fm.list_id != null ? String(fm.list_id) : null,
     plannedDay: fm.planned_day ? String(fm.planned_day).slice(0, 10) : null,
+    // When the task was made (2.0.5): `created_at` (a task made here), else `created` (a template's date), else null.
+    createdAt: fm.created_at ? String(fm.created_at) : (fm.created ? String(fm.created) : null),
     plannedHalf: /** @type {'am' | 'pm' | null} */ (fm.planned_half === 'am' || fm.planned_half === 'pm' ? fm.planned_half : null),
     plannedOrder: Number.isFinite(Number(fm.planned_order)) ? Number(fm.planned_order) : 0,
     plannedAfter: typeof fm.planned_after === 'string' && fm.planned_after ? fm.planned_after : null,
