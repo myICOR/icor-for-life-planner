@@ -272,6 +272,8 @@ import {
   FOCUS_RANGE_VERSION, versionAtLeast, focusMapApi, openFocusMap,
 } from './interface/parts.js';
 import { interfacePluginHalf } from './interface/draw.js';
+import { editApiPluginHalf, EDIT_FIELDS, taskEditable, editAnchor, statusChoices } from './interface/edit-api.js';
+import { newProjectRow } from './interface/draw.js';
 import {
   SIDE_MIDDAY_DEFAULT, SIDE_DECISION_HINTS, SIDE_LOAD_TIMEOUT_MS, PLANNER_PARTS, leftoverInContext, leftoverShownIn, pageRevealOpens,
   agendaLeftoverLineShown, agendaDueInToday, selectionAction, agendaPlacement, agendaStep, agendaHintsFor,
@@ -296,6 +298,7 @@ for (const [Cls, rootOf] of [
 
 Object.assign(IcorPlannerPlugin.prototype, interfacePluginHalf);
 Object.assign(IcorPlannerPlugin.prototype, dailySidePluginHalf);
+Object.assign(IcorPlannerPlugin.prototype, editApiPluginHalf);
 
 module.exports = IcorPlannerPlugin;
 
@@ -499,3 +502,5 @@ Object.assign(module.exports.__test, {
   PLANNER_PARTS, leftoverInContext, leftoverShownIn, pageRevealOpens, agendaLeftoverLineShown, agendaDueInToday, selectionAction, agendaPlacement, agendaStep, agendaHintsFor, AGENDA_KEYS, AGENDA_SEGMENTS, AGENDA_SEGMENT_LABELS, cxStateOf, cxStateWord, sideMiddayMin, sideAfterMidday, sideFoldDefaults, sideShortDay, sideNextMonday,
   sideMoveTarget, sideLoadText, sideStatusText, sideDayModel, sideSummaries, PLANNER_API_VERSION,
 });
+// 2.0.3: the edit API for ICOR Focus (src/interface/edit-api.js) and the picker's New project row.
+Object.assign(module.exports.__test, { EDIT_FIELDS, taskEditable, editAnchor, statusChoices, newProjectRow });

@@ -11,7 +11,8 @@ const BOARD_VIEW_TYPE = 'icor-for-life-planner-board';
 // speedyBuckets and moveToBucket (for ICOR Objects 1.9.0). Callers still
 // feature-detect the call they need; nothing of "1" changed.
 // 1.17.0: "1.2": day(date), the day as the daily page's side draws it.
-const PLANNER_API_VERSION = '1.3';
+// 2.0.3: "1.4": task(path) and editTask(path, field, at), setTask's due (for ICOR Focus).
+const PLANNER_API_VERSION = '1.4';
 const TRAY_VIEW_TYPE = 'icor-for-life-planner-tray';
 // 1.23.0: the ICOR kit's Context tab, and the key that says the right sidebar's tabs were set up in this vault.
 const CONTEXT_VIEW = 'icor-context';

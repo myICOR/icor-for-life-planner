@@ -932,5 +932,5 @@ export {
   taskStatusOf, STATUS_GLYPH_SVG, markCheckState, statusGlyphEl, typeBadgeEl, sourceMarkEl, cardChips, wireEventChip,
   renderCard, cardMenuKey, wireLongPress, renderHabitsBlock, cardPartLine, routineRowModel, renderRoutineRow,
   WEEKLY_GOAL_KEY, showCardMenu, DURATION_CHOICES, showDurationMenu, showPriorityMenu, showDueMenu, showPlanMenu,
-  PICK_A_DAY_LABEL, wireDropLane,
+  PICK_A_DAY_LABEL, wireDropLane, menuKeyCap, MOD_KEY,
 };

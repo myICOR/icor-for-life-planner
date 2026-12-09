@@ -47,7 +47,7 @@ import {
 import { manualExternalId, manualItemFrontmatter, manualItemText } from './model/manual-items.js';
 import {
   fmtDuration, parseQuickAdd, parseWhen, parseTaskLine, currentHalf, dayCapacityHoursOf, dayLoad, reconcileStaleIds,
-  scopeAgrees,
+  scopeAgrees, cardEditCaps,
 } from './model/quick-add.js';
 import {
   syncCompletionPlan, reopenDecision, syncWriteIsOwn, SYNC_WRITE_MAX_PATHS, appendOccurrence, pruneShadows,
@@ -377,6 +377,10 @@ class IcorPlannerPlugin extends Plugin {
       // 1.25.0 (version "1.3", ICOR-83): a number that moves whenever anything the API answers may have changed, so a
       // caller can keep what it asked for until it moves. Cheap: no read of the vault.
       generation: () => this.apiGeneration(),
+      // 2.0.3 (version "1.4", for ICOR Focus's editable details): a task with what may be changed on it, and the
+      // Planner's own picker for one field ('status', 'due', 'plan', 'link') beside an element (src/interface/edit-api.js).
+      task: (path) => this.apiTask(path),
+      editTask: (path, field, at) => this.apiEditTask(path, field, at),
     });
     // 1.17.0: the Planner's part of the daily page's side (ICOR-64).
     this.setupContext();
@@ -3984,6 +3988,13 @@ class IcorPlannerPlugin extends Plugin {
       }
     }
     if ('durationMinutes' in p) await this.setItemDuration(at, p.durationMinutes);
+    // 2.0.3: a due date, or none; only where the card menu would take it (your own task, or an app that takes it).
+    if ('due' in p) {
+      const due = p.due == null || p.due === '' ? null : String(p.due);
+      if (due !== null && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error(`ICOR Planner: a due date is "YYYY-MM-DD" or null, not "${p.due}".`);
+      if (!cardEditCaps(this.itemAt(at) || item, this.settings).due) throw new Error('ICOR Planner: this task\'s due date comes from its app and cannot be changed here.');
+      await this.setItemField(at, 'due', due);
+    }
     if ('linkedNote' in p) await this.setItemLinkedNote(at, p.linkedNote || '');
     if (typeof p.done === 'boolean' && p.done !== isDone(this.itemAt(at) || item)) await this.toggleDoneLocal(at);
     // Last: a hand-made task's file follows its title (renameItem).

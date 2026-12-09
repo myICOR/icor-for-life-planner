@@ -2,6 +2,11 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.3] - 2026-12-09
+
+- API "1.4" for ICOR Focus: `task(path)` (the task with what may be changed on it) and `editTask(path, field, at)`, which opens the Planner's own picker for Status, Due or Planned beside the caller's row, and its project dialog; `setTask` takes `due`. A synced task's due date stays its app's unless the app takes the change.
+- "Link a project or habit" (L, and Focus's Project row) offers "New project “…”" for a name no project has yet: a Draft project, linked to the task in one step. From Focus it also offers "No project" for a linked task, and gives the focus back to the row after a pick.
+
 ## [2.0.2] - 2026-12-08
 
 - ICOR kit 1.15.0: clean for the directory's source and CSS scan (Obsidian's createEl, no unnecessary type assertions, no text-decoration-color, clip-path, column-gap or :has in the settings look); nothing behaves differently

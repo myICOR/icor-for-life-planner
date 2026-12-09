@@ -7182,7 +7182,7 @@ function closeOpenModals() {
 
 // src/constants.js
 var BOARD_VIEW_TYPE = "icor-for-life-planner-board";
-var PLANNER_API_VERSION = "1.3";
+var PLANNER_API_VERSION = "1.4";
 var TRAY_VIEW_TYPE = "icor-for-life-planner-tray";
 var CONTEXT_VIEW = "icor-context";
 var SIDE_TABS_KEY = "icor-planner-side-tabs";
@@ -13799,13 +13799,18 @@ var interfacePluginHalf = {
     return null;
   },
   // L: link the task to a project or a habit.
-  promptLink(path) {
+  // 2.0.3: `o.create` adds "New project “…”" for a name no project has yet and "No project" for a linked task (ICOR
+  // Focus's Project row, through api.editTask), so the task is linked or let go of in one step; the focus goes back
+  // to the caller's row after the pick.
+  promptLink(path, o) {
     const item = this.itemAt(path);
     if (!item) return;
     new LinkTargetModal(this.app, this, {
       item,
       skip: false,
-      onPick: (notePath) => notePath && this.withUndo(path, "Linked.", () => this.linkTask(path, notePath))
+      create: !!(o && o.create),
+      keepFocus: !!(o && o.create),
+      onPick: (notePath) => notePath === "" ? this.withUndo(path, "Unlinked.", () => this.setItemLinkedNote(path, "")) : notePath && this.withUndo(path, "Linked.", () => this.linkTask(path, notePath))
     }).open();
   },
   // A row chosen in the Highlight picker.
@@ -13972,7 +13977,7 @@ var IplanPickerModal = class extends Modal {
   onClose() {
     this.contentEl.empty();
     const back = this.returnTo;
-    if (back && back.isConnected && typeof back.focus === "function" && !this.picked) {
+    if (back && back.isConnected && typeof back.focus === "function" && (!this.picked || this.keepFocus)) {
       (back.ownerDocument.defaultView || window).setTimeout(() => back.focus({ preventScroll: true }), 0);
     }
   }
@@ -14021,6 +14026,8 @@ var LinkTargetModal = class extends IplanPickerModal {
     super(app, plugin);
     this.item = opts.item;
     this.skip = opts.skip !== false;
+    this.create = !!opts.create;
+    this.keepFocus = !!opts.keepFocus;
     this.onPick = opts.onPick;
   }
   heading() {
@@ -14038,6 +14045,9 @@ var LinkTargetModal = class extends IplanPickerModal {
     const groups = [];
     if (projects.length) groups.push({ id: "p", label: "Projects", rows: projects });
     if (habits.length) groups.push({ id: "h", label: "Habits", rows: habits });
+    const made = this.create ? newProjectRow(this.query, all) : null;
+    if (made) groups.push({ id: "n", label: "New", rows: [made] });
+    if (this.create && this.item && this.item.linkedNote && !q) groups.push({ id: "x", label: "Linked now", rows: [{ clear: true, title: "No project", sub: `Unlink ${this.item.linkedNote}`, icon: "x" }] });
     return { groups };
   }
   drawExtra(contentEl) {
@@ -14051,10 +14061,32 @@ var LinkTargetModal = class extends IplanPickerModal {
       if (this.onPick) void this.onPick(null);
     });
   }
-  choose(row) {
+  async choose(row) {
+    if (row.clear) {
+      if (this.onPick) void this.onPick("");
+      return;
+    }
+    if (row.make) {
+      let path = null;
+      try {
+        path = await this.plugin.makeProjectNote(row.make, null, null);
+      } catch (e) {
+        new import_obsidian.Notice(`Planner: could not make the project (${e && e.message || e}).`);
+        return;
+      }
+      if (path && this.onPick) void this.onPick(path);
+      return;
+    }
     if (this.onPick) void this.onPick(row.path);
   }
 };
+function newProjectRow(query, all) {
+  const name = String(query || "").trim().replace(/\s+/g, " ");
+  if (!name) return null;
+  const low = name.toLowerCase();
+  if ((all || []).some((c) => String(c.name || "").trim().toLowerCase() === low)) return null;
+  return { make: name, title: `New project “${name}”`, sub: "A Draft project, linked to this task", icon: "plus" };
+}
 
 // src/projects/projects-view.js
 var PROJECT_GROUP_ORDER = Object.freeze(["active", "draft", "paused", "done", "dropped"]);
@@ -28022,7 +28054,11 @@ var IcorPlannerPlugin = class extends import_obsidian.Plugin {
       navItem: (place) => this.apiNavItem(place),
       // 1.25.0 (version "1.3", ICOR-83): a number that moves whenever anything the API answers may have changed, so a
       // caller can keep what it asked for until it moves. Cheap: no read of the vault.
-      generation: () => this.apiGeneration()
+      generation: () => this.apiGeneration(),
+      // 2.0.3 (version "1.4", for ICOR Focus's editable details): a task with what may be changed on it, and the
+      // Planner's own picker for one field ('status', 'due', 'plan', 'link') beside an element (src/interface/edit-api.js).
+      task: (path) => this.apiTask(path),
+      editTask: (path, field, at) => this.apiEditTask(path, field, at)
     });
     this.setupContext();
     this.addSettingTab(new IcorPlannerSettingTab(this.app, this));
@@ -31529,6 +31565,12 @@ ${st.hint}` : ""}`, 12e3);
       }
     }
     if ("durationMinutes" in p) await this.setItemDuration(at, p.durationMinutes);
+    if ("due" in p) {
+      const due = p.due == null || p.due === "" ? null : String(p.due);
+      if (due !== null && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error(`ICOR Planner: a due date is "YYYY-MM-DD" or null, not "${p.due}".`);
+      if (!cardEditCaps(this.itemAt(at) || item, this.settings).due) throw new Error("ICOR Planner: this task's due date comes from its app and cannot be changed here.");
+      await this.setItemField(at, "due", due);
+    }
     if ("linkedNote" in p) await this.setItemLinkedNote(at, p.linkedNote || "");
     if (typeof p.done === "boolean" && p.done !== isDone(this.itemAt(at) || item)) await this.toggleDoneLocal(at);
     if (typeof p.title === "string" && p.title.trim() && p.title.trim() !== item.title) await this.renameItem(at, p.title);
@@ -31612,6 +31654,81 @@ ${st.hint}` : ""}`, 12e3);
   }
 };
 
+// src/interface/edit-api.js
+var EDIT_FIELDS = Object.freeze(["status", "due", "plan", "link"]);
+function taskEditable(item, settings) {
+  if (!item || item.ghost) return { status: false, due: false, plan: false, link: false };
+  const caps = cardEditCaps(item, settings || {});
+  return { status: true, due: !!caps.due, plan: true, link: true };
+}
+function editAnchor(at, win) {
+  if (at && typeof at.getBoundingClientRect === "function") {
+    const r = at.getBoundingClientRect();
+    return { x: r.left, y: r.bottom + 4 };
+  }
+  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) return { x: at.x, y: at.y };
+  const w = win || (typeof window !== "undefined" ? window : null);
+  return { x: w ? Math.round(w.innerWidth / 2) : 0, y: w ? Math.round(w.innerHeight / 3) : 0 };
+}
+function statusChoices(done, modKey) {
+  return [
+    { id: "open", title: "Open", icon: "circle", checked: !done, key: done ? `${modKey}↵` : null },
+    { id: "done", title: "Done", icon: "circle-check", checked: !!done, key: done ? null : `${modKey}↵` }
+  ];
+}
+var editApiPluginHalf = {
+  // api.task(path): the API's task with what may be changed on it, or null for a path (or id) that is no task.
+  apiTask(task) {
+    const path = this.apiTaskPath(task);
+    const item = path ? this.itemAt(path) : null;
+    if (!item) return null;
+    const ctx = this.apiContext();
+    return Object.assign(apiTaskOf(item, ctx.linked.get(item.path)), { editable: taskEditable(item, this.settings) });
+  },
+  // api.editTask(path, field, at): the Planner's own picker for one field. False when it cannot be changed.
+  apiEditTask(task, field, at) {
+    const path = this.apiTaskPath(task);
+    const item = path ? this.itemAt(path) : null;
+    if (!item || !EDIT_FIELDS.includes(field)) return false;
+    if (!taskEditable(item, this.settings)[field]) return false;
+    const pos = editAnchor(at);
+    if (field === "status") {
+      this.showStatusMenu(item, pos, { caps: false });
+      return true;
+    }
+    if (field === "due") {
+      showDueMenu(this, item, pos);
+      return true;
+    }
+    if (field === "plan") {
+      const plugin = this;
+      const view = { get index() {
+        return buildItemIndex(plannerItems(plugin));
+      }, weekStart: mondayOf(item.plannedDay || todayStr()) };
+      showTaskPlanMenu(this, item, view, pos);
+      return true;
+    }
+    this.promptLink(item.path, { create: true });
+    return true;
+  },
+  // The Status menu: Open and Done, the current one ticked; a change is a tick with Undo, as ⌘↵ on a card.
+  showStatusMenu(item, pos, o) {
+    const caps = !(o && o.caps === false);
+    const menu = new import_obsidian.Menu();
+    for (const c of statusChoices(isDone(item), MOD_KEY())) {
+      menu.addItem((mi) => {
+        mi.setTitle(c.title).setIcon(c.icon).setChecked(c.checked).onClick(() => {
+          if (c.checked) return;
+          void this.tickWithUndo(item.path);
+        });
+        if (c.key && caps) menuKeyCap(mi, c.key);
+      });
+    }
+    menu.showAtPosition(pos);
+    return menu;
+  }
+};
+
 // src/main.js
 Object.assign(IcorPlannerPlugin.prototype, projectsViewPluginHalf);
 for (const [Cls, rootOf] of [
@@ -31626,6 +31743,7 @@ for (const [Cls, rootOf] of [
 ]) withInkTooltips(Cls, rootOf);
 Object.assign(IcorPlannerPlugin.prototype, interfacePluginHalf);
 Object.assign(IcorPlannerPlugin.prototype, dailySidePluginHalf);
+Object.assign(IcorPlannerPlugin.prototype, editApiPluginHalf);
 module.exports = IcorPlannerPlugin;
 module.exports.__test = {
   projectsBoard,
@@ -32528,3 +32646,4 @@ Object.assign(module.exports.__test, {
   sideSummaries,
   PLANNER_API_VERSION
 });
+Object.assign(module.exports.__test, { EDIT_FIELDS, taskEditable, editAnchor, statusChoices, newProjectRow });
