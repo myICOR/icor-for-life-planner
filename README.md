@@ -440,7 +440,7 @@ planner.api.projects({ status: "active" }); // [{ path, title, status, goal, key
                                 //   openTasks, overdueTasks, nextTask, lastActivity }]
 planner.api.projectTasks("03 My Life/Projects/Shed.md"); // [Task]
 planner.api.events(7);          // [{ title, start, end, allDay, calendar }], from the calendar
-await planner.api.setTask(path, { done, plannedDay, plannedHalf, durationMinutes, linkedNote, title, speedyBlock });
+await planner.api.setTask(path, { done, plannedDay, plannedHalf, durationMinutes, linkedNote, title, speedyBlock, due });
 ```
 
 Since 1.4.0 a Task also says its `kind` (`task` or `speedy`), `today()`
@@ -590,6 +590,14 @@ that names the day's buckets. In a `setTask` patch, `kind` is set before
 Since 1.17.0 (`api.version` `"1.2"`), `day(date)` gives one day as the daily page's side draws it: `{ date, isToday, afterMidday, middayPoint, highlight, plannedMinutes, capacityMinutes, count, done, habits, weeklyGoals, allDay, notDoneThisMorning, morning, afternoon, leftOver, due }`. `morning` and `afternoon` are the day in order: `{ kind: "task", task }`, `{ kind: "event", title, start, end }` and `{ kind: "routine", path, name, routineType, start, end, speedies }` (a routine's Speedies are counted on it). Left over and Due are filled on today only.
 
 Since 1.25.0 (`api.version` `"1.3"`), `generation()` is a number that moves whenever anything the API answers may have changed: a task, a project, a goal, a Key Element, a habit, a routine, a week note, the calendar, the settings or the day. While it stays the same, every call answers the same (apart from what follows the clock within a day: `day()`'s `afterMidday` and `notDoneThisMorning`), so a caller can keep what it asked for until it moves. It reads nothing. The answers themselves come from one index of the vault that Obsidian's events keep current (a note changed, made, deleted or renamed), so `projects()`, `projectTasks()`, `navItem()` and the rest answer in a millisecond or two at 20,000 notes, and right after a change they answer the new state.
+
+Since 2.0.3 (`api.version` `"1.4"`), another plugin can let the member change a task with the Planner's own pickers (ICOR Focus does this for Status, Due and Project on Home and in Context). `task(path)` answers the task as the other calls do, plus `editable` (`{ status, due, plan, link }`: what may change; a synced task's due date only when its app takes the change). `editTask(path, field, at)` opens the Planner's picker for `'status'` (Open or Done, with Undo), `'due'` (Today, Tomorrow, Friday, Next week, Another day…, No due date), `'plan'` (the Planned row's menu) beside `at`, an element or `{ x, y }`, or `'link'` (a dialog: find a project or habit, make a new Draft project from the typed name, or No project); it answers `false` and opens nothing for a field that cannot change. `setTask`'s `due` takes `"YYYY-MM-DD"` or `null` and refuses a synced task's due date its app keeps.
+
+```js
+const t = planner.api.task(path);               // { title, due, linkedNote, …, editable: { status, due, plan, link } }
+planner.api.editTask(path, "due", rowElement);  // the Planner's due-date menu under the row
+await planner.api.setTask(path, { due: "2026-12-12" });
+```
 
 **Task names.** A task note is named by its title alone,
 `Call the plumber.md`, whether you made it in Obsidian (Add a task, a lane's

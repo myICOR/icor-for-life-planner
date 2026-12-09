@@ -214,12 +214,16 @@ const interfacePluginHalf = {
   },
 
   // L: link the task to a project or a habit.
-  promptLink(path) {
+  // 2.0.3: `o.create` adds "New project “…”" for a name no project has yet and "No project" for a linked task (ICOR
+  // Focus's Project row, through api.editTask), so the task is linked or let go of in one step; the focus goes back
+  // to the caller's row after the pick.
+  promptLink(path, o) {
     const item = this.itemAt(path);
     if (!item) return;
     new LinkTargetModal(this.app, this, {
-      item, skip: false,
-      onPick: (notePath) => notePath && this.withUndo(path, 'Linked.', () => this.linkTask(path, notePath)),
+      item, skip: false, create: !!(o && o.create), keepFocus: !!(o && o.create),
+      onPick: (notePath) => (notePath === '' ? this.withUndo(path, 'Unlinked.', () => this.setItemLinkedNote(path, ''))
+        : notePath && this.withUndo(path, 'Linked.', () => this.linkTask(path, notePath))),
     }).open();
   },
 
@@ -367,7 +371,8 @@ class IplanPickerModal extends Modal {
   onClose() {
     this.contentEl.empty();
     const back = this.returnTo;
-    if (back && back.isConnected && typeof back.focus === 'function' && !this.picked) {
+    // 2.0.3: a picker another plugin opened (`keepFocus`) gives the focus back after a pick too, so the row stays in hand
+    if (back && back.isConnected && typeof back.focus === 'function' && (!this.picked || this.keepFocus)) {
       (back.ownerDocument.defaultView || window).setTimeout(() => back.focus({ preventScroll: true }), 0);
     }
   }
@@ -411,6 +416,8 @@ class LinkTargetModal extends IplanPickerModal {
     super(app, plugin);
     this.item = opts.item;
     this.skip = opts.skip !== false;
+    this.create = !!opts.create;
+    this.keepFocus = !!opts.keepFocus;
     this.onPick = opts.onPick;
   }
   heading() { return 'Which project or habit does this move?'; }
@@ -424,6 +431,10 @@ class LinkTargetModal extends IplanPickerModal {
     const groups = [];
     if (projects.length) groups.push({ id: 'p', label: 'Projects', rows: projects });
     if (habits.length) groups.push({ id: 'h', label: 'Habits', rows: habits });
+    const made = this.create ? newProjectRow(this.query, all) : null;
+    if (made) groups.push({ id: 'n', label: 'New', rows: [made] });
+    // 2.0.3: a linked task can be let go of here too (the old dialog's Clear)
+    if (this.create && this.item && this.item.linkedNote && !q) groups.push({ id: 'x', label: 'Linked now', rows: [{ clear: true, title: 'No project', sub: `Unlink ${this.item.linkedNote}`, icon: 'x' }] });
     return { groups };
   }
   drawExtra(contentEl) {
@@ -433,7 +444,26 @@ class LinkTargetModal extends IplanPickerModal {
     const b = mk12(bar, 'button', 'ik-btn ik-btn--sm ik-btn--ghost', 'Skip', { type: 'button' });
     b.addEventListener('click', () => { this.picked = true; this.close(); if (this.onPick) void this.onPick(null); });
   }
-  choose(row) { if (this.onPick) void this.onPick(row.path); }
+  async choose(row) {
+    if (row.clear) { if (this.onPick) void this.onPick(''); return; }
+    if (row.make) {
+      let path = null;
+      try { path = await this.plugin.makeProjectNote(row.make, null, null); } catch (e) { new Notice(`Planner: could not make the project (${(e && e.message) || e}).`); return; }
+      if (path && this.onPick) void this.onPick(path);
+      return;
+    }
+    if (this.onPick) void this.onPick(row.path);
+  }
 }
 
-export { helpButton, VIEW_HELP, fillStatus, interfacePluginHalf, HighlightPickerModal };
+// The picker's "New project “…”" row (2.0.3): the typed name, trimmed, when no project or habit has it already
+// (`all` are the rows that match the query). Null for an empty query or a name that exists. Pure.
+function newProjectRow(query, all) {
+  const name = String(query || '').trim().replace(/\s+/g, ' ');
+  if (!name) return null;
+  const low = name.toLowerCase();
+  if ((all || []).some((c) => String(c.name || '').trim().toLowerCase() === low)) return null;
+  return { make: name, title: `New project “${name}”`, sub: 'A Draft project, linked to this task', icon: 'plus' };
+}
+
+export { helpButton, VIEW_HELP, fillStatus, interfacePluginHalf, HighlightPickerModal, LinkTargetModal, newProjectRow };
