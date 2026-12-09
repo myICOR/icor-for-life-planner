@@ -2,6 +2,11 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.5] - 2026-12-09
+
+- **A habit shows its rhythm in the link picker**: "Every day", "Mon · Thu", "Monthly, on the 1st" under its name, where the line was empty.
+- **A project's "last moved" counts a new task**: the day a task for it was made now moves the project, as the day one is planned already did.
+
 ## [2.0.4] - 2026-12-09
 
 - Clean for the directory's source review: every value the Planner's code reads now has a real type (JSDoc types on the plain JavaScript, and the shapes it shares in src/types/), so the scan's "Unsafe member access on an error or any typed value" and the other no-unsafe warnings are gone, from about 16,400 to none. Nothing behaves differently: the types are comments, and the built main.js is the same code as before.

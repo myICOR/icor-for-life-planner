@@ -7,6 +7,7 @@ import { isDone } from '../model/items.js';
 import { currentHalf } from '../model/quick-add.js';
 import { typeOf, basenameOf, wikilinkTarget } from '../model/habits.js';
 import { markInkPlugin, showsSourceMark, sourceMarkEl } from '../views/cards.js';
+import { habitRhythmText } from '../views/routine-pages.js';
 import { PROJECT_TYPE, projectFromNote, goalFromNote } from '../projects/projects.js';
 import { alignedType } from '../projects/weekly-goals.js';
 import { calendarPlanBefore, calendarUndoNotice } from '../calendar/calendar-lens.js';
@@ -178,8 +179,8 @@ const interfacePluginHalf = {
     } catch (e) { void e; }
     for (const h of this.habits || []) {
       if (!h || !h.path) continue;
-      // A read habit carries no `rhythm` (habitFromFrontmatter makes none), so `sub` is empty for a habit today.
-      out.push({ path: h.path, name: h.name || basenameOf(h.path), kind: 'habit', sub: /** @type {import('../model/habits.js').Habit & { rhythm?: string }} */ (h).rhythm || '' });
+      // 2.0.5: its rhythm ("Every day", "Mon · Thu", "Monthly, on the 1st") from its cadence; nothing when it has none yet.
+      out.push({ path: h.path, name: h.name || basenameOf(h.path), kind: 'habit', sub: h.cadence ? habitRhythmText(h) : '' });
     }
     return out;
   },

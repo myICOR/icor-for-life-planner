@@ -231,7 +231,7 @@ import {
 } from './projects/weekly-goals.js';
 import {
   PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, OPERATIONS_PATH, projectWorkState, pvDayText, projectTaskDayText,
-  projectRowOf, projectsStatusParts, goalGroupSub, projectsBoard, projectStepOf, goalPickerRows, projectAddSpec,
+  projectRowOf, projectsStatusParts, goalGroupSub, projectsBoard, projectStepOf, goalPickerRows, projectAddSpec, lastMovedDay,
   plannerNavItemOf, PlannerProjectsView, ProjectsKeysModal, projectsViewPluginHalf, ProjectSuggestModal,
   SourceProjectSuggestModal, ProjectQuickAddModal,
 } from './projects/projects-view.js';
@@ -306,7 +306,7 @@ module.exports = IcorPlannerPlugin;
 // internals through it instead of duplicating them).
 /** @typedef {{ exports: { __test: Record<string, unknown> } }} PlannerModule This bundle's CommonJS module: the plugin, and the test surface beside it. */
 /** @type {PlannerModule} */ (module).exports.__test = {
-  projectsBoard, projectRowOf, projectsStatusParts, projectStepOf, goalPickerRows, projectAddSpec, plannerNavItemOf, projectTaskDayText, pvDayText, goalGroupSub,
+  projectsBoard, projectRowOf, projectsStatusParts, projectStepOf, goalPickerRows, projectAddSpec, plannerNavItemOf, projectTaskDayText, pvDayText, goalGroupSub, lastMovedDay,
   OPERATIONS_PATH, PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, projectWorkState, ProjectsKeysModal,
   monthOf, addMonths, monthGrid, firstCountedDay, routineScheduledOn, routineDayState, habitDayState,
   monthStatsOf, monthStatsText, routineStreak, routineRhythmText, habitRhythmText, tidyPlannerNoteText, pageKindOf, PAGE_TYPES,

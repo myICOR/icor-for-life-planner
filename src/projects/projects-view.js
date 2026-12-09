@@ -551,15 +551,7 @@ class PlannerProjectsView extends ItemView {
     // 1.17.1 (final pass): "last moved", from what the work says, not from when a task file was last written. A sync, a
     // rename or a migration rewrites every task file at once, so every row read the same day ("4 Dec"). The project
     // note's own change, then each task's creation and the day it was planned (up to today) count.
-    const updatedOf = (/** @type {string} */ path) => {
-      const days = [mtime(path) ? localDayStr(new Date(mtime(path))) : ''];
-      for (const it of tasksOf.get(path) || []) {
-        if (/** @type {PlannerItem & { createdAt?: string | number | null }} */ (it).createdAt) days.push(localDayStr(new Date(/** @type {PlannerItem & { createdAt: string | number }} */ (it).createdAt)));
-        if (it.plannedDay && it.plannedDay <= today) days.push(it.plannedDay);
-      }
-      const last = days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop();
-      return last || null;
-    };
+    const updatedOf = (/** @type {string} */ path) => lastMovedDay(mtime(path), tasksOf.get(path) || [], today);
     this._boardInput = { projects, goals, tasksOf, opsOpen: ops.length, today, groupBy: this.groupBy(), folded: this.folded, updatedOf, highlightPath: hl ? hl.path : null };
     const board = projectsBoard(this._boardInput);
     return { today, schema, projects, goals, tasksOf, ops, board, highlightPath: hl ? hl.path : null, byPath: new Map(projects.map((p) => [p.path, p])) };
@@ -2061,8 +2053,25 @@ class ProjectQuickAddModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+/**
+ * A project's "last moved" day (2.0.5): the latest of its note's own change, the day each of its tasks was made, and the
+ * day each was planned, up to today. A date alone counts as that day; a time counts on its local day.
+ * @param {number} noteMtime @param {ReadonlyArray<{ createdAt?: string | null, plannedDay?: string | null }>} tasks
+ * @param {string} today @returns {string | null}
+ */
+function lastMovedDay(noteMtime, tasks, today) {
+  /** @param {string} v */
+  const dayOf = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : localDayStr(new Date(v)));
+  const days = [noteMtime ? localDayStr(new Date(noteMtime)) : ''];
+  for (const it of tasks) {
+    if (it.createdAt) days.push(dayOf(it.createdAt));
+    if (it.plannedDay && it.plannedDay <= today) days.push(it.plannedDay);
+  }
+  return days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop() || null;
+}
+
 export {
-  PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, PROJECT_STATUS_PICK, OPERATIONS_PATH, projectWorkState, pvDayText,
+  lastMovedDay, PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, PROJECT_STATUS_PICK, OPERATIONS_PATH, projectWorkState, pvDayText,
   projectTaskDayText, projectRowOf, projectsStatusParts, goalGroupSub, projectsBoard, projectStepOf, goalPickerRows,
   projectAddSpec, plannerNavItemOf, PlannerProjectsView, projectsUndoNotice, ProjectsKeysModal,
   projectsViewPluginHalf, ProjectSuggestModal, ChoiceSuggestModal, SourceProjectSuggestModal, ProjectQuickAddModal,
