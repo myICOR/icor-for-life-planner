@@ -16,6 +16,8 @@ class LinkNoteModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {import('../model/completion.js').BoardItem} item
+   * @param {() => void} [onDone]
    */
   constructor(app, plugin, item, onDone) {
     super(app);
@@ -32,6 +34,7 @@ class LinkNoteModal extends Modal {
     // person who typed a path to disambiguate must not lose it by opening
     // the editor and pressing Save.
     const state = { name: this.item.linkedNoteTarget || '' };
+    /** @type {HTMLInputElement | null} */
     let input = null;
     const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
     kicker.createSpan({ text: 'Link a note' });
@@ -46,7 +49,7 @@ class LinkNoteModal extends Modal {
         t.inputEl.addEventListener('keydown', (e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
-          this.submit(state.name);
+          void this.submit(state.name);
         });
       });
     const error = contentEl.createDiv({ cls: 'iplan-routine-modal-error', attr: { 'aria-live': 'polite' } });
@@ -58,13 +61,15 @@ class LinkNoteModal extends Modal {
     inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
+  /** @param {string} raw */
   async submit(raw) {
     try {
       await this.plugin.setItemLinkedNote(this.item.path, raw);
       this.close();
       if (this.onDone) this.onDone();
     } catch (e) {
-      if (this.errorEl) this.errorEl.setText(`Could not save: ${(e && e.message) || e}`);
+      const err = /** @type {Error} */ (e);
+      if (this.errorEl) this.errorEl.setText(`Could not save: ${(err && err.message) || err}`);
     }
   }
   onClose() { this.contentEl.empty(); }

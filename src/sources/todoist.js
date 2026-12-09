@@ -5,23 +5,59 @@ import { degraded, okResult, truncatedWarning } from './results.js';
 import { requestUrlOf } from './outlook.js';
 import { todoistOwnershipOf } from '../projects/weekly-goals.js';
 
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ * @typedef {import('./results.js').RequestFn} RequestFn
+ * @typedef {import('./results.js').HttpResponse} HttpResponse
+ */
+/**
+ * @typedef {object} TodoistTask One task of GET /api/v1/tasks, the fields the Planner reads.
+ * @property {string | number} id
+ * @property {string} [content]
+ * @property {string} [description]
+ * @property {{ date?: string, string?: string, is_recurring?: boolean, recurring?: boolean } | null} [due]
+ * @property {number} [priority] 4 = P1 (highest) .. 1 = none
+ * @property {string} [url]
+ * @property {string[]} [labels]
+ * @property {string | null} [parent_id]
+ * @property {string | null} [project_id]
+ * @property {string | null} [responsible_uid]
+ * @property {string | null} [added_by_uid]
+ */
+/** @typedef {{ id?: string | number, name?: string, is_shared?: boolean }} TodoistProject One project of GET /api/v1/projects. */
+/** @typedef {{ id?: string | number, full_name?: string, name?: string, email?: string }} TodoistCollaborator */
+/**
+ * @template T
+ * @typedef {{ results?: T[], next_cursor?: string | null }} TodoistPage One page of a Todoist v1 list (some endpoints answer a bare array).
+ */
+
 /* ========================================================================== *
  * Connector: Todoist (unified API v1, Bearer token, cursor pagination)
  * ========================================================================== */
 
 // Todoist API priority is INVERTED: 4 = P1 (highest) .. 1 = none.
+/** @param {number | null | undefined} apiPriority */
 function todoistPriorityRank(apiPriority) {
   if (!apiPriority || apiPriority === 1) return apiPriority === 1 ? 4 : 5;
   return clampPriorityRank(5 - apiPriority);
 }
 
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function todoistFetchOpen(settings, deps) {
   const token = (settings.todoistToken || '').trim();
   if (!token) return degraded('todoist', 'no-token', 'Todoist is not connected (no token).');
   const rq = requestUrlOf(deps);
   const base = 'https://api.todoist.com/api/v1';
+  /** @type {SourceItem[]} */
   const items = [];
+  /** @type {TodoistTask[]} */
   const raw = [];
+  /** @type {string | null} */
   let cursor = null;
   try {
     for (let page = 0; page < 20; page++) {
@@ -36,6 +72,7 @@ async function todoistFetchOpen(settings, deps) {
       if (res.status < 200 || res.status >= 300) {
         return degraded('todoist', 'unreachable', `Todoist returned HTTP ${res.status}.`);
       }
+      /** @type {TodoistPage<TodoistTask>} */
       const body = res.json || {};
       for (const t of body.results || []) {
         raw.push(t);
@@ -96,22 +133,37 @@ async function todoistFetchOpen(settings, deps) {
 //   https://developer.todoist.com/api/v1/#tag/User
 //   https://developer.todoist.com/api/v1/#tag/Projects
 const TODOIST_COLLABORATOR_PROJECTS_MAX = 5;
+/**
+ * @param {string} token
+ * @param {string} base
+ * @param {RequestFn} rq
+ * @param {TodoistTask[]} raw the open tasks as Todoist sent them, in the order of `items`
+ * @param {SourceItem[]} items
+ * @param {PlannerSettings} settings
+ */
 async function todoistMine(token, base, rq, raw, items, settings) {
+  /** @param {string} path */
   const get = (path) => rq({ url: `${base}${path}`, method: 'GET', throw: false, headers: { Authorization: `Bearer ${token}` } });
   let meId = '';
   try {
+    /** @type {HttpResponse & { json: { id?: string | number } | null }} */
     const u = await get('/user');
     if (u.status >= 200 && u.status < 300 && u.json && u.json.id != null) meId = String(u.json.id);
   } catch (e) { void e; }
   if (!meId) meId = trimmed(settings && settings.todoistUserId);
+  /** @type {Map<string, boolean>} */
   const shared = new Map();
+  /** @type {Record<string, string>} */
   const projectNames = {};
   try {
+    /** @type {string | null} */
     let cursor = null;
     for (let page = 0; page < 10; page++) {
       const res = await get(`/projects?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
       if (res.status < 200 || res.status >= 300) break;
+      /** @type {TodoistPage<TodoistProject> | TodoistProject[]} */
       const body = res.json || {};
+      /** @type {TodoistProject[]} */
       const list = Array.isArray(body) ? body : (body.results || []);
       for (const p of list) {
         if (!p || p.id == null) continue;
@@ -125,9 +177,13 @@ async function todoistMine(token, base, rq, raw, items, settings) {
   for (const it of items) if (it.projectId && projectNames[it.projectId]) it.projectName = projectNames[it.projectId];
   if (!meId) return { items, openOutside: [], meId: '', projectNames };
   const opts = { includeDelegated: !!(settings && settings.includeDelegated) };
+  /** @param {string} id */
   const sharedOf = (id) => (shared.has(id) ? shared.get(id) : null);
+  /** @type {SourceItem[]} */
   const keep = [];
+  /** @type {string[]} */
   const openOutside = [];
+  /** @type {Array<{ item: SourceItem, uid: string, project: string | null | undefined }>} */
   const waiting = [];
   raw.forEach((t, i) => {
     const verdict = todoistOwnershipOf(t, meId, sharedOf, opts);
@@ -137,13 +193,15 @@ async function todoistMine(token, base, rq, raw, items, settings) {
   });
   // The names of the people delegated tasks wait for.
   const projects = [...new Set(waiting.map((w) => w.project).filter(Boolean))].slice(0, TODOIST_COLLABORATOR_PROJECTS_MAX);
+  /** @type {Map<string, string>} */
   const names = new Map();
   for (const pid of projects) {
     try {
       const res = await get(`/projects/${encodeURIComponent(pid)}/collaborators?limit=200`);
       if (res.status < 200 || res.status >= 300) continue;
+      /** @type {TodoistPage<TodoistCollaborator> | TodoistCollaborator[]} */
       const body = res.json || {};
-      for (const c of (Array.isArray(body) ? body : (body.results || []))) {
+      for (const c of /** @type {TodoistCollaborator[]} */ (Array.isArray(body) ? body : (body.results || []))) {
         if (c && c.id != null) names.set(String(c.id), trimmed(c.full_name) || trimmed(c.name) || trimmed(c.email) || '');
       }
     } catch (e) { void e; }

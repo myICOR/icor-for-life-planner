@@ -7,6 +7,10 @@ import { detectConferenceUrl } from '../sources/calendar-cache.js';
 import { WEEKDAY_CODES, WEEKDAY_NAMES, capitalize, normalizeWeekdays } from '../model/routines.js';
 import { inkFooter, markInkPlugin } from './cards.js';
 
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../sources/ics.js').CalendarFeed} CalendarFeed */
+/** @typedef {import('../model/routines.js').WeekdayCode} WeekdayCode */
+
 /* ========================================================================== *
  * Event detail modal - a calendar chip opens this on click (read-only)
  * ========================================================================== */
@@ -20,6 +24,10 @@ import { inkFooter, markInkPlugin } from './cards.js';
 // base64url("<eventId> <calendarId>") with the = padding stripped.
 // Returns null when the feed is not that Google shape (caller falls back to
 // a day-view link).
+/**
+ * @param {Pick<CalendarEvent, 'masterUid' | 'recurring' | 'occStartUtc'> | null | undefined} ev
+ * @param {string | null | undefined} icsUrl
+ */
 function googleCalendarEventUrl(ev, icsUrl) {
   const normalized = String(icsUrl || '').trim().replace(/^webcal:\/\//i, 'https://');
   const m = /^https:\/\/calendar\.google\.com\/calendar\/ical\/([^/?#]+)\//i.exec(normalized);
@@ -39,6 +47,9 @@ class EventDetailModal extends Modal {
   // ONE purpose: deciding whether a Google edit link can be built.
   /**
    * @param {import('obsidian').App} app
+   * @param {CalendarEvent} ev
+   * @param {CalendarFeed | null | undefined} feed
+   * @param {string} [inkPluginId]
    */
   constructor(app, ev, feed, inkPluginId) {
     super(app);
@@ -63,6 +74,7 @@ class EventDetailModal extends Modal {
     })();
     // Labeled property rows: when / location / conference are first-class
     // fields, never only buried in the description text.
+    /** @param {string} label @param {string} value @param {string} [href] */
     const metaRow = (label, value, href) => {
       const rowEl = meta.createDiv({ cls: 'iplan-event-modal-row' });
       rowEl.createSpan({ cls: 'iplan-event-modal-row-label', text: label });
@@ -122,6 +134,7 @@ class OutlookSignInModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {{ url?: string }} [opts]
    */
   constructor(app, plugin, opts) {
     super(app);
@@ -144,11 +157,12 @@ class OutlookSignInModal extends Modal {
     const again = row.createEl('button', { cls: 'iplan-event-modal-open is-primary iplan-primary ik-btn', text: 'Open the sign-in page again', attr: { type: 'button' } });
     again.addEventListener('click', () => window.open(this.url, '_external'));
     const code = row.createEl('button', { cls: 'iplan-event-modal-open ik-btn', text: 'Use a code instead', attr: { type: 'button' } });
-    code.addEventListener('click', () => { code.disabled = true; this.plugin.outlookDeviceSignIn(); });
+    code.addEventListener('click', () => { code.disabled = true; void this.plugin.outlookDeviceSignIn(); });
     const cancel = row.createEl('button', { cls: 'iplan-event-modal-open is-secondary ik-btn ik-btn--ghost', text: 'Cancel', attr: { type: 'button' } });
     cancel.addEventListener('click', () => this.close());
     again.focus();
   }
+  /** @param {string} text @param {boolean} failed */
   setStatus(text, failed) {
     if (!this.statusEl) return;
     this.statusEl.empty();
@@ -156,6 +170,7 @@ class OutlookSignInModal extends Modal {
     this.statusEl.toggleClass('is-failed', !!failed);
   }
   // The device code view: the page to open, the code to type, a copy button.
+  /** @param {{ userCode: string, verificationUri?: string }} dc the device code Microsoft gave (deviceCodeStart) */
   showDeviceCode(dc) {
     this.bodyEl.empty();
     this.bodyEl.createDiv({ cls: 'iplan-auth-lead', text: 'Open this page on any device and enter the code:' });
@@ -167,12 +182,12 @@ class OutlookSignInModal extends Modal {
       attr: { 'aria-label': `Device code ${String(dc.userCode).split('').join(' ')}` },
     });
     const copy = this.bodyEl.createEl('button', { cls: 'iplan-event-modal-open ik-btn ik-btn--sm', text: 'Copy code', attr: { type: 'button' } });
-    copy.addEventListener('click', async () => {
+    copy.addEventListener('click', () => { void (async () => {
       try {
         await navigator.clipboard.writeText(dc.userCode);
         this.setStatus('Code copied. Waiting for Microsoft to confirm the sign-in...', false);
       } catch { this.setStatus('Could not copy; type the code by hand. Waiting for Microsoft to confirm the sign-in...', true); }
-    });
+    })(); });
     this.setStatus('Waiting for Microsoft to confirm the sign-in...', false);
   }
   onClose() {
@@ -193,6 +208,10 @@ class OutlookSignInModal extends Modal {
 // arrow keys, Home and End move inside the row. `opts.disabled` keeps the
 // row reachable and inert (aria-disabled, no write), for a habit that takes
 // no weekday edit.
+/**
+ * @param {HTMLElement} container @param {() => string[]} get @param {(codes: WeekdayCode[]) => unknown} set
+ * @param {string} groupLabel @param {{ disabled?: boolean }} [opts]
+ */
 function weekdayToggleRow(container, get, set, groupLabel, opts) {
   const o = opts || {};
   const group = container.createDiv({
@@ -200,6 +219,7 @@ function weekdayToggleRow(container, get, set, groupLabel, opts) {
     attr: { role: 'group', 'aria-label': groupLabel },
   });
   if (o.disabled) group.setAttribute('aria-disabled', 'true');
+  /** @type {HTMLButtonElement[]} */
   const buttons = [];
   const paint = () => {
     const on = get();
@@ -209,6 +229,7 @@ function weekdayToggleRow(container, get, set, groupLabel, opts) {
       b.setAttribute('aria-pressed', is ? 'true' : 'false');
     }
   };
+  /** @param {HTMLButtonElement} to */
   const rove = (to) => {
     for (const x of buttons) x.setAttribute('tabindex', x === to ? '0' : '-1');
     to.focus();
@@ -222,13 +243,13 @@ function weekdayToggleRow(container, get, set, groupLabel, opts) {
       },
     });
     if (o.disabled) b.setAttribute('aria-disabled', 'true');
-    b.addEventListener('click', async () => {
+    b.addEventListener('click', () => { void (async () => {
       if (o.disabled) return;
       const on = new Set(get());
       if (on.has(code)) on.delete(code); else on.add(code);
       await set(normalizeWeekdays(Array.from(on)));
       paint();
-    });
+    })(); });
     b.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
@@ -254,6 +275,8 @@ class RenameHabitModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {import('../model/habits.js').Habit} habit
+   * @param {() => void} [onDone]
    */
   constructor(app, plugin, habit, onDone) {
     super(app);
@@ -267,11 +290,14 @@ class RenameHabitModal extends Modal {
     contentEl.addClass('iplan-settings');
     markInkPlugin(contentEl, this.plugin.manifest.id);
     const state = { name: this.habit.name };
+    /** @type {HTMLDivElement | null} */
     let error = null;
+    /** @type {import('obsidian').ButtonComponent | null} */
     let btn = null;
     const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
     kicker.createSpan({ text: 'Rename habit' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: this.habit.name });
+    /** @type {HTMLInputElement | null} */
     let input = null;
     new Setting(contentEl)
       .setName('Name')
@@ -283,7 +309,7 @@ class RenameHabitModal extends Modal {
         t.inputEl.addEventListener('keydown', (e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
-          this.submit(state, error, btn);
+          void this.submit(state, error, btn);
         });
       });
     error = contentEl.createDiv({ cls: 'iplan-routine-modal-error', attr: { 'aria-live': 'polite' } });
@@ -293,6 +319,10 @@ class RenameHabitModal extends Modal {
     inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
+  /**
+   * @param {{ name: string }} state @param {HTMLElement | null} errorEl
+   * @param {import('obsidian').ButtonComponent | null} btn
+   */
   async submit(state, errorEl, btn) {
     const clean = String(state.name == null ? '' : state.name).trim();
     if (!clean) { if (errorEl) errorEl.setText('Give the habit a name.'); return; }
@@ -302,7 +332,8 @@ class RenameHabitModal extends Modal {
       this.close();
       if (this.onDone) this.onDone();
     } catch (e) {
-      if (errorEl) errorEl.setText(`Could not rename: ${(e && e.message) || e}`);
+      const err = /** @type {Error} */ (e);
+      if (errorEl) errorEl.setText(`Could not rename: ${(err && err.message) || err}`);
       if (btn) btn.setDisabled(false);
     }
   }

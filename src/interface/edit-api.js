@@ -27,10 +27,26 @@ import { apiTaskOf } from '../projects/projects.js';
 import { showDueMenu, menuKeyCap, MOD_KEY } from '../views/cards.js';
 import { showTaskPlanMenu } from '../views/task-detail.js';
 
+/** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
+/** @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {'status' | 'due' | 'plan' | 'link'} EditField */
+/** @typedef {{ status: boolean, due: boolean, plan: boolean, link: boolean }} TaskEditable */
+/** @typedef {{ x: number, y: number }} EditPos */
+/** Where a caller asks a picker to open: an element (anything with a rectangle), or a point.
+ *  @typedef {{ getBoundingClientRect?: () => DOMRect, x?: number, y?: number }} EditAt */
+/** A task as an API caller names it: its path or id, or an object that carries one.
+ *  @typedef {string | { path?: string, id?: string }} ApiTaskRef */
+
+/** @type {readonly EditField[]} */
 const EDIT_FIELDS = Object.freeze(['status', 'due', 'plan', 'link']);
 
 // What a caller may change on a task: the status, the day it is planned on and its project always; the due date only
 // on your own task or on a synced one whose app takes the change (the card menu's rule, cardEditCaps). Pure.
+/**
+ * @param {(PlannerItem & { ghost?: boolean }) | null | undefined} item
+ * @param {PlannerSettings | null | undefined} settings
+ * @returns {TaskEditable}
+ */
 function taskEditable(item, settings) {
   if (!item || item.ghost) return { status: false, due: false, plan: false, link: false };
   const caps = cardEditCaps(item, settings || {});
@@ -39,6 +55,11 @@ function taskEditable(item, settings) {
 
 // Where a picker opens: under an element (its left edge, 4 px below), at { x, y }, or at the middle of the window. Pure
 // but for the element's rectangle.
+/**
+ * @param {EditAt | null | undefined} at
+ * @param {Window | null} [win]
+ * @returns {EditPos}
+ */
 function editAnchor(at, win) {
   if (at && typeof at.getBoundingClientRect === 'function') {
     const r = at.getBoundingClientRect();
@@ -51,6 +72,11 @@ function editAnchor(at, win) {
 
 // The Status picker's rows: a Planner task is open or done (the other shapes come from its app or a waiting-for).
 // Pure: [{ id, title, icon, checked, key }].
+/**
+ * @param {boolean} done
+ * @param {string} modKey
+ * @returns {{ id: string, title: string, icon: string, checked: boolean, key: string | null }[]}
+ */
 function statusChoices(done, modKey) {
   return [
     { id: 'open', title: 'Open', icon: 'circle', checked: !done, key: done ? `${modKey}↵` : null },
@@ -59,8 +85,10 @@ function statusChoices(done, modKey) {
 }
 
 // Added to IcorPlannerPlugin.prototype by src/main.js.
+/** @satisfies {ThisType<import('../plugin.js').IcorPlannerPlugin>} */
 const editApiPluginHalf = {
   // api.task(path): the API's task with what may be changed on it, or null for a path (or id) that is no task.
+  /** @param {ApiTaskRef} task */
   apiTask(task) {
     const path = this.apiTaskPath(task);
     const item = path ? this.itemAt(path) : null;
@@ -70,6 +98,12 @@ const editApiPluginHalf = {
   },
 
   // api.editTask(path, field, at): the Planner's own picker for one field. False when it cannot be changed.
+  /**
+   * @param {ApiTaskRef} task
+   * @param {EditField} field
+   * @param {EditAt | null | undefined} at
+   * @returns {boolean}
+   */
   apiEditTask(task, field, at) {
     const path = this.apiTaskPath(task);
     const item = path ? this.itemAt(path) : null;
@@ -90,6 +124,12 @@ const editApiPluginHalf = {
   },
 
   // The Status menu: Open and Done, the current one ticked; a change is a tick with Undo, as ⌘↵ on a card.
+  /**
+   * @param {PlannerItem} item
+   * @param {EditPos} pos
+   * @param {{ caps?: boolean }} [o]
+   * @returns {Menu}
+   */
   showStatusMenu(item, pos, o) {
     const caps = !(o && o.caps === false);
     const menu = new Menu();

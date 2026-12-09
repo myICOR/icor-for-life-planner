@@ -12,6 +12,44 @@ import { calendarDayShort } from '../calendar/calendar-lens.js';
 import { WEEKDAY_SHORT, WEEKDAY_LONG, dayIndexOf, isWeekendDay, parseAddLine } from '../interface/parts.js';
 import { helpButton, VIEW_HELP } from '../interface/draw.js';
 
+/** @typedef {import('../interface/parts.js').AddLine} AddLine */
+/** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
+/** @typedef {{ path: string, name: string, kind: string }} QuickAddLink The project or habit a new task moves. */
+/**
+ * @typedef {object} QuickAddPicks What the person chose on Add a task's chips (a choice wins over the line's words).
+ * @property {string | null} [day] YYYY-MM-DD, or null for My tasks
+ * @property {string} [half] 'am' or 'pm'
+ * @property {QuickAddLink | null} [link]
+ * @property {number | null} [duration] minutes
+ * @property {boolean} [weeklyGoal]
+ */
+/**
+ * @typedef {object} QuickAddPlan What Add a task will make (quickAddPlan).
+ * @property {string} title
+ * @property {string | null} day
+ * @property {string | null | undefined} half
+ * @property {number | null} duration
+ * @property {QuickAddLink | null} link
+ * @property {boolean} weeklyGoal
+ * @property {'speedy' | 'task'} kind
+ * @property {number | null} priority
+ * @property {string | null} due
+ * @property {string} [lands] the foot's "Lands on ..." line
+ */
+/** @typedef {{ label: string, meta?: string, icon: string, pick: QuickAddPicks, checked?: boolean, sep?: boolean }} QuickAddPickerItem */
+/** @typedef {'day' | 'half' | 'link' | 'duration' | 'goal'} QuickAddChipKey */
+/** @typedef {{ day: string | null, half: string | null }} PlanDayState Plan on a day's choice so far. */
+/** @typedef {{ key: QuickAddChipKey, el: HTMLElement, anchor: HTMLElement, off: () => void }} QuickAddPicker */
+/**
+ * @typedef {object} TextLineOptions What the one-line dialog asks and does with the answer.
+ * @property {string} [kicker]
+ * @property {string} [label]
+ * @property {string} [placeholder]
+ * @property {string} [value]
+ * @property {string} [button]
+ * @property {(text: string) => unknown} [onSubmit]
+ */
+
 /* ========================================================================== *
  * Quick add, rename and due date (0.20.0)
  *
@@ -28,7 +66,9 @@ class QuickAddModal extends Modal {
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
+    /** @type {QuickAddPicks} */
     this.picks = {};
+    /** @type {QuickAddPicker | null} */
     this.picker = null;
   }
   // 1.14.0 (INKLINERL, create in one line): the field, then its properties
@@ -60,6 +100,7 @@ class QuickAddModal extends Modal {
     this.input = input;
     helpButton(top, VIEW_HELP.add, 'How to write a task');
     const chips = contentEl.createDiv({ cls: 'ik-propchips iplan-qa-propchips', attr: { role: 'group', 'aria-label': 'The task\'s properties' } });
+    /** @type {HTMLElement} */
     this.chipsEl = chips;
     const bar = contentEl.createDiv({ cls: 'iplan-quick-add-bar' });
     const said = bar.createSpan({ cls: 'iplan-quick-add-said ik-meta', attr: { id: 'iplan-quick-add-said', 'aria-live': 'polite' } });
@@ -67,29 +108,32 @@ class QuickAddModal extends Modal {
     const add = bar.createEl('button', { cls: 'ik-btn ik-btn--sm', attr: { type: 'button' } });
     add.createSpan({ text: 'Add' });
     add.createSpan({ cls: 'ik-key', text: '\u21b5', attr: { 'aria-hidden': 'true' } });
-    add.addEventListener('click', () => this.submit(input.value));
+    add.addEventListener('click', () => { void this.submit(input.value); });
     this.candidates = this.plugin.linkCandidates();
+    /** @type {() => void} */
     this.update = () => {
       const plan = this.plan(input.value);
       said.setText(plan.lands);
       this.drawChips(plan);
     };
     input.addEventListener('input', this.update);
-    input.addEventListener('keydown', async (e) => {
+    input.addEventListener('keydown', (e) => { void (async () => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
       await this.submit(input.value);
-    });
+    })(); });
     this.update();
     window.setTimeout(() => input.focus(), 0);
   }
 
+  /** @param {string | null | undefined} text @returns {QuickAddPlan} */
   plan(text) {
     const today = todayStr();
     const parsed = parseAddLine(String(text || '').trim(), { today, splitHour: this.plugin.splitHour(), candidates: this.candidates });
     return quickAddPlan(parsed, this.picks, today, currentHalf(this.plugin.splitHour()));
   }
 
+  /** @param {QuickAddPlan} plan */
   drawChips(plan) {
     const chips = this.chipsEl;
     const focused = chips.ownerDocument.activeElement;
@@ -103,9 +147,10 @@ class QuickAddModal extends Modal {
       b.createSpan({ text: c.text });
       b.addEventListener('click', () => this.chipAction(c.key, b));
     }
-    if (refocus) { const again = chips.querySelector(`[data-chip="${refocus}"]`); if (again) again.focus(); }
+    if (refocus) { const again = chips.querySelector(`[data-chip="${refocus}"]`); if (again) /** @type {HTMLElement} */ (again).focus(); }
   }
 
+  /** @param {QuickAddChipKey} key @param {HTMLElement} anchor */
   chipAction(key, anchor) {
     if (key === 'goal') {
       const plan = this.plan(this.input.value);
@@ -119,12 +164,14 @@ class QuickAddModal extends Modal {
 
   // The choices of one chip's picker for what is typed in its filter. Each
   // is { label, meta, icon, pick, checked }; null `pick` keys mean "clear".
+  /** @param {QuickAddChipKey} key @param {string} query @returns {QuickAddPickerItem[]} */
   pickerItems(key, query) {
     const today = todayStr();
     const plan = this.plan(this.input.value);
     const q = String(query || '').trim().toLowerCase();
-    const has = (t) => !q || String(t).toLowerCase().includes(q);
+    const has = (/** @type {string} */ t) => !q || String(t).toLowerCase().includes(q);
     if (key === 'day') {
+      /** @type {QuickAddPickerItem[]} */
       const out = [];
       if (q) {
         const w = parseWhen(query, { today, splitHour: this.plugin.splitHour() });
@@ -143,12 +190,12 @@ class QuickAddModal extends Modal {
     }
     if (key === 'link') {
       const out = this.candidates.filter((c) => has(c.name)).slice(0, 40)
-        .map((c) => ({ label: c.name, meta: c.kind === 'habit' ? 'Habit' : (c.sub || ''), icon: c.kind === 'habit' ? 'repeat' : 'folder', pick: { link: { path: c.path, name: c.name, kind: c.kind } }, checked: !!plan.link && plan.link.path === c.path }));
+        .map((c) => /** @type {QuickAddPickerItem} */ ({ label: c.name, meta: c.kind === 'habit' ? 'Habit' : (c.sub || ''), icon: c.kind === 'habit' ? 'repeat' : 'folder', pick: { link: { path: c.path, name: c.name, kind: c.kind } }, checked: !!plan.link && plan.link.path === c.path }));
       if (plan.link && has('No project')) out.push({ label: 'No project or habit', icon: 'x', pick: { link: null }, sep: true });
       return out;
     }
     if (key === 'duration') {
-      const out = DURATION_CHOICES.map((m) => ({ label: fmtDuration(m), icon: m < SPEEDY_MAX_MINUTES ? 'zap' : 'clock', pick: { duration: m }, checked: plan.duration === m }))
+      const out = DURATION_CHOICES.map((m) => /** @type {QuickAddPickerItem} */ ({ label: fmtDuration(m), icon: m < SPEEDY_MAX_MINUTES ? 'zap' : 'clock', pick: { duration: m }, checked: plan.duration === m }))
         .filter((x) => has(x.label));
       const typed = q ? durationMinutesOf(qaDurationOf(q)) : null;
       if (typed && !DURATION_CHOICES.includes(typed)) out.unshift({ label: fmtDuration(typed), icon: 'clock', pick: { duration: typed } });
@@ -158,6 +205,7 @@ class QuickAddModal extends Modal {
     return [];
   }
 
+  /** @param {QuickAddChipKey} key @param {HTMLElement} anchor */
   openPicker(key, anchor) {
     this.closePicker(false);
     const host = this.contentEl;
@@ -171,6 +219,7 @@ class QuickAddModal extends Modal {
     setIcon(filter.createSpan({ cls: 'iplan-qa-picker-icon', attr: { 'aria-hidden': 'true' } }), key === 'day' ? 'calendar' : 'search');
     const input = filter.createEl('input', { cls: 'iplan-qa-picker-input', attr: { type: 'text', placeholder: PICKER_HINTS[key] || 'Filter', 'aria-label': PICKER_HINTS[key] || 'Filter', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true' } });
     const list = pop.createDiv({ cls: 'ik-picker__list', attr: { role: 'listbox' } });
+    /** @type {QuickAddPickerItem[]} */
     let items = [];
     let sel = 0;
     const draw = () => {
@@ -193,7 +242,7 @@ class QuickAddModal extends Modal {
       if (items.length) input.setAttribute('aria-activedescendant', `iplan-qa-opt-${sel}`);
       void at;
     };
-    const choose = (i) => {
+    const choose = (/** @type {number} */ i) => {
       const it = items[i];
       if (!it) return;
       Object.assign(this.picks, it.pick);
@@ -208,7 +257,7 @@ class QuickAddModal extends Modal {
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); choose(sel); }
       else if (e.key === 'Tab') { this.closePicker(true); }
     });
-    const outside = (e) => { if (!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) this.closePicker(false); };
+    const outside = (/** @type {MouseEvent} */ e) => { if (!pop.contains(/** @type {Node | null} */ (e.target)) && e.target !== anchor && !anchor.contains(/** @type {Node | null} */ (e.target))) this.closePicker(false); };
     doc.addEventListener('mousedown', outside, true);
     this.picker = { key, el: pop, anchor, off: () => doc.removeEventListener('mousedown', outside, true) };
     anchor.setAttribute('aria-expanded', 'true');
@@ -220,6 +269,7 @@ class QuickAddModal extends Modal {
     window.setTimeout(() => input.focus(), 0);
   }
 
+  /** @param {boolean} refocus */
   closePicker(refocus) {
     const p = this.picker;
     if (!p) return;
@@ -231,10 +281,11 @@ class QuickAddModal extends Modal {
     // After the key that chose has finished, so it never presses the chip.
     window.setTimeout(() => {
       const again = this.chipsEl && this.chipsEl.querySelector(`[data-chip="${p.key}"]`);
-      if (again) again.focus();
+      if (again) /** @type {HTMLElement} */ (again).focus();
     }, 0);
   }
 
+  /** @param {string} value */
   async submit(value) {
     const text = String(value || '').trim();
     if (!text) return;
@@ -255,30 +306,44 @@ class QuickAddModal extends Modal {
   onClose() { this.closePicker(false); this.contentEl.empty(); }
 }
 
+/** @type {Readonly<Record<string, string>>} */
 const PICKER_NAMES = Object.freeze({ day: 'Choose the day', half: 'Morning or afternoon', link: 'The project or habit it moves', duration: 'How long it takes' });
+/** @type {Readonly<Record<string, string>>} */
 const PICKER_HINTS = Object.freeze({ day: 'Type a day: fri, 15.12, next week', half: 'Morning or afternoon', link: 'Find a project or habit', duration: 'How long: 20m, 1h30' });
 
 // 1.14.0: what Add task will make, from the line as read and the chips the
 // person chose (a choice wins over the line's words). Pure.
 //   picks: { day?: 'YYYY-MM-DD' | null, half?: 'am' | 'pm', link?: {path,
 //            name, kind} | null, duration?: minutes | null, weeklyGoal?: bool }
+/**
+ * @param {Partial<AddLine> | null | undefined} parsed
+ * @param {QuickAddPicks | null | undefined} picks
+ * @param {string} today
+ * @param {string} nowHalf
+ * @returns {QuickAddPlan}
+ */
 function quickAddPlan(parsed, picks, today, nowHalf) {
+  /** @type {Partial<AddLine>} */
   const p = parsed || {};
+  /** @type {QuickAddPicks} */
   const k = picks || {};
-  const has = (key) => Object.prototype.hasOwnProperty.call(k, key) && k[key] !== undefined;
+  const has = (/** @type {keyof QuickAddPicks} */ key) => Object.prototype.hasOwnProperty.call(k, key) && k[key] !== undefined;
   const day = has('day') ? (k.day || null) : (p.day || null);
+  /** @type {string | null | undefined} */
   let half = null;
   if (day) half = has('half') ? k.half : (p.half && (!has('day') || p.day === day) ? p.half : (day === today && nowHalf === 'pm' ? 'pm' : 'am'));
   const duration = has('duration') ? durationMinutesOf(k.duration) : durationMinutesOf(p.duration);
   const link = has('link') ? (k.link || null) : (p.link || null);
   const weeklyGoal = has('weeklyGoal') ? !!k.weeklyGoal : !!p.weeklyGoal;
   const kind = p.kind === 'speedy' || p.kind === 'task' ? p.kind : (duration != null && duration < SPEEDY_MAX_MINUTES ? 'speedy' : 'task');
+  /** @type {QuickAddPlan} */
   const plan = { title: p.title || '', day, half, duration: duration || null, link, weeklyGoal, kind, priority: p.priority == null ? null : p.priority, due: p.due || null };
   plan.lands = quickAddLandsText(plan, today);
   return plan;
 }
 
 // "Lands on Friday morning", "Lands today, afternoon", "Lands in My tasks".
+/** @param {QuickAddPlan | null | undefined} plan @param {string} today */
 function quickAddLandsText(plan, today) {
   if (!plan || !plan.day) return 'Lands in My tasks';
   const half = plan.half === 'pm' ? 'afternoon' : 'morning';
@@ -289,6 +354,7 @@ function quickAddLandsText(plan, today) {
 
 // A day as a chip says it: Today, Tomorrow, the weekday within a week,
 // else "Fri 11 Dec". Pure.
+/** @param {string} day @param {string} today @returns {string} */
 function dayPickLabel(day, today) {
   if (day === today) return 'Today';
   if (day === addDays(today, 1)) return 'Tomorrow';
@@ -298,8 +364,15 @@ function dayPickLabel(day, today) {
 
 // The chips of Add task, in order, as data: { key, text, icon, set, label }.
 // An unset chip says its property as a word ("Day", "Project"). Pure.
+/**
+ * @param {Partial<QuickAddPlan> | null | undefined} plan
+ * @param {string} today
+ * @returns {{ key: QuickAddChipKey, text: string, icon: string, set: boolean, label: string }[]}
+ */
 function quickAddChips(plan, today) {
+  /** @type {Partial<QuickAddPlan>} */
   const p = plan || {};
+  /** @type {{ key: QuickAddChipKey, text: string, icon: string, set: boolean, label: string }[]} */
   const out = [];
   out.push({ key: 'day', icon: 'calendar', set: !!p.day, text: p.day ? dayPickLabel(p.day, today) : 'No day', label: p.day ? `Day: ${dayPickLabel(p.day, today)}. Change` : 'No day: in My tasks. Choose a day' });
   if (p.day) out.push({ key: 'half', icon: p.half === 'pm' ? 'sunset' : 'sunrise', set: true, text: p.half === 'pm' ? 'Afternoon' : 'Morning', label: `${p.half === 'pm' ? 'Afternoon' : 'Morning'}. Change` });
@@ -311,7 +384,9 @@ function quickAddChips(plan, today) {
 
 // What the add field says once it saved (1.12.1): sentence case, the day as
 // the board says it. "Added to Fri 4 Dec, morning, as a Weekly Goal." Pure.
+/** @param {Partial<QuickAddPlan> | null | undefined} parsed @param {string} today */
 function addedNoticeText(parsed, today) {
+  /** @type {Partial<QuickAddPlan>} */
   const p = parsed || {};
   const goal = p.weeklyGoal ? `, as a Weekly Goal${p.link ? '' : ' (not linked yet)'}` : '';
   if (!p.day) return `Added to My tasks${goal}.`;
@@ -325,10 +400,12 @@ class TextLineModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {TextLineOptions} [opts]
    */
   constructor(app, plugin, opts) {
     super(app);
     this.plugin = plugin;
+    /** @type {TextLineOptions} */
     this.opts = opts || {};
   }
   onOpen() {
@@ -354,6 +431,7 @@ class TextLineModal extends Modal {
     inkFooter(actions);
     window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
+  /** @param {string} value */
   async submit(value) {
     const text = String(value || '').trim();
     if (!text && !this.opts.value) return;
@@ -369,6 +447,8 @@ class WeeklyGoalSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {PlannerItem[]} goals
+   * @param {string} day
    */
   constructor(app, plugin, goals, day) {
     super(app);
@@ -378,7 +458,9 @@ class WeeklyGoalSuggestModal extends FuzzySuggestModal {
     this.setPlaceholder(day === todayStr() ? "Which Weekly Goal is today's Highlight?" : 'Which Weekly Goal is the Highlight?');
   }
   getItems() { return this.goals; }
+  /** @param {PlannerItem} g */
   getItemText(g) { return g.plannedDay && g.plannedDay !== this.day ? `${g.title} (${fmtDayLabelShown(g.plannedDay)})` : g.title; }
+  /** @param {PlannerItem} g */
   onChooseItem(g) { void this.plugin.setHighlightGoal(g.path, this.day); }
 }
 
@@ -387,6 +469,7 @@ class DurationSuggestModal extends FuzzySuggestModal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {string} path
    */
   constructor(app, plugin, path) {
     super(app);
@@ -395,7 +478,9 @@ class DurationSuggestModal extends FuzzySuggestModal {
     this.setPlaceholder('How long does it take?');
   }
   getItems() { return [...DURATION_CHOICES, 0]; }
+  /** @param {number} m */
   getItemText(m) { return m ? fmtDuration(m) : 'No time'; }
+  /** @param {number} m */
   onChooseItem(m) { void this.plugin.setItemDuration(this.path, m || null); }
 }
 
@@ -406,6 +491,7 @@ class PlanDayModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {string} path
    */
   constructor(app, plugin, path) {
     super(app);
@@ -416,10 +502,12 @@ class PlanDayModal extends Modal {
     const { contentEl } = this;
     contentEl.addClass('iplan-quick-add');
     markInkPlugin(contentEl, this.plugin.manifest.id);
+    /** @type {Partial<PlannerItem> & { title: string }} */
     const item = this.plugin.itemAt(this.path) || { title: titleFromBasename(basenameOf(this.path)) };
     contentEl.createDiv({ cls: 'iplan-kicker ik-meta', text: 'Plan on a day' });
     contentEl.createEl('h2', { cls: 'iplan-event-modal-title', text: item.title });
     const today = todayStr();
+    /** @type {PlanDayState} */
     const state = { day: item.plannedDay || null, half: item.plannedHalf === 'pm' ? 'pm' : (item.plannedHalf === 'am' ? 'am' : null) };
     const input = contentEl.createDiv({ cls: 'ik-field iplan-add-field' }).createEl('input', {
       cls: 'iplan-add-input',
@@ -429,7 +517,9 @@ class PlanDayModal extends Modal {
       },
     });
     const said = contentEl.createDiv({ cls: 'iplan-quick-add-said', attr: { id: 'iplan-plan-day-said', 'aria-live': 'polite' } });
+    /** @type {HTMLInputElement | null} */
     let dateEl = null;
+    /** @type {HTMLSelectElement | null} */
     let halfEl = null;
     const show = () => {
       if (dateEl) dateEl.value = state.day || '';
@@ -470,6 +560,7 @@ class PlanDayModal extends Modal {
     show();
     window.setTimeout(() => input.focus(), 0);
   }
+  /** @param {PlanDayState} state @param {HTMLElement} said */
   async submit(state, said) {
     if (!state.day) { said.setText('Say a day (today, friday, 15.12.) or pick one.'); return; }
     await this.plugin.planOnAndSay(this.path, state.day, state.half);
@@ -480,6 +571,7 @@ class PlanDayModal extends Modal {
 
 // Whether typed words name a half of the day (morning, afternoon, a time),
 // so the dialog's Morning or afternoon follows them only then.
+/** @param {string | null | undefined} text */
 function planDayNamesHalf(text) {
   return String(text == null ? '' : text).toLowerCase().split(/\s+/).some((w) => {
     const t = w.replace(/[,;.!?]+$/, '');
@@ -488,6 +580,7 @@ function planDayNamesHalf(text) {
 }
 
 // The line under the Plan on a day field: where the task will go.
+/** @param {PlanDayState | null | undefined} state @param {string} today @param {number} splitHour */
 function planDaySummary(state, today, splitHour) {
   if (!state || !state.day) return 'Type a day, or pick one below.';
   const half = state.half || (state.day === today ? currentHalf(splitHour) : 'am');
@@ -499,6 +592,7 @@ class RenameTaskModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {{ path: string, title: string }} item
    */
   constructor(app, plugin, item) {
     super(app);
@@ -513,6 +607,7 @@ class RenameTaskModal extends Modal {
     const kicker = contentEl.createDiv({ cls: 'iplan-kicker ik-meta' });
     kicker.createSpan({ text: 'Rename' });
     let value = this.item.title;
+    /** @type {HTMLInputElement | null} */
     let input = null;
     new Setting(contentEl).setName('Task').addText((t) => {
       input = t.inputEl;
@@ -521,7 +616,7 @@ class RenameTaskModal extends Modal {
       t.inputEl.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.isComposing) return;
         e.preventDefault();
-        this.submit(value);
+        void this.submit(value);
       });
     });
     const actions = new Setting(contentEl);
@@ -530,6 +625,7 @@ class RenameTaskModal extends Modal {
     inkFooter(actions);
     if (input) window.setTimeout(() => { input.focus(); input.select(); }, 0);
   }
+  /** @param {string} value */
   async submit(value) {
     if (!String(value || '').trim()) return;
     await this.plugin.renameItem(this.item.path, value);
@@ -542,6 +638,7 @@ class DueDateModal extends Modal {
   /**
    * @param {import('obsidian').App} app
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {{ path: string, title: string, due?: string | null }} item
    */
   constructor(app, plugin, item) {
     super(app);

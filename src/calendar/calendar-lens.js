@@ -22,6 +22,77 @@ import {
 import { VIEW_HELP } from '../interface/draw.js';
 import { plannerItems } from '../model/vault-index.js';
 
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/** @typedef {import('../views/board.js').PlannerBoardView} BoardView The board view; the lens's state lives on it. */
+/** @typedef {import('../sources/ics.js').CalendarEvent} CalendarEvent */
+/** @typedef {import('../model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('../model/routines.js').RoutineOccurrence} RoutineOccurrence */
+/** @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {'am' | 'pm'} Half */
+/** @typedef {'planner' | 'calendar'} LensName */
+/** @typedef {{ range: string, start: string }} CalLensState The Calendar lens's place: its range ('day', '3', 'week') and first day. */
+/** @typedef {{ mode: string, day: string, weekStart: string }} PlannerLensState The Planner lens's place. */
+/** @typedef {{ to: LensName, key: string, snapshot: CalLensState | PlannerLensState }} LensBack Where V goes back to. */
+/** @typedef {{ lens?: string, planner: PlannerLensState, cal: CalLensState, back?: LensBack | null }} LensSwitchInput */
+/** @typedef {{ lens: LensName, planner: PlannerLensState, cal: CalLensState, back: LensBack }} LensSwitchResult */
+/** @typedef {{ attr: string, value: string }} LensSelection The card the switch keeps selected: an attribute and its value. */
+/**
+ * @typedef {object} CalendarRoutineBlock A routine at its own clock time in the hours.
+ * @property {'routine'} kind
+ * @property {string} key
+ * @property {string} path
+ * @property {string} title
+ * @property {number} start minutes since midnight
+ * @property {number} end
+ * @property {Half} half
+ * @property {boolean} done
+ * @property {RoutineOccurrence} occ
+ * @property {number} top where its box starts (set once the day's model is made)
+ * @property {number} height
+ */
+/**
+ * @typedef {object} CalendarGapItem A task in a gap of the day: never a clock time, only where its box falls.
+ * @property {'task'} kind
+ * @property {string} path
+ * @property {string} title
+ * @property {number} order
+ * @property {number} duration minutes, 0 when not set
+ * @property {boolean} done
+ * @property {BoardItem} item
+ * @property {number} top
+ * @property {number} height
+ */
+/**
+ * @typedef {object} CalendarGap One gap of a half, cut by the events, with the tasks that share it.
+ * @property {string} id
+ * @property {string} day
+ * @property {Half} half
+ * @property {number} index
+ * @property {number} start
+ * @property {number} end
+ * @property {string | null} after the key of the event it follows, or null at the start of the half
+ * @property {CalendarGapItem[]} items
+ * @property {number} free
+ * @property {number} share
+ * @property {number} need
+ * @property {boolean} squeezed
+ * @property {boolean} over
+ */
+/** @typedef {{ start: number, end: number, after: string | null }} CalendarGapSpan */
+/** @typedef {ReturnType<typeof calendarTimedEvents>[number]} CalendarTimed One timed event of a day, in minutes. */
+/** @typedef {ReturnType<typeof calendarDayModel>} CalendarDayModel A day as the Calendar draws it. */
+/** @typedef {{ day: string, settings: Partial<PlannerSettings> | null | undefined, events: ReadonlyArray<CalendarEvent> | null | undefined, items: ReadonlyArray<BoardItem> | null | undefined, routines: ReadonlyArray<RoutineOccurrence> | null | undefined }} CalendarDayInput */
+/** @typedef {{ sig: string, model: CalendarDayModel }} CalendarCacheEntry */
+/** @typedef {{ plannedDay: string, plannedHalf: Half, plannedOrder: number, plannedAfter: string | null, at: number }} CalendarPatch A drop drawn before its write lands. */
+/** @typedef {import('../interface/parts.js').RailTask & { duration: number, highlight: boolean, after: string | null, afterTitle: string, gap: CalendarGap, x: CalendarGapItem }} CalendarRailTask */
+/** @typedef {{ layout: ReturnType<typeof calendarRailLayout>, tasks: CalendarRailTask[], half: Half, day: string }} CalendarRailInfo */
+/** @typedef {HTMLElement & { _iplan?: CalendarRailInfo }} CalendarRailEl A rail, with what a drop on it reads. */
+/** @typedef {ReturnType<typeof calendarPlanBefore>} CalendarPlanBefore A task's plan before a step. */
+/** @typedef {CalendarPlanBefore & { weekly_goal?: boolean, linked_note?: string | null, done_local?: boolean }} CalendarUndoBefore What undo puts back: the plan, and the star, the link and done when the step changed them (undoSnapshotOf). */
+/** @typedef {HTMLElement & { startViewTransition?: (update: () => void) => ViewTransition }} ViewTransitionHost An element with an element-scoped view transition. */
+/** @typedef {{ day: string | null, model: CalendarDayModel, gap: CalendarGap, slot: number | undefined, half: Half }} CalendarDropSpot */
+
 /* ========================================================================== *
  * The Calendar lens (1.11.0)
  *
@@ -64,25 +135,31 @@ const CAL_KIND_RANK = Object.freeze({ routine: 1, task: 2 });
 
 // The key a task stores as the event it comes after. A series names its
 // occurrence, so "after Monday's stand-up" never follows Tuesday's.
+/** @param {Pick<CalendarEvent, 'masterUid' | 'uid' | 'title' | 'start' | 'recurring' | 'occStartUtc'> | null | undefined} ev @returns {string} */
 function calendarEventKey(ev) {
   if (!ev) return '';
   const uid = String(ev.masterUid || ev.uid || '') || `${ev.title || ''}@${ev.start || ''}`;
   return ev.recurring && ev.occStartUtc ? `${uid}::${ev.occStartUtc}` : uid;
 }
 
+/** @param {string} day */
 function calendarDayMidnight(day) {
   const [y, m, d] = String(day).split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1).getTime();
 }
 
 // The working day in minutes since midnight, from the Planner's settings.
+/** @param {Partial<PlannerSettings> | null | undefined} settings */
 function calendarDayBounds(settings) {
+  /** @type {Partial<PlannerSettings>} */
   const s = settings || {};
+  /** @param {string | undefined} raw @param {number} fallback @returns {number} */
   const at = (raw, fallback) => hmToMin(normalizeHM(raw) || '', fallback);
   let dayStart = at(s.dayStart, 480);
   let dayEnd = at(s.dayEnd, 1080);
   if (!(dayEnd > dayStart)) { dayStart = 480; dayEnd = 1080; }
   const lunch = !!s.lunchEnabled;
+  /** @param {number} v @param {number} lo @param {number} hi */
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const split = clamp(at(lunch ? s.lunchStart : s.splitTime, 780), dayStart, dayEnd);
   const resume = lunch ? clamp(at(s.lunchEnd, split), split, dayEnd) : split;
@@ -91,8 +168,10 @@ function calendarDayBounds(settings) {
 
 // The day's timed events as minute spans. All-day events have no place in
 // the hours and are left out.
+/** @param {ReadonlyArray<CalendarEvent> | null | undefined} events @param {string} day */
 function calendarTimedEvents(events, day) {
   const midnight = calendarDayMidnight(day);
+  /** @type {Array<{ key: string, ev: CalendarEvent, start: number, end: number, half: Half, order: number }>} */
   const out = [];
   for (const ev of events || []) {
     if (!ev || ev.allDay || ev.day !== day) continue;
@@ -112,18 +191,26 @@ function calendarTimedEvents(events, day) {
 // end, so what is planned there still has a place (squeezed). Routines
 // (`blocks`) have their own clock time: they cut the gaps like events, but
 // the event a task comes after stays the event before them.
+/**
+ * @param {string} day @param {Half} half @param {number} from @param {number} to
+ * @param {ReadonlyArray<CalendarTimed> | null | undefined} timed
+ * @param {ReadonlyArray<{ start: number, end: number }> | null | undefined} [blocks]
+ */
 function calendarGaps(day, half, from, to, timed, blocks) {
+  /** @type {Array<{ t: { start: number, end: number, key?: string }, anchor: boolean }>} */
   const evs = (timed || []).map((t) => ({ t, anchor: true }))
     .concat((blocks || []).map((t) => ({ t, anchor: false })))
     .filter(({ t }) => t.end > from && t.start < to)
     .sort((a, b) => a.t.start - b.t.start || a.t.end - b.t.end);
+  /** @type {CalendarGapSpan[]} */
   const gaps = [];
   let cursor = from;
+  /** @type {string | null} */
   let after = null;
   for (const { t, anchor } of evs) {
     if (t.start > cursor) gaps.push({ start: cursor, end: t.start, after });
     if (t.end > cursor) cursor = t.end;
-    if (anchor && t.end >= cursor) after = t.key;
+    if (anchor && t.end >= cursor) after = /** @type {string} */ (t.key);
   }
   if (cursor < to) gaps.push({ start: cursor, end: to, after });
   if (!gaps.length) gaps.push({ start: to, end: to, after });
@@ -134,10 +221,17 @@ function calendarGaps(day, half, from, to, timed, blocks) {
 // task anchored to an event of its lane whose order lies outside that
 // event's slot sorts just after the event. The board's lanes and the
 // Calendar read the same orders (anchoredLaneCell).
+/**
+ * @param {ReadonlyArray<Pick<BoardItem, 'path' | 'plannedOrder' | 'plannedAfter'>> | null | undefined} tasks
+ * @param {ReadonlyArray<CalendarEvent> | null | undefined} laneEvents
+ * @returns {Map<string, number>}
+ */
 function calendarAnchoredOrders(tasks, laneEvents) {
   const lane = (laneEvents || []).map((ev) => ({ key: calendarEventKey(ev), order: eventLaneOrder(ev) }))
     .sort((a, b) => a.order - b.order);
+  /** @type {Map<string, number>} */
   const out = new Map();
+  /** @type {Map<string, number>} */
   const seen = new Map();
   const list = (tasks || []).slice().sort((a, b) => (a.plannedOrder || 0) - (b.plannedOrder || 0));
   for (const it of list) {
@@ -160,28 +254,41 @@ function calendarAnchoredOrders(tasks, laneEvents) {
 
 // The board hook: the lane's tasks with the anchored orders, sorted. A task
 // whose order already fits is the same object.
+/**
+ * @template {Pick<BoardItem, 'path' | 'plannedOrder' | 'plannedAfter'>} T
+ * @param {T[] | null | undefined} cell @param {ReadonlyArray<CalendarEvent> | null | undefined} laneEvents
+ * @returns {T[]}
+ */
 function anchoredLaneCell(cell, laneEvents) {
   if (!cell || !cell.length || !cell.some((it) => it.plannedAfter)) return cell || [];
   const orders = calendarAnchoredOrders(cell, laneEvents);
-  return cell.map((it) => (orders.get(it.path) === it.plannedOrder ? it : { ...it, plannedOrder: orders.get(it.path) }))
+  return cell.map((it) => (orders.get(it.path) === it.plannedOrder ? it : /** @type {T} */ ({ ...it, plannedOrder: orders.get(it.path) })))
     .sort((a, b) => a.plannedOrder - b.plannedOrder);
 }
 
 // The event a task comes after: the one it names, when that event is on
 // this day; else the last event of its lane at or before its order; else
 // none (the start of its half).
+/**
+ * @param {Pick<BoardItem, 'plannedAfter' | 'plannedOrder'>} item @param {Map<string, CalendarTimed>} timedByKey
+ * @param {ReadonlyArray<CalendarTimed> | null | undefined} laneTimed
+ * @returns {CalendarTimed | null}
+ */
 function calendarAnchorOf(item, timedByKey, laneTimed) {
-  if (item.plannedAfter && timedByKey.has(item.plannedAfter)) return timedByKey.get(item.plannedAfter);
+  if (item.plannedAfter && timedByKey.has(item.plannedAfter)) return /** @type {CalendarTimed} */ (timedByKey.get(item.plannedAfter));
+  /** @type {CalendarTimed | null} */
   let best = null;
   for (const t of laneTimed || []) if (t.order <= (Number(item.plannedOrder) || 0)) best = t;
   return best;
 }
 
+/** @param {CalendarGap[]} gaps @param {CalendarTimed | null} anchor */
 function calendarGapAfter(gaps, anchor) {
   if (!anchor) return gaps[0];
   return gaps.find((g) => g.start >= anchor.end) || gaps[gaps.length - 1];
 }
 
+/** @param {CalendarGap[]} gaps @param {number} minute */
 function calendarGapAt(gaps, minute) {
   return gaps.find((g) => g.end > minute) || gaps[gaps.length - 1];
 }
@@ -189,19 +296,23 @@ function calendarGapAt(gaps, minute) {
 // The day as the Calendar draws it. `items` are this day's rows only (the
 // lens buckets them by planned_day first); nothing here stores or returns a
 // clock time for a task, only where its box falls today.
+/** @param {CalendarDayInput} input */
 function calendarDayModel({ day, settings, events, items, routines }) {
   const bounds = calendarDayBounds(settings);
   const timed = calendarTimedEvents(events, day);
   const byKey = new Map(timed.map((t) => [t.key, t]));
   const allDay = (events || []).filter((ev) => ev && ev.allDay && ev.day === day);
+  /** @type {Array<[Half, number, number]>} */
   const halves = [['am', bounds.dayStart, bounds.split], ['pm', bounds.resume, bounds.dayEnd]];
+  /** @type {CalendarGap[]} */
   const gaps = [];
+  /** @type {Record<string, CalendarTimed[]>} */
   const lanes = {};
   // Routines keep their clock time (06:30 - 07:30 is drawn at 06:30), so
   // they sit in the hours like events and the tasks share what is left.
   const routineBlocks = (routines || [])
     .filter((occ) => occ && occ.routine && Number.isFinite(occ.startMin))
-    .map((occ) => ({
+    .map((occ) => /** @type {CalendarRoutineBlock} */ ({
       kind: 'routine', key: `routine:${occ.routine.path}`, path: occ.routine.path, title: occ.routine.name || '',
       start: Math.max(0, Math.min(1440, occ.startMin)),
       end: Math.max(Math.max(0, Math.min(1440, occ.startMin)), Math.min(1440, Number.isFinite(occ.endMin) ? occ.endMin : occ.startMin)),
@@ -212,16 +323,16 @@ function calendarDayModel({ day, settings, events, items, routines }) {
     const laneTimed = timed.filter((t) => t.half === half).sort((a, b) => a.order - b.order || a.start - b.start);
     lanes[half] = laneTimed;
     const hg = calendarGaps(day, half, from, to, timed, routineBlocks);
-    for (const g of hg) gaps.push({ ...g, items: [] });
+    for (const g of hg) gaps.push(/** @type {CalendarGap} */ ({ ...g, items: [] }));
     const own = gaps.filter((g) => g.half === half);
     const tasks = (items || []).filter((it) => it && it.plannedDay === day && it.plannedHalf === half && !it.ghost);
     const orders = calendarAnchoredOrders(tasks, laneTimed.map((t) => t.ev));
     for (const it of tasks) {
       const gap = calendarGapAfter(own, calendarAnchorOf(it, byKey, laneTimed));
-      gap.items.push({
+      gap.items.push(/** @type {CalendarGapItem} */ ({
         kind: 'task', path: it.path, title: it.title || '', order: orders.get(it.path),
         duration: durationMinutesOf(it.durationMinutes) || 0, done: isDone(it), item: it,
-      });
+      }));
     }
   }
   for (const g of gaps) {
@@ -240,6 +351,7 @@ function calendarDayModel({ day, settings, events, items, routines }) {
 
 // What makes a day's model what it is: the same inputs give the same model,
 // so a day whose rows did not change is not built again.
+/** @param {CalendarDayInput} input */
 function calendarDaySignature({ day, settings, events, items, routines }) {
   const b = calendarDayBounds(settings);
   const parts = [day, b.dayStart, b.dayEnd, b.split, b.resume];
@@ -249,6 +361,7 @@ function calendarDaySignature({ day, settings, events, items, routines }) {
   return parts.join('\n');
 }
 
+/** @param {Map<string, CalendarCacheEntry> | null | undefined} cache @param {CalendarDayInput} input @returns {CalendarDayModel} */
 function calendarDayModelCached(cache, input) {
   const sig = calendarDaySignature(input);
   const hit = cache && cache.get(input.day);
@@ -260,19 +373,27 @@ function calendarDayModelCached(cache, input) {
 
 // Side by side: events that overlap share the column in lanes, a cluster at
 // a time (a cluster is a run of events that overlap one another in a chain).
+/**
+ * @template {{ start: number, end: number }} T
+ * @param {ReadonlyArray<T> | null | undefined} timed
+ * @returns {Map<T, { lane: number, lanes: number }>}
+ */
 function calendarEventLanes(timed) {
+  /** @type {Map<T, { lane: number, lanes: number }>} */
   const out = new Map();
   const list = (timed || []).slice().sort((a, b) => a.start - b.start || b.end - a.end);
+  /** @type {T[]} */
   let cluster = [];
   let clusterEnd = -1;
   const flush = () => {
+    /** @type {number[]} */
     const ends = [];
     for (const t of cluster) {
       let lane = ends.findIndex((e) => e <= t.start);
       if (lane < 0) { lane = ends.length; ends.push(t.end); } else ends[lane] = t.end;
-      out.set(t, { lane });
+      out.set(t, /** @type {{ lane: number, lanes: number }} */ ({ lane }));
     }
-    for (const t of cluster) out.get(t).lanes = ends.length;
+    for (const t of cluster) /** @type {{ lane: number, lanes: number }} */ (out.get(t)).lanes = ends.length;
     cluster = [];
   };
   for (const t of list) {
@@ -287,6 +408,7 @@ function calendarEventLanes(timed) {
 // The gap a drop lands in. On an event, the upper half means before it and
 // the lower half after it; elsewhere the gap under the pointer, or the
 // nearest one.
+/** @param {Pick<CalendarDayModel, 'gaps' | 'timed'>} model @param {number} minute @param {string | null} eventKey @param {boolean} upper */
 function calendarDropGap(model, minute, eventKey, upper) {
   const gaps = model.gaps;
   if (!gaps.length) return null;
@@ -311,6 +433,7 @@ function calendarDropGap(model, minute, eventKey, upper) {
 
 // The box a dragged task would get: exactly its share of the gap, in the
 // slot under the pointer (the end of the gap when no minute is given).
+/** @param {Pick<CalendarGap, 'items' | 'free' | 'start'>} gap @param {string | null | undefined} path @param {number} [minute] */
 function calendarDropPreview(gap, path, minute) {
   const inGap = gap.items.some((x) => x.path === path);
   const n = inGap ? gap.items.length : gap.items.length + 1;
@@ -324,6 +447,10 @@ function calendarDropPreview(gap, path, minute) {
 // follows (null at the start of a half) and an order that puts the task in
 // the same place on the board's lanes (between the event and the next one of
 // its lane, among the gap's other items).
+/**
+ * @param {Pick<CalendarDayModel, 'day' | 'lanes' | 'timed'>} model @param {Pick<CalendarGap, 'half' | 'after' | 'items'>} gap
+ * @param {string} path @param {number} [slot]
+ */
 function calendarDropPlan(model, gap, path, slot) {
   const lane = (model.lanes && model.lanes[gap.half]) || [];
   const anchor = gap.after ? model.timed.find((t) => t.key === gap.after) : null;
@@ -332,11 +459,13 @@ function calendarDropPlan(model, gap, path, slot) {
   const high = nextEv ? nextEv.order : Infinity;
   const others = gap.items.filter((x) => x.path !== path);
   const at = Number.isFinite(slot) ? Math.max(0, Math.min(others.length, slot)) : others.length;
+  /** @param {CalendarGapItem | undefined} x */
   const inRange = (x) => x && x.order > low && x.order < high;
   const prev = others[at - 1];
   const next = others[at];
   const lo = inRange(prev) ? prev.order : low;
   const hi = inRange(next) ? next.order : high;
+  /** @type {number} */
   let order;
   if (Number.isFinite(lo) && Number.isFinite(hi)) order = (lo + hi) / 2;
   else if (Number.isFinite(lo)) order = lo + 10;
@@ -347,6 +476,7 @@ function calendarDropPlan(model, gap, path, slot) {
 
 // The link an event offers: its page in Google Calendar when the feed is a
 // Google one, else the event's own link, else its meeting link.
+/** @param {CalendarEvent} ev @param {string} icsUrl @returns {{ url: string, label: string } | null} */
 function calendarEventLink(ev, icsUrl) {
   const g = googleCalendarEventUrl(ev, icsUrl);
   if (g) return { url: g, label: 'Open in Google Calendar' };
@@ -357,17 +487,20 @@ function calendarEventLink(ev, icsUrl) {
 
 /* ---- the switch (pure) ---------------------------------------------------- */
 
+/** @param {string} lens @param {Partial<CalLensState & PlannerLensState> | null | undefined} s */
 function lensKey(lens, s) {
   if (!s) return '';
   return lens === 'calendar' ? `c|${s.range}|${s.start}` : `p|${s.mode}|${s.mode === 'week' ? s.weekStart : s.day}`;
 }
 
+/** @param {PlannerLensState} p @param {string} today @returns {CalLensState} */
 function calendarFromPlanner(p, today) {
   if (p.mode === 'week') return { range: 'week', start: p.weekStart };
   if (p.mode === 'today') return { range: 'day', start: today };
   return { range: 'day', start: p.day || today };
 }
 
+/** @param {CalLensState} c @param {string} today @returns {PlannerLensState} */
 function plannerFromCalendar(c, today) {
   if (c.range === 'day') return { mode: 'day', day: c.start, weekStart: mondayOf(c.start) };
   return { mode: 'week', day: c.start, weekStart: mondayOf(c.start) };
@@ -376,11 +509,13 @@ function plannerFromCalendar(c, today) {
 // One press of V. The same days on the other side; and when nothing moved
 // on this side since the last press, exactly the place it came from (three
 // days come back as three days).
+/** @param {LensSwitchInput} state @param {string} today @returns {LensSwitchResult} */
 function lensSwitchState(state, today) {
   const from = state.lens === 'calendar' ? 'calendar' : 'planner';
   const to = from === 'calendar' ? 'planner' : 'calendar';
   const cur = from === 'calendar' ? state.cal : state.planner;
   const back = state.back;
+  /** @type {CalLensState | PlannerLensState} */
   let next;
   if (back && back.to === from && back.key === lensKey(from, cur) && back.snapshot) next = { ...back.snapshot };
   else next = to === 'calendar' ? calendarFromPlanner(state.planner, today) : plannerFromCalendar(state.cal, today);
@@ -393,6 +528,7 @@ function lensSwitchState(state, today) {
 }
 
 // The days a range shows. A narrow pane or a phone shows one day.
+/** @param {CalLensState} cal @param {boolean} showWeekend @param {string} today @param {boolean} narrow @returns {string[]} */
 function calendarRangeDays(cal, showWeekend, today, narrow) {
   const start = cal.start || today;
   if (narrow || cal.range === 'day') return [start];
@@ -400,23 +536,26 @@ function calendarRangeDays(cal, showWeekend, today, narrow) {
   return visibleWeekDays(mondayOf(start), showWeekend, today);
 }
 
+/** @param {string} range */
 function calendarRangeStep(range) { return range === 'week' ? 7 : range === '3' ? 3 : 1; }
 
 // V on the board: bare, never while typing or with a dialog open.
+/** @param {KeyboardEvent | null | undefined} e */
 function calendarLensKey(e) {
   if (!e || e.defaultPrevented || e.isComposing || e.repeat) return false;
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
   if (e.key !== 'v' && e.key !== 'V') return false;
-  const t = e.target;
+  const t = /** @type {HTMLElement | null} */ (e.target);
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return false;
   if (t && typeof t.closest === 'function' && t.closest('.modal-container, .menu')) return false;
   return true;
 }
 
+/** @param {KeyboardEvent | null | undefined} e */
 function calendarUndoKey(e) {
   if (!e || e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.shiftKey) return false;
   if (!(e.metaKey || e.ctrlKey) || (e.key !== 'z' && e.key !== 'Z')) return false;
-  const t = e.target;
+  const t = /** @type {HTMLElement | null} */ (e.target);
   return !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')));
 }
 
@@ -424,10 +563,12 @@ function calendarUndoKey(e) {
 
 let calendarVtSeq = 0;
 
+/** @param {Pick<BoardView, 'containerEl' | 'contentEl'> | null | undefined} view @returns {Document} */
 function calendarDocOf(view) {
   return (view && view.containerEl && view.containerEl.doc) || (view && view.contentEl && view.contentEl.ownerDocument) || document;
 }
 
+/** @param {Document | null | undefined} doc */
 function calendarReducedMotion(doc) {
   const win = doc && doc.defaultView;
   try { return !!(win && win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
@@ -435,12 +576,14 @@ function calendarReducedMotion(doc) {
 
 // A view-transition-name for an id: an identifier, unique per view and per
 // document (the view's number is in it, and a repeat is skipped).
+/** @param {number | undefined} seq @param {string} id */
 function calendarVtName(seq, id) { return `iplan${seq}-${(hashStr(String(id)) >>> 0).toString(36)}`; }
 
 const CAL_VT_SELECTOR = '.iplan-card[data-path], .iplan-card[data-routine], .iplan-today-row[data-path], .iplan-event[data-event-key], .iplan-hours-item, .iplan-hours-squeeze, .iplan-hours-event, .iplan-rail-block';
 
 // What a card is, the same on both sides: a task by its path, a routine and
 // an event by theirs and the day they sit on.
+/** @param {Element} node */
 function calendarVtIdOf(node) {
   const dayOf = () => { const d = node.closest && node.closest('[data-day]'); return d ? d.getAttribute('data-day') : ''; };
   const path = node.getAttribute('data-path');
@@ -458,11 +601,13 @@ const CAL_VT_REST_MS = 180;
 
 // Sets one inline style through Obsidian's setCssProps (the directory's rule);
 // plain elements without it (tests) fall back to style.setProperty.
+/** @param {HTMLElement} node @param {string} prop @param {string} value */
 function calendarSetCss(node, prop, value) {
   if (typeof node.setCssProps === 'function') node.setCssProps({ [prop]: value });
   else node.style.setProperty(prop, value);
 }
 
+/** @param {HTMLElement} node @param {string} prop */
 function calendarStyleOff(node, prop) {
   if (node.style.removeProperty) node.style.removeProperty(prop);
   else calendarSetCss(node, prop, '');
@@ -470,12 +615,14 @@ function calendarStyleOff(node, prop) {
 
 // Names the cards on screen (and the pane, for the cross-fade). Inline, so
 // the stylesheet needs no view-transition rules; returns what it named.
+/** @param {BoardView} view */
 function calendarVtNameCards(view) {
   const root = view.contentEl;
   if (!view._vtSeq) view._vtSeq = ++calendarVtSeq;
   const used = new Set();
+  /** @type {string[]} */
   const named = [];
-  for (const node of root.querySelectorAll(CAL_VT_SELECTOR)) {
+  for (const node of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll(CAL_VT_SELECTOR))) {
     const id = calendarVtIdOf(node);
     if (!id) continue;
     const name = calendarVtName(view._vtSeq, id);
@@ -491,9 +638,10 @@ function calendarVtNameCards(view) {
   return named;
 }
 
+/** @param {BoardView} view @param {Document | null | undefined} doc */
 function calendarVtClear(view, doc) {
   const root = view.contentEl;
-  for (const node of root.querySelectorAll('.iplan-vt-item')) {
+  for (const node of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('.iplan-vt-item'))) {
     calendarStyleOff(node, 'view-transition-name');
     calendarStyleOff(node, 'view-transition-class');
     node.classList.remove('iplan-vt-item');
@@ -506,12 +654,13 @@ function calendarVtClear(view, doc) {
 // The timing, once the transition's animations exist: the cards move in
 // 300ms on the Planner's curve, the pane cross-fades in 180ms, and the page
 // itself (root) does not animate, so no other pane moves.
+/** @param {Document | null | undefined} doc @param {number | undefined} seq */
 function calendarVtTune(doc, seq) {
   const all = doc && typeof doc.getAnimations === 'function' ? doc.getAnimations() : [];
   const mine = `iplan${seq}-`;
   let tuned = 0;
   for (const anim of all) {
-    const pseudo = anim && anim.effect && anim.effect.pseudoElement;
+    const pseudo = anim && anim.effect && /** @type {KeyframeEffect} */ (anim.effect).pseudoElement;
     if (typeof pseudo !== 'string' || !pseudo.startsWith('::view-transition')) continue;
     const m = /\(([^)]*)\)/.exec(pseudo);
     const name = m ? m[1] : '';
@@ -529,13 +678,19 @@ function calendarVtTune(doc, seq) {
 // The update renders the new lens in full, synchronously, inside the
 // callback. Reduced motion, or no View Transitions, switches at once.
 // Returns 'animated' or 'instant'.
+/**
+ * @param {BoardView} view @param {() => void} update
+ * @returns {'animated' | 'instant'}
+ */
 function runLensTransition(view, update) {
   const doc = calendarDocOf(view);
+  /** @returns {'instant'} */
   const instant = () => { update(); return 'instant'; };
   // 1.12.0: scoped to the Planner's pane. An element-scoped transition
   // when the app has one; else the document's, with only the pane named.
-  const scope = view.contentEl && typeof view.contentEl.startViewTransition === 'function' ? view.contentEl : null;
+  const scope = /** @type {ViewTransitionHost | null} */ (view.contentEl && typeof /** @type {ViewTransitionHost} */ (view.contentEl).startViewTransition === 'function' ? view.contentEl : null);
   if (!doc || (!scope && typeof doc.startViewTransition !== 'function') || calendarReducedMotion(doc)) return instant();
+  /** @type {Partial<Pick<ViewTransition, 'ready' | 'updateCallbackDone' | 'finished'>> | undefined} the engine's transition (each promise checked: an older engine may lack one) */
   let vt;
   try {
     calendarVtNameCards(view);
@@ -550,6 +705,7 @@ function runLensTransition(view, update) {
     return instant();
   }
   const done = () => calendarVtClear(view, doc);
+  /** @param {Promise<unknown> | undefined} p @param {() => void} [then] */
   const quiet = (p, then) => {
     if (p && typeof p.then === 'function') p.then(then, () => { /* a skipped transition is not an error */ });
   };
@@ -566,6 +722,7 @@ function runLensTransition(view, update) {
 
 /* ---- the lens's state on the board view ----------------------------------- */
 
+/** @param {BoardView} view @returns {CalLensState} */
 function calendarStateOf(view) {
   if (!view.cal || !CAL_RANGES.some(([, r]) => r === view.cal.range) || !/^\d{4}-\d{2}-\d{2}$/.test(view.cal.start || '')) {
     view.cal = calendarFromPlanner({ mode: view.mode, day: view.day, weekStart: view.weekStart }, todayStr());
@@ -575,12 +732,14 @@ function calendarStateOf(view) {
 
 // Persisted with the board's own state; nothing is added while the Planner
 // lens shows, so a saved layout from before 1.11.0 reads the same.
+/** @param {BoardView} view @returns {{ lens?: 'calendar', calRange?: string, calStart?: string }} */
 function calendarLensStateOf(view) {
   if (view.lens !== 'calendar') return {};
   const cal = calendarStateOf(view);
   return { lens: 'calendar', calRange: cal.range, calStart: cal.start };
 }
 
+/** @param {BoardView} view @param {{ lens?: unknown, calRange?: unknown, calStart?: unknown } | null | undefined} state */
 function calendarLensSetState(view, state) {
   if (!state) return;
   if (state.lens === 'calendar') {
@@ -593,6 +752,7 @@ function calendarLensSetState(view, state) {
 
 // The board's render asks first: the Calendar draws itself, and while a
 // drag is over it nothing is drawn again (the drop or dragend draws once).
+/** @param {BoardView} view */
 function calendarLensTakesRender(view) {
   if (view.lens !== 'calendar') { view.contentEl.classList.remove('is-calendar'); return false; }
   if (view._calDragActive) { view._calRenderPending = true; return true; }
@@ -600,10 +760,12 @@ function calendarLensTakesRender(view) {
   return true;
 }
 
+/** @param {BoardView} view @returns {{ current: LensName, onSwitch: () => unknown }} */
 function calendarLensOption(view) {
   return { current: view.lens === 'calendar' ? 'calendar' : 'planner', onSwitch: () => switchLens(view) };
 }
 
+/** @param {BoardView} view */
 function calendarRememberSelection(view) {
   const doc = calendarDocOf(view);
   const active = doc && doc.activeElement;
@@ -615,6 +777,7 @@ function calendarRememberSelection(view) {
   }
 }
 
+/** @param {Element} node @returns {LensSelection | null} */
 function calendarSelOf(node) {
   for (const attr of ['data-path', 'data-routine', 'data-event-key']) {
     const value = node.getAttribute(attr);
@@ -623,10 +786,11 @@ function calendarSelOf(node) {
   return null;
 }
 
+/** @param {BoardView} view @returns {HTMLElement | null} */
 function calendarRestoreSelection(view) {
   const sel = view._lensSel;
   if (!sel) return null;
-  for (const node of view.contentEl.querySelectorAll(`[${sel.attr}]`)) {
+  for (const node of /** @type {NodeListOf<HTMLElement>} */ (view.contentEl.querySelectorAll(`[${sel.attr}]`))) {
     if (node.getAttribute(sel.attr) !== sel.value) continue;
     try { node.focus({ preventScroll: false }); } catch { /* a node that takes no focus */ }
     if (sel.attr === 'data-path' && view.plugin.noteFocusedCard) view.plugin.noteFocusedCard(sel.value, node);
@@ -636,6 +800,7 @@ function calendarRestoreSelection(view) {
 }
 
 // Planner | Calendar. Same days, same selected card; V again goes back.
+/** @param {BoardView} view */
 function switchLens(view) {
   calendarRememberSelection(view);
   const next = lensSwitchState({
@@ -660,6 +825,7 @@ function switchLens(view) {
 
 /* ---- plan writes from the Calendar ---------------------------------------- */
 
+/** @param {Pick<BoardItem, 'plannedDay' | 'plannedHalf' | 'plannedOrder' | 'plannedAfter'> | null | undefined} item */
 function calendarPlanBefore(item) {
   return {
     planned_day: item && item.plannedDay ? item.plannedDay : null,
@@ -671,12 +837,17 @@ function calendarPlanBefore(item) {
 
 // One drop, one write (assignItem: the day, the half, the order and the
 // event it follows), one step to undo.
+/**
+ * @param {IcorPlannerPlugin} plugin @param {string} path @param {ReturnType<typeof calendarDropPlan>} plan
+ * @param {CalendarUndoBefore} before @param {string} [said]
+ */
 async function calendarPlanWrite(plugin, path, plan, before, said) {
   plugin._calUndo = { path, before, at: Date.now() };
   await plugin.assignItem(path, plan.day, plan.half, plan.order, plan.after || null);
   calendarUndoNotice(plugin, said);
 }
 
+/** @param {IcorPlannerPlugin} plugin @param {string} [said] */
 function calendarUndoNotice(plugin, said) {
   const words = said || 'Moved.';
   const doc = typeof document !== 'undefined' ? document : null;
@@ -700,6 +871,7 @@ function calendarUndoNotice(plugin, said) {
 
 // Put the task back: the plan, and (1.12.0) the star, the link and done
 // when the step changed them.
+/** @param {IcorPlannerPlugin} plugin */
 async function calendarUndo(plugin) {
   const u = plugin._calUndo;
   if (!u) return false;
@@ -707,7 +879,7 @@ async function calendarUndo(plugin) {
   const file = plugin.app.vault.getAbstractFileByPath(u.path);
   if (!(file instanceof TFile)) return false;
   const b = u.before;
-  await plugin.app.fileManager.processFrontMatter(file, (fm) => {
+  await plugin.app.fileManager.processFrontMatter(file, /** @param {Frontmatter} fm */ (fm) => {
     fm.planned_day = b.planned_day;
     fm.planned_half = b.planned_half;
     fm.planned_order = b.planned_order;
@@ -721,6 +893,10 @@ async function calendarUndo(plugin) {
 }
 
 // Until the write lands, the lens draws the drop where it was let go.
+/**
+ * @template {Pick<BoardItem, 'path' | 'plannedDay' | 'plannedHalf' | 'plannedOrder' | 'plannedAfter'>} T
+ * @param {ReadonlyArray<T>} items @param {Pick<BoardView, '_calPatch'>} view @returns {ReadonlyArray<T>}
+ */
 function calendarApplyPatch(items, view) {
   const patch = view._calPatch;
   if (!patch || !patch.size) return items;
@@ -735,6 +911,7 @@ function calendarApplyPatch(items, view) {
   });
 }
 
+/** @param {BoardView} view @param {string} path @param {string | null} day @param {CalendarGap} gap @param {number} [slot] */
 function calendarDrop(view, path, day, gap, slot) {
   const item = view._calItems && view._calItems.get(path);
   const model = view._calModels && view._calModels.get(day);
@@ -761,6 +938,11 @@ function calendarDrop(view, path, day, gap, slot) {
 
 /* ---- drawing the lens ----------------------------------------------------- */
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {HTMLElement} parent @param {K} tag @param {string | null} [cls] @param {string | null} [text]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
 function calendarMk(parent, tag, cls, text) {
   const doc = parent.ownerDocument || document;
   const node = doc.createElement(tag);
@@ -770,21 +952,25 @@ function calendarMk(parent, tag, cls, text) {
   return node;
 }
 
+/** @param {HTMLElement} node @param {number} top @param {number} height */
 function calendarPlace(node, top, height) {
   node.style.setProperty('--iplan-hours-top', `${(top * CAL_PX_PER_MIN).toFixed(1)}px`);
   node.style.setProperty('--iplan-hours-h', `${Math.max(0, height * CAL_PX_PER_MIN).toFixed(1)}px`);
 }
 
+/** @param {Pick<BoardView, 'contentEl'>} view */
 function calendarIsNarrow(view) {
   if (Platform && Platform.isPhone) return true;
   const w = view.contentEl && view.contentEl.clientWidth;
   return !!(w && w > 0 && w < CAL_NARROW_PX);
 }
 
+/** @param {IcorPlannerPlugin} plugin @param {string[]} days @returns {CalendarEvent[]} */
 function calendarEventsFor(plugin, days) {
   if (!plugin.calendarDefs) return [];
   const want = new Set(days);
   const weeks = [...new Set(days.map((d) => mondayOf(d)))];
+  /** @type {CalendarEvent[]} */
   const out = [];
   for (const wk of weeks) for (const ev of icsEventsForWeek(plugin.calendarDefs, wk, plugin.splitHour())) if (want.has(ev.day)) out.push(ev);
   return out;
@@ -793,6 +979,7 @@ function calendarEventsFor(plugin, days) {
 // 1.12.1: the Calendar says what the board says: "This week" (another week
 // by its range), "Thursday 3 December" for a day, "Today" on today's page.
 // No full stops. Pure.
+/** @param {CalLensState} cal @param {string[]} days @param {string} today @param {string} mode @returns {string} */
 function calendarTitleOf(cal, days, today, mode) {
   if (cal.range === 'week' && days.length > 1) return mondayOf(cal.start) === mondayOf(today) ? 'This week' : weekRangeText(mondayOf(cal.start));
   if (days.length > 1) return `${calendarDayShort(days[0])} \u2013 ${calendarDayShort(days[days.length - 1])}`;
@@ -803,18 +990,21 @@ function calendarTitleOf(cal, days, today, mode) {
 // The range the status line starts with: the whole week as the board says
 // it (Monday to Sunday, the weekend shown or not), the days, or for a
 // single day the date only on Today's page (else the title is the date).
+/** @param {CalLensState} cal @param {string[]} days @param {string} today @param {string} mode @returns {string} */
 function calendarRangeOf(cal, days, today, mode) {
   if (cal.range === 'week' && days.length > 1) return weekRangeText(mondayOf(days[0]));
   if (days.length > 1) return `${calendarDayShort(days[0])} \u2013 ${calendarDayShort(days[days.length - 1])}`;
   return mode === 'today' && days[0] === today ? todayLongText(days[0]) : '';
 }
 
+/** @param {CalLensState} cal @param {string[]} days @returns {string} */
 function calendarLabelOf(cal, days) {
   if (cal.range === 'week' && days.length > 1) return fmtWeekLabel(mondayOf(cal.start));
   if (days.length > 1) return `${fmtDayLabelShown(days[0])} - ${fmtDayLabelShown(days[days.length - 1])}`;
   return fmtDayLabelShown(days[0]);
 }
 
+/** @param {BoardView} view @param {string} range @param {string} [start] */
 function calendarSetRange(view, range, start) {
   const cal = calendarStateOf(view);
   view.cal = { range, start: range === 'week' ? mondayOf(start || cal.start) : (start || cal.start) };
@@ -823,6 +1013,7 @@ function calendarSetRange(view, range, start) {
 
 // The page switch in the Calendar picks a range: Today is today's day, Week
 // the Planner's week, Day the day shown.
+/** @param {BoardView} view @param {string} page */
 function calendarOnPage(view, page) {
   const cal = calendarStateOf(view);
   if (page === 'projects') return view.plugin.showProjectsIn(view.leaf);
@@ -832,6 +1023,7 @@ function calendarOnPage(view, page) {
   return calendarSetRange(view, 'day', cal.range === 'week' && mondayOf(todayStr()) === mondayOf(cal.start) ? todayStr() : cal.start);
 }
 
+/** @param {CalLensState} cal @param {string[]} days @param {string} today @param {string} mode @returns {'week' | 'today' | 'day'} */
 function calendarActivePage(cal, days, today, mode) {
   if (cal.range === 'week' && days.length > 1) return 'week';
   return mode === 'today' && days.length === 1 && days[0] === today ? 'today' : 'day';
@@ -840,6 +1032,7 @@ function calendarActivePage(cal, days, today, mode) {
 // The lens switch in the head, after the pages: two calm buttons. 1.13.2
 // (ICOR-33): no V cap in the head (a header is no place for key hints);
 // the key is in each button's tooltip and aria-keyshortcuts.
+/** @param {HTMLElement} bar @param {{ current: string, onSwitch: () => unknown }} lens */
 function renderLensSwitch(bar, lens) {
   const wrap = calendarMk(bar, 'div', 'iplan-lens');
   // 1.20.0: the kit's segmented control, a radiogroup; V (the Planner's key) is a quiet hint in the tooltip
@@ -851,6 +1044,7 @@ function renderLensSwitch(bar, lens) {
   return wrap;
 }
 
+/** @param {BoardView} view */
 function calendarLensRender(view) {
   const plugin = view.plugin;
   const el = view.contentEl;
@@ -908,13 +1102,16 @@ function calendarLensRender(view) {
   return models;
 }
 
+/** @param {string} day */
 function calendarDayShort(day) {
   const d = new Date(`${day}T12:00:00`);
   return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}`;
 }
 
+/** @param {BoardView} view @param {HTMLElement} tools @param {CalLensState} cal @param {string[]} days @param {boolean} narrow */
 function calendarRenderTools(view, tools, cal, days, narrow) {
   const step = narrow ? 1 : calendarRangeStep(cal.range);
+  /** @param {string} cls @param {string} label @param {() => void} fn @param {string} [icon] */
   const btn = (cls, label, fn, icon) => {
     const b = calendarMk(tools, 'button', cls, icon ? null : label);
     b.setAttribute('type', 'button');
@@ -922,6 +1119,7 @@ function calendarRenderTools(view, tools, cal, days, narrow) {
     b.addEventListener('click', fn);
     return b;
   };
+  /** @param {number} n */
   const shift = (n) => { view.cal = { range: cal.range, start: addDays(cal.start, n) }; view.render(); };
   const unit = step === 7 ? 'week' : step === 3 ? '3 days' : 'day';
   btn('iplan-nav-btn ik-icon-btn', `Previous ${unit}`, () => shift(-step), 'chevron-left');
@@ -941,14 +1139,18 @@ function calendarRenderTools(view, tools, cal, days, narrow) {
 }
 
 // Each day's model from that day's rows only, cached while they are the same.
+/** @param {BoardView} view @param {string[]} days @param {ReadonlyArray<BoardItem>} items @param {CalendarEvent[]} events */
 function calendarBuildModels(view, days, items, events) {
   const plugin = view.plugin;
   if (!view._calCache) view._calCache = new Map();
+  /** @type {Map<string, BoardItem[]>} */
   const byDay = new Map(days.map((d) => [d, []]));
   for (const it of items) if (it.plannedDay && byDay.has(it.plannedDay)) byDay.get(it.plannedDay).push(it);
+  /** @type {Map<string, CalendarEvent[]>} */
   const evByDay = new Map(days.map((d) => [d, []]));
   for (const ev of events) if (evByDay.has(ev.day)) evByDay.get(ev.day).push(ev);
   view._calModels = new Map();
+  /** @type {CalendarDayModel[]} */
   const out = [];
   for (const day of days) {
     const model = calendarDayModelCached(view._calCache, {
@@ -962,6 +1164,7 @@ function calendarBuildModels(view, days, items, events) {
   return out;
 }
 
+/** @param {BoardView} view @param {HTMLElement} el @param {CalendarDayModel[]} models @param {{ today: string, narrow: boolean, weekRange: boolean }} opts */
 function calendarRenderGrid(view, el, models, opts) {
   const plugin = view.plugin;
   const { today, narrow } = opts;
@@ -1032,6 +1235,7 @@ function calendarRenderGrid(view, el, models, opts) {
 
 }
 
+/** @param {BoardView} view @param {HTMLElement} body @param {CalendarDayModel} m @param {boolean} isToday */
 function calendarRenderColumn(view, body, m, isToday) {
   const plugin = view.plugin;
   const col = calendarMk(body, 'div', 'iplan-hours-col');
@@ -1040,6 +1244,7 @@ function calendarRenderColumn(view, body, m, isToday) {
   const b = m.bounds;
   // the working hours, lifted: the morning and the afternoon (lunch, and
   // the hours outside the day, stay darker)
+  /** @param {number} from @param {number} to */
   const work = (from, to) => { if (to > from) calendarPlace(calendarMk(col, 'div', 'iplan-hours-work'), from, to - from); };
   work(b.dayStart, b.split);
   work(b.resume, b.dayEnd);
@@ -1089,7 +1294,7 @@ function calendarRenderColumn(view, body, m, isToday) {
   // 1.12.1: a day with no tasks keeps its whole width for the events;
   // its (empty) rails show only while a task is dragged.
   view._calRails = view._calRails || new Map();
-  for (const [half, from, to] of [['am', b.dayStart, b.split], ['pm', b.resume, b.dayEnd]]) {
+  for (const [half, from, to] of /** @type {Array<[Half, number, number]>} */ ([['am', b.dayStart, b.split], ['pm', b.resume, b.dayEnd]])) {
     if (to <= from) continue;
     const rail = calendarRenderRail(view, col, m, half, from, to);
     view._calRails.set(`${m.day}|${half}`, rail);
@@ -1107,7 +1312,9 @@ function calendarRenderColumn(view, body, m, isToday) {
 
 // The tasks of one half, in the order the rail draws them, each with the
 // gap it sits in and the event it comes after (only when it says so).
+/** @param {CalendarDayModel} m @param {Half} half @param {string | null} hlPath @returns {CalendarRailTask[]} */
 function calendarRailTasks(m, half, hlPath) {
+  /** @type {CalendarRailTask[]} */
   const out = [];
   for (const g of m.gaps) {
     if (g.half !== half) continue;
@@ -1121,6 +1328,7 @@ function calendarRailTasks(m, half, hlPath) {
   return out;
 }
 
+/** @param {BoardView} view @param {HTMLElement} col @param {CalendarDayModel} m @param {Half} half @param {number} from @param {number} to @returns {CalendarRailEl} */
 function calendarRenderRail(view, col, m, half, from, to) {
   const plugin = view.plugin;
   const today = todayStr();
@@ -1134,6 +1342,7 @@ function calendarRenderRail(view, col, m, half, from, to) {
   const freeMin = railFreeMinutes(from, to, busy);
   const railPx = (to - from) * CAL_PX_PER_MIN;
   const layout = calendarRailLayout({ railPx, freeMin, tasks });
+  /** @type {CalendarRailEl} */
   const rail = calendarMk(col, 'div', 'iplan-rail');
   calendarPlace(rail, from, to - from);
   rail.setAttribute('data-half', half);
@@ -1151,6 +1360,7 @@ function calendarRenderRail(view, col, m, half, from, to) {
   }
   tasks.forEach((t, i) => {
     const blk = layout.blocks[i];
+    /** @type {Partial<BoardItem>} */
     const it = t.x.item || {};
     const box = calendarMk(rail, 'div', 'iplan-rail-block');
     box.style.top = `${blk.top}px`;
@@ -1207,6 +1417,7 @@ function calendarRenderRail(view, col, m, half, from, to) {
 // Where a drop lands in the hours. Into a rail: its half, the place among
 // its blocks and that place's gap. Beside the events: the half by height
 // and the gap after the last event that ends above the drop, at its end.
+/** @param {BoardView} view @param {HTMLElement} col @param {number} clientY @param {CalendarRailEl | null} railEl @returns {CalendarDropSpot | null} */
 function calendarDropAt(view, col, clientY, railEl) {
   const day = col.getAttribute('data-day');
   const model = view._calModels && view._calModels.get(day);
@@ -1235,11 +1446,13 @@ function calendarDropAt(view, col, clientY, railEl) {
 }
 
 // The words a drop says: "Fri afternoon, after Client call. No clock time."
+/** @param {CalendarDayModel} model @param {ReturnType<typeof calendarDropPlan>} plan */
 function calendarDropSaid(model, plan) {
   const ev = plan.after ? model.timed.find((t) => t.key === plan.after) : null;
   return `${WEEKDAY_SHORT[dayIndexOf(plan.day)]} ${halfWord(plan.half)}${ev ? `, after ${ev.ev.title}` : ''}. No clock time.`;
 }
 
+/** @param {BoardView} view @param {HTMLElement} col @param {CalendarRoutineBlock | CalendarGapItem} x */
 function calendarRenderItem(view, col, x) {
   const plugin = view.plugin;
   const box = calendarMk(col, 'div', `iplan-hours-item ${x.kind === 'routine' ? 'is-routine' : 'is-task'}`);
@@ -1268,6 +1481,7 @@ function calendarRenderItem(view, col, x) {
 
 // A box drags like a card: the path as text, so the tray takes it back off
 // its day (the tray's own drop) and the hours take it into a gap.
+/** @param {BoardView} view @param {HTMLElement} node @param {string} path */
 function calendarMakeDraggable(view, node, path) {
   node.setAttribute('draggable', 'true');
   node.draggable = true;
@@ -1285,12 +1499,14 @@ function calendarMakeDraggable(view, node, path) {
 
 // Where a pointer over a column would drop: the day's model, the gap and the
 // slot. Pure apart from reading the column's box.
+/** @param {BoardView} view @param {HTMLElement} col @param {number} clientY @param {HTMLElement | null} [eventEl] */
 function calendarDropTarget(view, col, clientY, eventEl) {
   const day = col.getAttribute('data-day');
   const model = view._calModels && view._calModels.get(day);
   if (!model) return null;
   const rect = col.getBoundingClientRect();
   const minute = (clientY - rect.top) / CAL_PX_PER_MIN;
+  /** @type {string | null} */
   let key = null;
   let upper = false;
   if (eventEl) {
@@ -1304,22 +1520,25 @@ function calendarDropTarget(view, col, clientY, eventEl) {
   return { day, model, gap, minute, preview };
 }
 
+/** @param {BoardView} view */
 function calendarClearDropLight(view) {
   if (view._calLit) view._calLit.classList.remove('is-drop');
   view._calLit = null;
   if (view._calGhost) view._calGhost.remove();
 }
 
+/** @param {BoardView} view @param {HTMLElement} body */
 function calendarWireDrops(view, body) {
-  const railOf = (e) => (e.target && e.target.closest ? e.target.closest('.iplan-rail') : null);
+  /** @param {DragEvent} e @returns {CalendarRailEl | null} */
+  const railOf = (e) => (e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('.iplan-rail') : null);
   body.addEventListener('dragover', (e) => {
-    const col = e.target && e.target.closest ? e.target.closest('.iplan-hours-col') : null;
+    const col = e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('.iplan-hours-col') : null;
     if (!col) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     view._calDragActive = true;
     const target = calendarDropAt(view, col, e.clientY, railOf(e));
-    const lit = target ? [...col.querySelectorAll('.iplan-rail')].find((r) => r.getAttribute('data-half') === target.half) || null : null;
+    const lit = target ? [.../** @type {NodeListOf<HTMLElement>} */ (col.querySelectorAll('.iplan-rail'))].find((r) => r.getAttribute('data-half') === target.half) || null : null;
     if (lit !== view._calLit) {
       if (view._calLit) view._calLit.classList.remove('is-drop');
       if (lit) lit.classList.add('is-drop');
@@ -1327,11 +1546,11 @@ function calendarWireDrops(view, body) {
     }
   });
   body.addEventListener('dragleave', (e) => {
-    if (e.relatedTarget && body.contains(e.relatedTarget)) return;
+    if (e.relatedTarget && body.contains(/** @type {Node} */ (e.relatedTarget))) return;
     calendarClearDropLight(view);
   });
   body.addEventListener('drop', (e) => {
-    const col = e.target && e.target.closest ? e.target.closest('.iplan-hours-col') : null;
+    const col = e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('.iplan-hours-col') : null;
     if (!col) return;
     e.preventDefault();
     const path = e.dataTransfer ? e.dataTransfer.getData('text/plain') : view._dragPath;
@@ -1344,6 +1563,7 @@ function calendarWireDrops(view, body) {
   });
 }
 
+/** @param {BoardView} view */
 function calendarFlushRender(view) {
   view._calDragActive = false;
   view._dragPath = null;
@@ -1353,7 +1573,9 @@ function calendarFlushRender(view) {
 
 // A phone or a narrow pane shows one day; a sideways swipe goes to the next
 // or the previous one.
+/** @param {BoardView} view @param {HTMLElement} scroll */
 function calendarWireSwipe(view, scroll) {
+  /** @type {{ x: number, y: number } | null} */
   let start = null;
   scroll.addEventListener('pointerdown', (e) => { start = { x: e.clientX, y: e.clientY }; });
   scroll.addEventListener('pointerup', (e) => {
@@ -1368,6 +1590,7 @@ function calendarWireSwipe(view, scroll) {
   });
 }
 
+/** @param {BoardView} view */
 function calendarUpdateNow(view) {
   const now = view._calNow;
   if (!now || !now.isConnected) return;
@@ -1377,6 +1600,7 @@ function calendarUpdateNow(view) {
 
 // Events are read-only here: a click says where they change, and offers the
 // event's own link.
+/** @param {IcorPlannerPlugin} plugin @param {CalendarEvent} ev @param {MouseEvent | null} mouse @param {HTMLElement | null} [anchorEl] */
 function showCalendarEventMenu(plugin, ev, mouse, anchorEl) {
   const menu = new Menu();
   menu.addItem((mi) => mi.setTitle('You change it in your calendar').setIcon('calendar').setDisabled(true));
@@ -1396,6 +1620,7 @@ function showCalendarEventMenu(plugin, ev, mouse, anchorEl) {
 
 // From the board's onOpen: the V key, undo, the drag bookkeeping, the
 // selection the switch keeps, and the now line's minute.
+/** @param {BoardView} view */
 function calendarLensWire(view) {
   const doc = calendarDocOf(view);
   // 1.12.0: V and Cmd/Ctrl Z only while the focus is in the Planner's view
@@ -1407,16 +1632,17 @@ function calendarLensWire(view) {
   });
   view.registerDomEvent(doc, 'dragend', () => { if (view.lens === 'calendar') calendarFlushRender(view); });
   view.registerDomEvent(view.contentEl, 'focusin', (e) => {
-    const node = e.target && e.target.closest ? e.target.closest('[data-path], [data-routine], [data-event-key]') : null;
+    const node = e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('[data-path], [data-routine], [data-event-key]') : null;
     if (node) view._lensSel = calendarSelOf(node);
   });
   view.registerDomEvent(view.contentEl, 'dragstart', (e) => {
-    const node = e.target && e.target.closest ? e.target.closest('[data-path]') : null;
+    const node = e.target && /** @type {Element} */ (e.target).closest ? /** @type {Element} */ (e.target).closest('[data-path]') : null;
     view._dragPath = node ? node.getAttribute('data-path') : null;
   });
   view.registerInterval(window.setInterval(() => calendarUpdateNow(view), 60000));
 }
 
+/** @param {IcorPlannerPlugin} plugin */
 function registerCalendarLensCommands(plugin) {
   plugin.addCommand({
     id: 'switch-planner-calendar',

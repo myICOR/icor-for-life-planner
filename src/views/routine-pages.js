@@ -12,6 +12,41 @@ import {
 } from '../model/habits.js';
 import { taskDayText, TaskDetail, detailsButton } from './task-detail.js';
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {import('../model/routines.js').Routine} Routine */
+/** @typedef {import('../model/habits.js').Habit} Habit */
+/** @typedef {import('../model/checklists.js').LogTable} LogTable */
+/** @typedef {import('../plugin.js').IcorPlannerPlugin} IcorPlannerPlugin */
+/**
+ * @typedef {object} PageCtx Where a task, routine or habit page is shown, and the host's hooks.
+ * @property {'modal' | 'tab' | 'pane'} [mode]
+ * @property {() => void} [close]
+ * @property {(path: string) => void} [expand]
+ * @property {(path: string) => void} [onPath]
+ * @property {(title: string) => void} [onTitle]
+ */
+/**
+ * @typedef {object} PagePropOpts How a properties row looks and what its button does.
+ * @property {boolean} [empty]
+ * @property {string | null} [tone]
+ * @property {string[]} [chips]
+ * @property {string} [actionWord]
+ * @property {(el: HTMLElement) => unknown} [onClick]
+ */
+/** @typedef {{ key: string, label: string, icon: string, text: string, opts: PagePropOpts }} PagePropRow A properties row Context draws (in a tab). */
+/** @typedef {NotePage & { render(): Promise<void> }} RenderedPage A NotePage as its subclasses make it: one with render(). */
+/** @typedef {{ state: string, scheduled?: boolean, done?: number, total?: number, label?: string }} CalendarDayState One day of the month calendar. */
+/**
+ * @typedef {object} MonthCalendarOptions
+ * @property {string} month YYYY-MM
+ * @property {string} today
+ * @property {string} selected
+ * @property {boolean} partial whether the legend has "Partly"
+ * @property {(day: string) => CalendarDayState} stateOf
+ * @property {(day: string) => void} onPick
+ * @property {(month: string, day?: string) => void} onMonth
+ */
+
 /* ========================================================================== *
  * Routine and habit pages (0.23.0)
  *
@@ -23,12 +58,15 @@ import { taskDayText, TaskDetail, detailsButton } from './task-detail.js';
  * table in the note stays the record, readable and writable by hand.
  * ========================================================================== */
 
+/** @param {string} day */
 function monthOf(day) { return String(day).slice(0, 7); }
+/** @param {string} month @param {number} n */
 function addMonths(month, n) {
   const [y, m] = String(month).split('-').map(Number);
   const d = new Date(y, m - 1 + n, 1, 12);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 }
+/** @param {string} month */
 function fmtMonthTitle(month) {
   const [y, m] = String(month).split('-').map(Number);
   return new Date(y, m - 1, 1, 12).toLocaleString('en-GB', { month: 'long', year: 'numeric' });
@@ -37,11 +75,14 @@ function fmtMonthTitle(month) {
 // The weeks of a month, Monday first, each day with whether it belongs to
 // the month: four to six rows, the first and last padded with the days
 // around it.
+/** @param {string} month */
 function monthGrid(month) {
   const first = `${month}-01`;
+  /** @type {{ day: string, inMonth: boolean }[][]} */
   const weeks = [];
   let d = mondayOf(first);
   for (let w = 0; w < 6; w++) {
+    /** @type {{ day: string, inMonth: boolean }[]} */
     const row = [];
     for (let i = 0; i < 7; i++) { row.push({ day: d, inMonth: monthOf(d) === month }); d = addDays(d, 1); }
     weeks.push(row);
@@ -53,6 +94,7 @@ function monthGrid(month) {
 // The first day a routine or a habit can be counted against: when it was
 // made, or its first log row if that is earlier (a history typed in by hand
 // counts), or null when neither is known.
+/** @param {string | null | undefined} createdIso @param {LogTable | null | undefined} log @returns {string | null} */
 function firstCountedDay(createdIso, log) {
   const made = createdIso && ISO_DAY_RE.test(String(createdIso).slice(0, 10)) ? String(createdIso).slice(0, 10) : null;
   const dated = (log && log.rows ? log.rows : []).map((r) => r.date).filter(Boolean).sort();
@@ -61,6 +103,7 @@ function firstCountedDay(createdIso, log) {
   return made || firstRow;
 }
 
+/** @param {Routine | null | undefined} routine @param {string} day */
 function routineScheduledOn(routine, day) {
   if (!routine || !routine.active || !Array.isArray(routine.weekdays) || !routine.weekdays.includes(dayCode(day))) return false;
   const from = firstCountedDay(routine.createdAt, routine.log);
@@ -71,6 +114,7 @@ function routineScheduledOn(routine, day) {
 // missed (a scheduled day that passed with nothing done), pending (today,
 // nothing yet), future (scheduled, still ahead) or off (not scheduled). A
 // row on a day off still counts as what it says: the routine was done.
+/** @param {Routine} routine @param {string} day @param {string} today */
 function routineDayState(routine, day, today) {
   const total = routine.steps.length;
   const scheduled = routineScheduledOn(routine, day);
@@ -89,6 +133,7 @@ function routineDayState(routine, day, today) {
 }
 
 // One day of a habit, from its log row and its rhythm, the same states.
+/** @param {Habit} habit @param {string} day @param {string} today */
 function habitDayState(habit, day, today) {
   const row = logRowFor(habit.log, day);
   const m = markerState(row ? row.marker : '');
@@ -105,6 +150,7 @@ function habitDayState(habit, day, today) {
 
 // The month so far: how many days it was due, and how they went. Days
 // still ahead are not counted; a done day off the rhythm counts as done.
+/** @param {string} month @param {string} today @param {(day: string) => { state: string, scheduled?: boolean }} stateOf */
 function monthStatsOf(month, today, stateOf) {
   const out = { due: 0, done: 0, partial: 0, missed: 0, skipped: 0 };
   for (let d = `${month}-01`; monthOf(d) === month && d <= today; d = addDays(d, 1)) {
@@ -117,6 +163,7 @@ function monthStatsOf(month, today, stateOf) {
   }
   return out;
 }
+/** @param {{ due: number, done: number, partial: number, skipped: number }} stats @param {string} [unit] */
 function monthStatsText(stats, unit) {
   if (!stats.due && !stats.done) return 'Nothing due this month yet';
   const parts = [`${stats.done} of ${stats.due} ${unit || 'days'} done`];
@@ -128,6 +175,7 @@ function monthStatsText(stats, unit) {
 // Consecutive scheduled days done in full, back from today. Today not done
 // yet does not break it (the day is not over), a skipped day neither breaks
 // it nor counts, and a day off the rhythm is passed over.
+/** @param {Routine} routine @param {string} today */
 function routineStreak(routine, today) {
   const from = firstCountedDay(routine.createdAt, routine.log);
   let n = 0;
@@ -142,8 +190,10 @@ function routineStreak(routine, today) {
   }
   return n;
 }
+/** @param {number} n */
 function streakText(n) { return n === 1 ? '1 day' : `${n} days`; }
 
+/** @param {Pick<Routine, 'weekdays' | 'start' | 'end'>} routine */
 function routineRhythmText(routine) {
   const days = routine.weekdays || [];
   let when;
@@ -154,6 +204,7 @@ function routineRhythmText(routine) {
   const time = routine.start && routine.end ? `${routine.start} - ${routine.end}` : null;
   return [when, time].filter(Boolean).join(', ');
 }
+/** @param {Pick<Habit, 'cadence' | 'monthDay' | 'cadenceDays'>} habit */
 function habitRhythmText(habit) {
   if (!habit.cadence) return 'No rhythm yet';
   if (habit.cadence === 'daily') return 'Every day';
@@ -162,12 +213,14 @@ function habitRhythmText(habit) {
   const days = habit.cadenceDays || [];
   return days.length ? days.map((c) => capitalize(c)).join(' · ') : 'Weekly';
 }
+/** @param {number} n */
 function ordinalSuffix(n) {
   const k = n % 100;
   if (k >= 11 && k <= 13) return 'th';
-  return ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th';
+  return (/** @type {Record<number, string>} */ ({ 1: 'st', 2: 'nd', 3: 'rd' }))[n % 10] || 'th';
 }
 
+/** @type {Record<string, string>} */
 const DAY_STATE_WORDS = {
   done: 'done', partial: 'partly done', skipped: 'skipped', missed: 'missed',
   pending: 'not done yet', future: 'still ahead', off: 'not scheduled',
@@ -176,9 +229,11 @@ const DAY_STATE_WORDS = {
 // The month calendar: arrows, the month, the weekday letters, and one
 // button per day carrying its state as a class and in its label. A press
 // picks the day; the arrows move a month.
+/** @param {HTMLElement} el @param {MonthCalendarOptions} o */
 function renderMonthCalendar(el, o) {
   const cal = el.createDiv({ cls: 'iplan-cal' });
   const head = cal.createDiv({ cls: 'iplan-cal-head' });
+  /** @param {string} icon @param {string} label @param {string} month */
   const nav = (icon, label, month) => {
     const b = head.createEl('button', { cls: 'iplan-cal-nav ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
     setIcon(b, icon);
@@ -230,6 +285,10 @@ function renderMonthCalendar(el, o) {
 // rows on the page (`page.partProps`, `page.partMade`), and Context's Task
 // part draws them (daily-side.js drawPageProps); the bar has a Details button.
 // In the dialog the column stays.
+/**
+ * @param {HTMLElement} host @param {IcorPlannerPlugin} plugin @param {string} path @param {PageCtx} ctx
+ * @param {string} crumbIcon @param {string} crumbText @param {NotePage | null} [page]
+ */
 function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
   host.empty();
   host.addClass('iplan-task');
@@ -239,6 +298,7 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
   setIcon(ic, crumbIcon);
   crumb.createSpan({ text: crumbText });
   const tools = bar.createDiv({ cls: 'iplan-task-tools' });
+  /** @param {string} icon @param {string} label @param {(b: HTMLButtonElement) => unknown} fn */
   const tool = (icon, label, fn) => {
     const b = tools.createEl('button', { cls: 'iplan-task-tool ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
     setIcon(b, icon);
@@ -255,12 +315,14 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
   const drawn = () => { if (inTab && typeof plugin.refreshPagePart === 'function') plugin.refreshPagePart(); };
   return {
     bar, tools, tool, main, side,
+    /** @param {string} key @param {string} label @param {string} icon @param {string} text @param {PagePropOpts} [opts] */
     prop: (key, label, icon, text, opts) => {
       if (side) return pageProp(side, key, label, icon, text, opts);
       if (page) page.partProps.push({ key, label, icon, text, opts: opts || {} });
       drawn();
       return null;
     },
+    /** @param {string} text */
     made: (text) => {
       if (side) { side.createDiv({ cls: 'iplan-task-made', text }); return; }
       if (page) page.partMade = text;
@@ -273,6 +335,7 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
 }
 
 // One row of the properties column, the task page's look.
+/** @param {HTMLElement} side @param {string} key @param {string} label @param {string} icon @param {string} text @param {PagePropOpts} [opts] */
 function pageProp(side, key, label, icon, text, opts) {
   const o = opts || {};
   const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}` });
@@ -299,44 +362,52 @@ function pageProp(side, key, label, icon, text, opts) {
 class NotePage {
   /**
    * @param {import('../plugin.js').IcorPlannerPlugin} plugin
+   * @param {HTMLElement} host
+   * @param {string} path
+   * @param {PageCtx} [ctx]
    */
   constructor(plugin, host, path, ctx) {
     this.plugin = plugin;
     this.app = plugin.app;
     this.host = host;
     this.path = path;
+    /** @type {PageCtx} */
     this.ctx = ctx || {};
+    /** @type {Array<[import('obsidian').Events, import('obsidian').EventRef]>} */
     this.refs = [];
     this.token = 0;
     this.today = todayStr();
     this.selected = this.today;
     this.month = monthOf(this.today);
   }
+  /** @param {import('obsidian').TAbstractFile | null | undefined} file */
   watched(file) { return file && file.path === this.path; }
   attach() {
     const mc = this.app.metadataCache;
     const vault = this.app.vault;
-    this.refs.push([mc, mc.on('changed', (file) => { if (this.watched(file)) this.render(); })]);
+    this.refs.push([mc, mc.on('changed', (file) => { if (this.watched(file)) void /** @type {RenderedPage} */ (this).render(); })]);
     this.refs.push([vault, vault.on('rename', (file, oldPath) => {
       if (oldPath !== this.path) return;
       this.path = file.path;
       if (this.ctx.onPath) this.ctx.onPath(file.path);
-      this.render();
+      void /** @type {RenderedPage} */ (this).render();
     })]);
-    this.refs.push([vault, vault.on('delete', (file) => { if (file && file.path === this.path) this.render(); })]);
+    this.refs.push([vault, vault.on('delete', (file) => { if (file && file.path === this.path) void /** @type {RenderedPage} */ (this).render(); })]);
     datedPageOn(this.plugin, this);
-    this.render();
+    void /** @type {RenderedPage} */ (this).render();
   }
   // 1.6.4 (R3-26): the day turned with the page open: today is the new
   // day, and a page that showed today shows the new today.
+  /** @param {string} prev @param {string} next */
   rollDay(prev, next) {
     this.today = next;
     if (this.selected === prev) { this.selected = next; this.month = monthOf(next); }
-    this.render();
+    void /** @type {RenderedPage} */ (this).render();
   }
   // The day a page opens on: today when the routine or habit is on today,
   // else the last day it was on (what happened last time), else today.
   // `onDay` answers whether a day counts.
+  /** @param {(day: string) => boolean} onDay */
   startDay(onDay) {
     if (this.started) return;
     this.started = true;
@@ -350,12 +421,15 @@ class NotePage {
     this.refs = [];
     datedPageOff(this.plugin, this);
   }
-  pick(day) { this.selected = day; this.month = monthOf(day); this.render(); }
-  goMonth(month, day) { this.month = month; if (day) this.selected = day; this.render(); }
+  /** @param {string} day */
+  pick(day) { this.selected = day; this.month = monthOf(day); void /** @type {RenderedPage} */ (this).render(); }
+  /** @param {string} month @param {string} [day] */
+  goMonth(month, day) { this.month = month; if (day) this.selected = day; void /** @type {RenderedPage} */ (this).render(); }
+  /** @param {string} what */
   gone(what) {
     this.host.empty();
     // Context's part follows: nothing of the page before stays there
-    if (this.ctx.mode === 'tab') { this.partProps = []; this.partMade = null; this.partGone = what; if (typeof this.plugin.refreshPagePart === 'function') this.plugin.refreshPagePart(); }
+    if (this.ctx.mode === 'tab') { /** @type {PagePropRow[] | null} */ this.partProps = []; /** @type {string | null} */ this.partMade = null; /** @type {string | null} */ this.partGone = what; if (typeof this.plugin.refreshPagePart === 'function') this.plugin.refreshPagePart(); }
     const g = this.host.createDiv({ cls: 'iplan-task-gone' });
     g.createDiv({ cls: 'iplan-kicker ik-meta', text: capitalize(what) });
     g.createDiv({ text: `This ${what} is no longer here. It was deleted, or moved out of the planner.` });
@@ -370,9 +444,10 @@ class NotePage {
     if (!(file instanceof TFile)) return null;
     const text = await this.app.vault.cachedRead(file);
     if (my !== this.token) return null;
-    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || null;
+    const fm = /** @type {Frontmatter | null} */ ((/** @type {import('obsidian').CachedMetadata} */ (this.app.metadataCache.getFileCache(file) || {})).frontmatter || null);
     return { file, text, fm };
   }
+  /** @param {HTMLElement} main @param {string} [extra] */
   dayHead(main, extra) {
     const head = main.createDiv({ cls: 'iplan-task-section-head ik-section-head iplan-page-dayhead' });
     const word = this.selected === this.today ? 'Today' : taskDayText(this.selected, this.today);
@@ -454,7 +529,7 @@ class RoutineDetail extends NotePage {
     const edit = f.main.createDiv({ cls: 'iplan-page-hint' });
     edit.appendText('The steps and the log live in the note. ');
     const a = edit.createEl('a', { text: 'Edit the steps', href: '#' });
-    a.addEventListener('click', (e) => { e.preventDefault(); plugin.openTaskNote(path); });
+    a.addEventListener('click', (e) => { e.preventDefault(); void plugin.openTaskNote(path); });
 
     /* the properties */
     const streak = routineStreak(routine, today);
@@ -484,7 +559,7 @@ class HabitDetail extends NotePage {
       if (!to || to.path === this.path) { this.gone('habit'); return; }
       this.path = to.path;
       if (this.ctx.onPath) this.ctx.onPath(to.path);
-      this.render();
+      void this.render();
       return;
     }
     const plugin = this.plugin;
@@ -535,7 +610,7 @@ class HabitDetail extends NotePage {
     const edit = f.main.createDiv({ cls: 'iplan-page-hint' });
     edit.appendText('The check-ins live in the habit note, in a table at its end. ');
     const a = edit.createEl('a', { text: 'Open the habit note', href: '#' });
-    a.addEventListener('click', (e) => { e.preventDefault(); if (this.ctx.close) this.ctx.close(); this.app.workspace.getLeaf('tab').openFile(habitFile); });
+    a.addEventListener('click', (e) => { e.preventDefault(); if (this.ctx.close) this.ctx.close(); void this.app.workspace.getLeaf('tab').openFile(habitFile); });
 
     const streak = streakOf(habit.log, habitScheduleOf(habit), today);
     f.prop('rhythm', 'Rhythm', 'calendar-days', habitRhythmText(habit), { empty: !habit.cadence });
@@ -546,13 +621,15 @@ class HabitDetail extends NotePage {
 }
 
 // Which page a planner note opens as, by its type; null for any other note.
+/** @type {Record<string, { detail: () => typeof TaskDetail | typeof RoutineDetail | typeof HabitDetail, icon: string }>} */
 const PAGE_TYPES = {
   'planner-item': { detail: () => TaskDetail, icon: 'square-check' },
   [ROUTINE_TYPE]: { detail: () => RoutineDetail, icon: 'list-checks' },
   [HABIT_TYPE]: { detail: () => HabitDetail, icon: 'repeat' },
   [HABIT_LOG_TYPE]: { detail: () => HabitDetail, icon: 'repeat' },
 };
-function pageKindOf(fm) { return fm && PAGE_TYPES[fm.type] ? fm.type : null; }
+/** @param {Frontmatter | null | undefined} fm @returns {string | null} */
+function pageKindOf(fm) { return fm && PAGE_TYPES[/** @type {string} */ (fm.type)] ? /** @type {string} */ (fm.type) : null; }
 
 // Tidies a routine note or a habit log note the planner wrote before
 // 0.23.0: a blank line between the log sentinel and its table, so Obsidian
@@ -560,6 +637,7 @@ function pageKindOf(fm) { return fm && PAGE_TYPES[fm.type] ? fm.type : null; }
 // routine, no "# Name" heading repeating the note's title. Anything else in
 // the note is kept as written. Returns the text unchanged when there is
 // nothing to do.
+/** @param {string | null | undefined} text @param {{ sentinel?: string, name?: string } | null} [opts] */
 function tidyPlannerNoteText(text, opts) {
   const o = opts || {};
   let s = String(text == null ? '' : text);

@@ -23,6 +23,7 @@ import { tzOffsetMinutes } from './dates.js';
 // Windows zone). Generated from unicode-org/cldr main at commit c33a1f0a
 // (2025-04-10), file typeVersion 2021a, by a one-line script over the XML.
 // Regenerate the whole table rather than hand-editing rows.
+/** @type {Record<string, string>} */
 const WINDOWS_TZ_TO_IANA = {
   'Dateline Standard Time': 'Etc/GMT+12',
   'UTC-11': 'Etc/GMT+11',
@@ -167,6 +168,7 @@ const WINDOWS_TZ_TO_IANA = {
 
 // Strip the decorations feeds wrap around a zone id: surrounding quotes, a
 // leading slash, the Mozilla and libical registry prefixes, doubled spaces.
+/** @param {string | null | undefined} raw */
 function normalizeTzid(raw) {
   let s = String(raw == null ? '' : raw).trim();
   s = s.replace(/^"(.*)"$/, '$1').trim();
@@ -177,6 +179,7 @@ function normalizeTzid(raw) {
 
 // "(UTC+08:00) Perth" -> 480, "(UTC-03:30) Newfoundland" -> -210,
 // "(UTC) Coordinated Universal Time" -> 0, anything else -> null.
+/** @param {string | null | undefined} raw */
 function tzidUtcPrefixOffset(raw) {
   const s = String(raw == null ? '' : raw).trim();
   if (/^\(UTC\)/i.test(s)) return 0;
@@ -186,6 +189,7 @@ function tzidUtcPrefixOffset(raw) {
 }
 
 // RFC 5545 UTC-OFFSET ("+0800", "-0330", "+053000") -> minutes east of UTC.
+/** @param {string | null | undefined} s */
 function icsUtcOffsetToMinutes(s) {
   const m = /^([+-])(\d{2})(\d{2})?(\d{2})?$/.exec(String(s == null ? '' : s).trim());
   if (!m) return null;
@@ -193,10 +197,12 @@ function icsUtcOffsetToMinutes(s) {
 }
 
 // Does Intl know this id? Memoized: the probe constructs a formatter.
+/** @type {Map<string, boolean>} */
 const _ianaProbe = new Map();
+/** @param {string | null | undefined} tz @returns {boolean} */
 function isIanaZone(tz) {
   if (!tz) return false;
-  if (_ianaProbe.has(tz)) return _ianaProbe.get(tz);
+  if (_ianaProbe.has(tz)) return /** @type {boolean} */ (_ianaProbe.get(tz));
   let ok = false;
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); ok = true; } catch { ok = false; }
   _ianaProbe.set(tz, ok);
@@ -207,13 +213,16 @@ function isIanaZone(tz) {
 // only by its behaviour, so the search is over the IANA ids the CLDR table
 // knows: the first one whose January and July offsets are the same pair, in
 // either order (the southern hemisphere has its standard time in July).
+/** @type {Map<string, string | null>} */
 const _offsetPairMatch = new Map();
+/** @param {number} standardOffset @param {number} daylightOffset @returns {string | null} */
 function ianaForOffsets(standardOffset, daylightOffset) {
   const key = `${standardOffset}/${daylightOffset}`;
-  if (_offsetPairMatch.has(key)) return _offsetPairMatch.get(key);
+  if (_offsetPairMatch.has(key)) return /** @type {string | null} */ (_offsetPairMatch.get(key));
   const year = new Date().getFullYear();
   const jan = new Date(Date.UTC(year, 0, 15, 12));
   const jul = new Date(Date.UTC(year, 6, 15, 12));
+  /** @type {string | null} */
   let hit = null;
   for (const tz of new Set(Object.values(WINDOWS_TZ_TO_IANA))) {
     if (!isIanaZone(tz)) continue;
@@ -232,7 +241,12 @@ function ianaForOffsets(standardOffset, daylightOffset) {
 // as written | null }. Exactly one of tz / fixedOffsetMin / unresolved is set
 // for a non-empty id. `ctx.vtimezones` is what parseIcs collected from the
 // feed, keyed by the VTIMEZONE's own TZID (raw and normalized).
+/** @typedef {{ tzid?: string | null, standardOffset: number | null, daylightOffset: number | null }} VTimezone A feed's VTIMEZONE, reduced to its offsets (minutes east of UTC). */
+/** @typedef {{ vtimezones?: Record<string, VTimezone>, defaultTz?: string | null }} TzContext What parseIcs collected from the feed. */
+/** @typedef {{ tz: string | null, fixedOffsetMin: number | null, unresolved: string | null }} ResolvedTz A zone id resolved: an IANA id, a fixed offset, or the id as written. */
+/** @param {string | null | undefined} tzid @param {TzContext | null | undefined} ctx @returns {ResolvedTz} */
 function resolveTzid(tzid, ctx) {
+  /** @type {TzContext} */
   const c = ctx || {};
   const raw = String(tzid == null ? '' : tzid).trim();
   const name = normalizeTzid(raw);
@@ -257,6 +271,7 @@ function resolveTzid(tzid, ctx) {
 
 // The one warning line the board shows after a sync with unresolved zones.
 // One line for the whole feed, never a Notice per event.
+/** @param {Array<{ tzUnresolved?: string | null } | null | undefined> | null | undefined} defs */
 function calendarTzWarning(defs) {
   const flagged = (defs || []).filter((d) => d && d.tzUnresolved);
   if (!flagged.length) return null;

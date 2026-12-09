@@ -15,6 +15,7 @@ import { hashStr } from '../sources/ics.js';
 // plain; a Graph message id runs to 150 characters that share a long prefix
 // per mailbox, so its first 70 would collide. Such an id is named by its
 // tail and a hash of the whole, never truncated at the front.
+/** @param {string | number | null | undefined} id */
 function noteIdPart(id) {
   const s = String(id == null ? '' : id);
   if (s.length <= 40) return safeBasename(s);
@@ -24,6 +25,7 @@ function noteIdPart(id) {
 // A task note's file name ends in its source and id, "Order toner (manual-mw54f4lc-67f0aa)"
 // (createItemFile, with "-2" when the name was taken). Shown as a title, that
 // tail is noise: the title without it (0.25.2).
+/** @param {string | null | undefined} basename */
 function titleFromBasename(basename) {
   const b = String(basename == null ? '' : basename);
   const sources = Object.keys(CONNECTORS).join('|');
@@ -31,6 +33,7 @@ function titleFromBasename(basename) {
   return out || b;
 }
 
+/** @param {string | null | undefined} title */
 function safeBasename(title) {
   const cleaned = String(title || 'untitled')
     .replace(/[\\/:*?"<>|#^[\]{}]/g, ' ')
@@ -48,6 +51,7 @@ function safeBasename(title) {
 // the vault (a project "Garden Shed" and a task "Garden Shed" would share
 // [[Garden Shed]]) or in the folder in any letter case, a short " (2)" goes
 // after it. `taken(basename)` says whether a name is in use. Pure.
+/** @param {string | null | undefined} title @param {((basename: string) => boolean) | null} [taken] */
 function manualTaskBasename(title, taken) {
   const base = safeBasename(title);
   const used = typeof taken === 'function' ? taken : () => false;
@@ -67,6 +71,7 @@ function manualTaskBasename(title, taken) {
 // no longer an alias: these drop the Planner's title alias (the title, and the
 // title an old name carries) and keep every alias someone added. Returns the
 // aliases to write ([] when none is left), or null when nothing changes. Pure.
+/** @param {string | Array<string | number> | null | undefined} aliases @param {Array<string | null | undefined> | null} [titles] @returns {string[] | null} */
 function taskAliasesWithout(aliases, titles) {
   if (aliases == null) return null;
   const list = Array.isArray(aliases) ? aliases.map((a) => String(a))
@@ -78,6 +83,7 @@ function taskAliasesWithout(aliases, titles) {
 
 // Is a task note's name already its title? "Call the bank" and "Call the
 // bank (2)" are; "Call the bank (manual-mx7maayf-5jb8jo)" is not. Pure.
+/** @param {string | null | undefined} basename @param {string | null | undefined} title */
 function taskNamedByTitle(basename, title) {
   const b = String(basename == null ? '' : basename);
   const base = safeBasename(title);
@@ -88,6 +94,13 @@ function taskNamedByTitle(basename, title) {
 // What "Name task notes by their titles" does to one note, as data: the new
 // file name (null to keep it) and the aliases to write (null to keep them).
 // `taken(basename)` says whether a name is in use by another note. Pure.
+/** @typedef {{ title: string, rename: string | null, aliases: string[] | null }} TaskNamePlan What naming a task note by its title does to it. */
+/**
+ * @param {string} basename
+ * @param {{ type?: unknown, title?: string | number | null, aliases?: string | Array<string | number> | null } | null | undefined} fm
+ * @param {((basename: string) => boolean) | null} [taken]
+ * @returns {TaskNamePlan | null}
+ */
 function taskNamePlan(basename, fm, taken) {
   if (!fm || fm.type !== 'planner-item') return null;
   const title = fm.title != null && String(fm.title).trim() ? String(fm.title).replace(/\s+/g, ' ').trim() : titleFromBasename(basename);
@@ -98,15 +111,16 @@ function taskNamePlan(basename, fm, taken) {
 }
 
 // RFC 2047 encoded-word decoder for mail subjects: =?charset?B|Q?data?=
+/** @param {string | null | undefined} raw @returns {string} */
 function decodeRfc2047(raw) {
   if (!raw || raw.indexOf('=?') === -1) return raw || '';
-  return raw.replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=(\s*(?==\?))?/g, (_m, charset, enc, data) => {
+  return raw.replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=(\s*(?==\?))?/g, (/** @type {string} */ _m, /** @type {string} */ charset, /** @type {string} */ enc, /** @type {string} */ data) => {
     try {
       let bytes;
       if (enc.toUpperCase() === 'B') {
         bytes = Buffer.from(data, 'base64');
       } else {
-        const qp = data.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (_x, h) =>
+        const qp = data.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (/** @type {string} */ _x, /** @type {string} */ h) =>
           String.fromCharCode(parseInt(h, 16)));
         bytes = Buffer.from(qp, 'binary');
       }
@@ -121,6 +135,7 @@ function decodeRfc2047(raw) {
 }
 
 // ICS TEXT unescaping per RFC 5545: \\n -> newline, \\, \\; \\\\ literals.
+/** @param {string | null | undefined} s */
 function icsUnescape(s) {
   return String(s || '')
     .replace(/\\n/gi, '\n')
@@ -128,6 +143,11 @@ function icsUnescape(s) {
     .trim();
 }
 
+/**
+ * @template F
+ * @param {string | null | undefined} hm @param {F} fallback
+ * @returns {number | F}
+ */
 function hmToMin(hm, fallback) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hm || '');
   return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
@@ -135,6 +155,7 @@ function hmToMin(hm, fallback) {
 
 // Height of the lunch band in px, scaled to its duration (cockpit break-fill:
 // 28px floor so a short break still reads as a band).
+/** @param {string | null | undefined} startHM @param {string | null | undefined} endHM */
 function lunchBandHeight(startHM, endHM) {
   const mins = Math.max(0, hmToMin(endHM, 810) - hmToMin(startHM, 750));
   return Math.max(28, Math.round(mins * 0.55));
@@ -143,13 +164,14 @@ function lunchBandHeight(startHM, endHM) {
 // Google Calendar descriptions arrive as HTML soup. Flatten to readable
 // text: brs/blocks to newlines, anchors to "text url", tags stripped,
 // entities decoded. Pure regex (no DOM) so it is headless-testable.
+/** @param {string | null | undefined} raw */
 function htmlishToText(raw) {
   let x = String(raw || '');
   if (!/<[a-z!/][^>]*>/i.test(x)) return x;
   x = x
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(div|p|li|tr|h[1-6]|ul|ol)>/gi, '\n')
-    .replace(/<a\b[^>]*href=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi, (_m, _q, href, inner) => {
+    .replace(/<a\b[^>]*href=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi, (/** @type {string} */ _m, /** @type {string} */ _q, /** @type {string} */ href, /** @type {string} */ inner) => {
       const txt = inner.replace(/<[^>]+>/g, '').trim();
       return txt && txt !== href ? `${txt} ${href}` : href;
     })
@@ -164,6 +186,7 @@ function htmlishToText(raw) {
 }
 
 // Render text into el with bare URLs as clickable anchors.
+/** @param {HTMLElement} el @param {string | null | undefined} text */
 function linkifyInto(el, text) {
   const parts = String(text || '').split(/(https?:\/\/[^\s<>"']+)/g);
   for (const part of parts) {
@@ -180,6 +203,7 @@ function linkifyInto(el, text) {
 }
 
 const DAY_TITLES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** @param {string} day @param {string} [today] */
 function fmtDayTitle(day, today) {
   if (day === today) return 'Today';
   const [y, m, d] = day.split('-').map(Number);
@@ -187,6 +211,7 @@ function fmtDayTitle(day, today) {
 }
 // The weekday stays in front; the date after it follows the display format.
 // "Wednesday 2 December": the Today list's title (1.4.0).
+/** @param {string} day */
 function todayLongText(day) {
   const [y, m, d] = String(day).split('-').map(Number);
   const dt = new Date(y, m - 1, d, 12);
@@ -194,6 +219,7 @@ function todayLongText(day) {
   return `${DAY_TITLES[(dt.getDay() + 6) % 7].replace(/\.$/, '')} ${d} ${months[m - 1]}`;
 }
 
+/** @param {string} day */
 function fmtDayLabel(day) {
   const [y, m, d] = day.split('-').map(Number);
   const idx = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
@@ -205,24 +231,28 @@ function fmtDayLabel(day) {
 
 // The day label as the eye reads it (0.25.0): the weekday in sentence case.
 // fmtDayLabel stays as it was for the notes and the notices it writes.
+/** @param {string} day */
 function fmtDayLabelShown(day) {
   const label = fmtDayLabel(day);
-  return label.replace(/^([A-Z])([A-Z]+)/, (all, a, b) => a + b.toLowerCase());
+  return label.replace(/^([A-Z])([A-Z]+)/, (/** @type {string} */ all, /** @type {string} */ a, /** @type {string} */ b) => a + b.toLowerCase());
 }
 
 // Live pass 2026-08-30: with one task the board footer read "1 OPEN ITEMS",
 // and one task is exactly what the first session has. One helper owns the
 // string; a gate asserts no second call site hand-builds it.
+/** @param {number} count */
 function fmtOpenItems(count) {
   return count === 1 ? '1 open item' : `${count} open items`;
 }
 
+/** @param {number} mins */
 function fmtLeft(mins) {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return h > 0 ? `${h}h ${pad2(m)}m left` : `${m}m left`;
 }
 
+/** @param {number | null | undefined} n */
 function clampPriorityRank(n) {
   if (n == null || !Number.isFinite(n)) return 5;
   return Math.min(5, Math.max(1, Math.round(n)));

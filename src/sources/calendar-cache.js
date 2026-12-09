@@ -3,6 +3,31 @@ import { localDayStr, mondayOf, addDays, fmtTimeHM } from '../util/dates.js';
 import { fmtDayLabel } from '../util/text.js';
 import { icsEventsForWeek, clampSwatch, tagCalendarDefs } from './ics.js';
 
+/**
+ * @typedef {import('./ics.js').CalendarDef} CalendarDef
+ * @typedef {import('./ics.js').IcsDate} IcsDate
+ * @typedef {import('./ics.js').CalendarFeed} CalendarFeed
+ */
+/** @typedef {{ allDay: boolean, day: string | null, instant: string | null }} SerializedIcsDate An IcsDate in the cache's JSON. */
+/**
+ * @typedef {object} SerializedCalendarDef One def as the cache note's JSON block stores it: plain JSON, instants as
+ *   ISO strings, the exdates as an array.
+ * @property {string} uid
+ * @property {string} title
+ * @property {string} description
+ * @property {string | null} location
+ * @property {string | null} url
+ * @property {string | null} conferenceUrl
+ * @property {SerializedIcsDate | null} start
+ * @property {SerializedIcsDate | null} end
+ * @property {Record<string, string> | null} rrule
+ * @property {string[]} exdates
+ * @property {string | null} recurrenceDay
+ * @property {string | null} tzUnresolved
+ * @property {true} [expanded]
+ */
+/** @typedef {{ id: string | null, name: string | null, color: number, updatedAt: string | null }} CachedFeed A feed entry of the cache, as read back. */
+
 /* ========================================================================== *
  * Calendar event cache (v0.5.0, v2 layout since v0.8.0) - the parsed defs
  * mirror into ONE vault file (the cache note under the planner folder) so
@@ -35,6 +60,7 @@ const CONFERENCE_URL_PATTERNS = [
 
 // ev needs only { location, description, url } - works for defs AND for the
 // expanded per-day events. Returns the clean URL or null.
+/** @param {{ conferenceUrl?: string | null, location?: string | null, description?: string | null, url?: string | null } | null | undefined} ev */
 function detectConferenceUrl(ev) {
   if (!ev) return null;
   // A meeting link the source stated as such (Graph's onlineMeeting.joinUrl)
@@ -51,6 +77,10 @@ function detectConferenceUrl(ev) {
   return null;
 }
 
+/**
+ * @param {IcsDate | null | undefined} x
+ * @returns {SerializedIcsDate | null}
+ */
 function serializeIcsDate(x) {
   if (!x) return null;
   return {
@@ -59,6 +89,10 @@ function serializeIcsDate(x) {
     instant: x.instant instanceof Date && !isNaN(x.instant) ? x.instant.toISOString() : null,
   };
 }
+/**
+ * @param {Partial<SerializedIcsDate> | null | undefined} x as read from the JSON, maybe malformed
+ * @returns {IcsDate | null}
+ */
 function reviveIcsDate(x) {
   if (!x || typeof x !== 'object') return null;
   return {
@@ -70,6 +104,10 @@ function reviveIcsDate(x) {
 
 // defs (from parseIcs) -> plain-JSON array. conferenceUrl is derived and
 // stored per def so the vault copy carries it explicitly for the AI team.
+/**
+ * @param {CalendarDef[] | null | undefined} defs
+ * @returns {SerializedCalendarDef[]}
+ */
 function serializeCalendarDefs(defs) {
   return (defs || []).map((def) => ({
     uid: def.uid,
@@ -92,10 +130,15 @@ function serializeCalendarDefs(defs) {
 
 // plain-JSON array -> defs identical (for expansion purposes) to parseIcs
 // output. Returns null when the payload is not an array; skips broken rows.
+/**
+ * @param {unknown} raw
+ * @returns {CalendarDef[] | null}
+ */
 function reviveCalendarDefs(raw) {
   if (!Array.isArray(raw)) return null;
+  /** @type {CalendarDef[]} */
   const out = [];
-  for (const d of raw) {
+  for (const d of /** @type {Array<Partial<SerializedCalendarDef> | null>} */ (raw)) {
     if (!d || typeof d !== 'object' || !d.start) continue;
     const start = reviveIcsDate(d.start);
     if (!start || (!start.allDay && !(start.instant instanceof Date && !isNaN(start.instant)))) continue;
@@ -120,7 +163,9 @@ function reviveCalendarDefs(raw) {
 
 // Defs grouped by the feed they carry, first-seen order. Untagged defs (a
 // def with no feed identity) form one group with a null id.
+/** @param {ReadonlyArray<CalendarDef | null | undefined> | null | undefined} defs */
 function groupDefsByFeed(defs) {
+  /** @type {Map<string | null, { id: string | null, name: string | null, color: number, defs: CalendarDef[] }>} */
   const groups = new Map();
   for (const d of defs || []) {
     if (!d) continue;
@@ -139,10 +184,15 @@ function groupDefsByFeed(defs) {
 // authority: a feed's name and colour come from the settings; defs of a
 // feed no longer enabled (or gone) are dropped; untagged defs (a 0.7.x
 // cache) belong to the first enabled feed when there is one, else nowhere.
+/**
+ * @param {ReadonlyArray<CalendarDef | null | undefined> | null | undefined} defs
+ * @param {CalendarFeed[] | null | undefined} feeds
+ */
 function adoptCacheDefs(defs, feeds) {
   const list = feeds || [];
   const byId = new Map(list.map((f) => [f.id, f]));
   const first = list[0] || null;
+  /** @type {CalendarDef[]} */
   const out = [];
   for (const d of defs || []) {
     if (!d) continue;
@@ -157,6 +207,12 @@ function adoptCacheDefs(defs, feeds) {
 // (each def tagged with its feed); `now` is injectable so tests are
 // deterministic; `feedMeta` maps a feed id to its last LIVE fetch time so a
 // feed kept from an earlier sync keeps its own, older, updated_at.
+/**
+ * @param {CalendarDef[]} defs
+ * @param {Date} now
+ * @param {string | null} [plannerFolder]
+ * @param {Record<string, string> | null} [feedMeta]
+ */
 function buildCalendarCacheContent(defs, now, plannerFolder, feedMeta) {
   const groups = groupDefsByFeed(defs);
   const feedsOut = groups.map((g) => ({
@@ -196,6 +252,7 @@ function buildCalendarCacheContent(defs, now, plannerFolder, feedMeta) {
     .concat(icsEventsForWeek(defs, addDays(w0, 7), 13))
     .concat(icsEventsForWeek(defs, addDays(w0, 14), 13))
     .filter((ev) => ev.day >= today && ev.day < addDays(today, 14));
+  /** @type {string | null} */
   let lastDay = null;
   for (const ev of events) {
     if (ev.day !== lastDay) {
@@ -225,19 +282,23 @@ function buildCalendarCacheContent(defs, now, plannerFolder, feedMeta) {
 // entry's id, name and colour. v1: a bare array, revived untagged (the
 // caller assigns it to a feed via adoptCacheDefs). `feeds` lists each
 // entry's id and its own updated_at.
+/** @param {string | null | undefined} text */
 function parseCalendarCache(text) {
   const m = /```json\s*\n([\s\S]*?)\n```/.exec(String(text || ''));
   if (!m) return null;
+  /** @type {{ feeds?: unknown } | unknown[] | null} */
   let raw;
-  try { raw = JSON.parse(m[1]); } catch { return null; }
+  try { raw = /** @type {{ feeds?: unknown } | unknown[] | null} */ (JSON.parse(m[1])); } catch { return null; }
   if (Array.isArray(raw)) {
     const defs = reviveCalendarDefs(raw);
     return defs ? { version: 1, defs, feeds: [] } : null;
   }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.feeds)) return null;
+  /** @type {CalendarDef[]} */
   const defs = [];
+  /** @type {CachedFeed[]} */
   const feeds = [];
-  for (const f of raw.feeds) {
+  for (const f of /** @type {Array<{ id?: string | number | null, name?: string | null, color?: unknown, updated_at?: unknown, defs?: unknown } | null>} */ (raw.feeds)) {
     if (!f || typeof f !== 'object') continue;
     const feed = {
       id: f.id != null ? String(f.id) : null,
@@ -258,6 +319,7 @@ function parseCalendarCache(text) {
 }
 
 // Cache file content -> revived defs (both layouts), or null when malformed.
+/** @param {string | null | undefined} text */
 function parseCalendarCacheContent(text) {
   const parsed = parseCalendarCache(text);
   return parsed ? parsed.defs : null;

@@ -1,4 +1,5 @@
 /* ICOR Planner: The plugin. */
+/** @typedef {import('./types/planner').Frontmatter} Frontmatter (also loads the shared types: the plugin's halves, JSON.parse) */
 import * as IcorKit from './icor-kit/index.ts';
 import { Plugin, Notice, TFile, TFolder, normalizePath, prepareFuzzySearch, closeOpenModals } from './obsidian.js';
 import {
@@ -110,9 +111,113 @@ import { agendaPlacement } from './context/daily-side.js';
  * The plugin
  * ========================================================================== */
 
+/* 2.0.4: the shapes the plugin holds, for the typed lint (JSDoc only; nothing here runs). */
+/** @typedef {import('./core/structure.js').PlannerSettings} PlannerSettings */
+/** @typedef {import('./model/items.js').PlannerItem} PlannerItem */
+/** @typedef {import('./model/completion.js').BoardItem} BoardItem */
+/** @typedef {import('./model/routines.js').Routine} Routine */
+/** @typedef {import('./model/habits.js').Habit} Habit */
+/** @typedef {import('./model/weeks.js').WeekModel} WeekModel */
+/** @typedef {import('./sources/ics.js').CalendarDef} CalendarDef */
+/** @typedef {import('./sources/ics.js').CalendarFeedStatus} CalendarFeedStatus */
+/** @typedef {import('./sources/results.js').SourceItem} SourceItem */
+/** @typedef {import('./sources/results.js').ConnectorResult} ConnectorResult */
+/** @typedef {import('./model/vault-index.js').Project} Project */
+/** @typedef {{ paths: string[], kinds: string[], day?: string }} PlannerChange What api.onChange listeners and icor-planner:changed hear. */
+/** @typedef {(detail: PlannerChange) => void} ChangeListener */
+/** @typedef {import('./core/secrets.js').SecretHolder} SecretHolder */
+/** @typedef {import('obsidian').WorkspaceLeaf} WorkspaceLeaf */
+/** @typedef {WorkspaceLeaf & { activeTime?: number }} LeafInternal A leaf with what Obsidian keeps on it unpublished: when it was last active. */
+/**
+ * @typedef {object} TabGroupInternal A sidebar's tab group as Obsidian keeps it (unpublished; each use is checked).
+ * @property {WorkspaceLeaf[]} children
+ * @property {number} [currentTab]
+ * @property {(leaf: WorkspaceLeaf) => void} [removeChild]
+ * @property {(index: number, leaf: WorkspaceLeaf) => void} [insertChild]
+ * @property {(leaf: WorkspaceLeaf) => void} [selectTab]
+ */
+/** @typedef {import('obsidian').WorkspaceSplit & TabGroupInternal} TabGroup */
+/** @typedef {import('./sources/outlook.js').OutlookError} OutlookError */
+/**
+ * @typedef {object} OutlookPending The one Outlook sign-in in flight: its PKCE verifier and state nonce, in memory only.
+ * @property {string} state
+ * @property {string} verifier
+ * @property {string} clientId
+ * @property {string} tenant
+ * @property {string} scopes
+ * @property {(() => void) | null} onDone
+ */
+/** @typedef {import('obsidian').TAbstractFile & { stat?: import('obsidian').FileStats }} FileWithStat A file or folder, with its stat when it is a file. */
+/** @typedef {import('./sources/results.js').TwoWayField} TwoWayField */
+/** @typedef {ReturnType<import('./model/vault-index.js').PlannerIndex['context']>} ApiContext The index's frozen context: every task with its linked note, the projects, the drafts. */
+/**
+ * @typedef {object} RoutineInput A routine to make: New routine's defaults, the API's spec (apiRoutineInput), checked by
+ *   validateRoutineInput before anything is written.
+ * @property {string} name
+ * @property {string} [type] morning, afternoon or evening
+ * @property {string} [start] HH:MM
+ * @property {string} [end] HH:MM
+ * @property {string[]} [weekdays]
+ * @property {string[]} [steps]
+ */
+/** @typedef {import('obsidian').TFile} TFile */
+/**
+ * @typedef {import('obsidian').App & { internalPlugins?: { getPluginById?: (id: string) => { instance?: { options?: { folder?: string } } } | null } }} AppWithCorePlugins
+ *   Obsidian's app with its core plugins, which obsidian.d.ts does not publish (each step is checked).
+ */
+/**
+ * @typedef {object} ManualItemOptions Where and how a task made here lands (Add a task, the API, a lane's add row).
+ * @property {string | null} [day]
+ * @property {string | null} [half]
+ * @property {number} [order]
+ * @property {number} [priority]
+ * @property {string} [due]
+ * @property {number} [duration]
+ * @property {string} [linkedNote]
+ * @property {string} [kind]
+ * @property {boolean} [weeklyGoal]
+ */
+/** @typedef {Record<string, import('./types/planner').FrontmatterValue>} ApiInput An object another plugin hands the API: plain values, each checked before it is read. */
+/**
+ * @typedef {object} ApiTaskPatch What api.setTask may change on a task (README, the Planner API); each field is
+ *   checked before it is written, and a field left out is left alone.
+ * @property {string | null} [kind] 'task' or 'speedy'
+ * @property {string | null} [plannedDay] YYYY-MM-DD, or null to unplan
+ * @property {string | null} [plannedHalf] 'am' or 'pm'
+ * @property {string | null} [speedyBlock] a block's id, name or start, or null to take it out
+ * @property {number | string | null} [durationMinutes]
+ * @property {string | null} [due] YYYY-MM-DD or null
+ * @property {string | null} [linkedNote]
+ * @property {boolean} [done]
+ * @property {string} [title]
+ */
+/** @typedef {string | { path?: string, id?: string } | null | undefined} ApiTaskKey A task as an API call names it: its path, its id, or an API task. */
+/**
+ * @typedef {object} SourceSyncStatus One task source's line after a sync (the tray and the settings read it).
+ * @property {boolean} ok
+ * @property {string | null} reason
+ * @property {string | null} message
+ * @property {string | null} hint
+ * @property {string | null} docUrl
+ * @property {string | null} warning
+ * @property {boolean} complete
+ * @property {number} count
+ * @property {string} at
+ */
+/**
+ * @typedef {object} CalendarStatus The calendar's line after a sync: all feeds together, and each feed's own.
+ * @property {boolean} ok
+ * @property {string | null} reason
+ * @property {string | null} message
+ * @property {string | null} warning
+ * @property {Record<string, CalendarFeedStatus>} perFeed
+ * @property {string} at
+ */
+
 /** Breaking changes, oldest first (ICOR kit 1.12.0, the update guard): each says what changes in plain words, names the
  *  files its migration touches (only those are backed up) and migrates only after the person's Continue. Empty: no
  *  release has broken anything yet. */
+/** @type {IcorKit.BreakingChange[]} */
 const BREAKING_CHANGES = [];
 
 class IcorPlannerPlugin extends Plugin {
@@ -154,7 +259,8 @@ class IcorPlannerPlugin extends Plugin {
     // 0.12.0: the backend is the one data.json names. The env file is read
     // only while it is the selected one; the store is feature-detected once.
     this.secretStorage = secretStorageUsable(this.app && this.app.secretStorage) ? this.app.secretStorage : null;
-    const loaded = (await this.loadData()) || {};
+    // data.json as it is on disk (Plugin.loadData answers `any`): every field is read through adoptSettings.
+    const loaded = (await /** @type {() => Promise<import('./core/secrets.js').StoredSettings | null>} */ (this.loadData)()) || {};
     // 0.17.0: the old default path (in a 2.x folder, which vaults no longer
     // have) is adopted as the new one; the store reads the old file for as
     // long as the new one is missing.
@@ -179,30 +285,43 @@ class IcorPlannerPlugin extends Plugin {
     // a refresh token Microsoft rotated inside a sync must reach disk before
     // the app closes. The sink calls this after such a write; hidden from
     // JSON and from every copy.
-    Object.defineProperty(this.settings, '_persist', { value: () => { this.persistSettings(); }, enumerable: false, configurable: true });
+    Object.defineProperty(this.settings, '_persist', { value: () => { void this.persistSettings(); }, enumerable: false, configurable: true });
     // _shadow: per-item last-synced baseline for the two-way fields. Lives in
     // data.json beside the settings; never shown in the settings UI.
     if (!this.settings._shadow || typeof this.settings._shadow !== 'object') this.settings._shadow = {};
+    /** @type {Map<string, number>} path -> the push check's timer */
     this._pushTimers = new Map();
     // path -> the file mtime this plugin's own sync run left there. Read by
     // the push check so a sync write is never mistaken for a local edit; see
     // the self-write suppression block above syncWriteIsOwn.
+    /** @type {Map<string, number>} */
     this._syncWrites = new Map();
     // `source:id` asked about during the current sync pass, so one absent
     // item costs one GET however many code paths look at it. Cleared at the
     // start of every sync (syncNow).
+    /** @type {Set<string>} */
     this._goneProbed = new Set();
+    /** @type {Routine[]} */
     this.routines = [];              // the parsed routine notes (refreshRoutines); render reads this
+    /** @type {Map<string, { mtime: number, routine: Routine }>} */
     this._routineCache = new Map();  // path -> { mtime, routine }: zero body reads when nothing changed
+    /** @type {Habit[]} */
     this.habits = [];                // the parsed habit notes (refreshHabits); render reads this
+    /** @type {Map<string, { stamp: string | null, habit: Habit }>} */
     this._habitCache = new Map();    // path -> { mtime, habit }: same rule
+    /** @type {CalendarDef[] | null} */
     this.calendarDefs = null;        // merged, deduplicated defs of every feed (mirrored to the cache note on healthy fetches)
+    /** @type {Record<string, CalendarDef[]>} */
     this.calendarDefsByFeed = {};    // feed id -> that feed's defs; a failed feed keeps its last entry
+    /** @type {Record<string, string>} */
     this.calendarFeedSyncedAt = {};  // feed id -> ISO time of its last LIVE fetch (per-feed updated_at in the cache)
     this.calendarStale = false;      // true while defs come from the vault cache, not a live fetch
+    /** @type {CalendarStatus | null} */
     this.calendarStatus = null;      // last calendar ConnectorResult status
+    /** @type {Record<string, SourceSyncStatus>} */
     this.syncStatus = {};            // source -> { ok, reason, message, count, at }
     this.syncing = false;
+    /** @type {string | null} */
     this.lastSyncAt = null;
     // One auto-reveal of the tray per session (trayRevealDecision).
     this._trayAutoRevealed = false;
@@ -217,6 +336,7 @@ class IcorPlannerPlugin extends Plugin {
     if (!this.settings.sourceProjectsSeen || typeof this.settings.sourceProjectsSeen !== 'object') this.settings.sourceProjectsSeen = {};
     // A task note opened anywhere opens as its task page (0.22.0), unless
     // it was asked for as a note ("Open as note") or the setting is off.
+    /** @type {WeakSet<import('obsidian').WorkspaceLeaf>} */
     this._noteLeaves = new WeakSet();
     this.registerEvent(this.app.workspace.on('file-open', () => this.syncTaskPages()));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.syncTaskPages()));
@@ -259,6 +379,7 @@ class IcorPlannerPlugin extends Plugin {
     // 1.2.0: plan a task by keyboard. Each acts on the task note that is
     // open, or the card that has the keyboard focus on the board or in the
     // tray (commandTaskPath); none is offered without one.
+    /** @type {(id: string, name: string, run: (path: string) => unknown, offered?: (path: string) => boolean) => import('obsidian').Command} */
     const taskCommand = (id, name, run, offered) => this.addCommand({
       id, name,
       checkCallback: (checking) => {
@@ -281,6 +402,7 @@ class IcorPlannerPlugin extends Plugin {
     // 1.12.0: G and L on a card, as commands (no default hotkeys).
     taskCommand('star-task', 'Make this task a Weekly Goal, or not', (path) => this.starTask(path));
     taskCommand('link-task', 'Link this task to a project or habit...', (path) => this.promptLink(path));
+    /** @type {(id: string, name: string, run: (view: PlannerBoardView) => unknown, offered?: (view: PlannerBoardView) => boolean) => import('obsidian').Command} */
     const boardCommand = (id, name, run, offered) => this.addCommand({
       id, name,
       checkCallback: (checking) => {
@@ -311,9 +433,10 @@ class IcorPlannerPlugin extends Plugin {
     taskCommand('move-speedy', 'Move this Speedy to a block...', (path) => new SpeedyBlockSuggestModal(this.app, this, path, (this.itemAt(path) || {}).plannedDay || todayStr()).open(), (path) => (this.itemAt(path) || {}).kind === 'speedy');
     // The card a command acts on is the one focused last; a click anywhere
     // that is not a card, a menu or a dialog lets go of it.
+    /** @type {{ path: string, el: HTMLElement | null, at: number } | null} */
     this._kbCard = null;
     this.registerDomEvent(document, 'pointerdown', (e) => {
-      const t = e.target;
+      const t = /** @type {Element | null} */ (e.target);
       if (t && typeof t.closest === 'function' && t.closest('.iplan-card, .menu, .modal-container, .prompt')) return;
       this._kbCard = null;
     }, true);
@@ -323,64 +446,64 @@ class IcorPlannerPlugin extends Plugin {
     // hide their task option when it is missing. Same note as Add a task.
     this.api = Object.freeze({
       version: PLANNER_API_VERSION,
-      addTask: (spec) => this.apiAddTask(spec),
+      addTask: (/** @type {ApiInput | null | undefined} */ spec) => this.apiAddTask(spec),
       // 1.2.0: the line as Add a task reads it, for a caller's own dialog.
-      parse: (text) => parseTaskLine(text, { today: todayStr(), splitHour: this.splitHour() }),
+      parse: (/** @type {string} */ text) => parseTaskLine(text, { today: todayStr(), splitHour: this.splitHour() }),
       // 1.3.0 (the suite contract of 2 Dec 2026). today() and week() read the
       // week note, so they resolve; the rest answer at once.
       today: () => this.apiToday(),
-      week: (iso) => this.apiWeek(iso),
-      projects: (opts) => this.apiProjects(opts),
-      projectTasks: (path) => this.apiProjectTasks(path),
-      events: (days) => apiEventsOf(this.calendarDefs, todayStr(), days, this.splitHour()),
-      setTask: (path, patch) => this.apiSetTask(path, patch),
+      week: (/** @type {string | null | undefined} */ iso) => this.apiWeek(iso),
+      projects: (/** @type {ApiInput | null | undefined} */ opts) => this.apiProjects(opts),
+      projectTasks: (/** @type {string} */ path) => this.apiProjectTasks(path),
+      events: (/** @type {unknown} */ days) => apiEventsOf(this.calendarDefs, todayStr(), days, this.splitHour()),
+      setTask: (/** @type {string} */ path, /** @type {ApiTaskPatch | null | undefined} */ patch) => this.apiSetTask(path, patch),
       // 1.4.0 (the suite's independence audit): open a Planner view, make a
       // habit, read one habit's streak.
-      open: (view) => this.apiOpen(view),
-      newHabit: (input) => this.apiNewHabit(input),
-      habit: (path) => this.apiHabit(path),
+      open: (/** @type {string | ApiInput | null | undefined} */ view) => this.apiOpen(view),
+      newHabit: (/** @type {ApiInput | null | undefined} */ input) => this.apiNewHabit(input),
+      habit: (/** @type {string} */ path) => this.apiHabit(path),
       // 1.4.1: a routine from a caller (ICOR Canvases turns a process-map
       // step into one), the same note as New routine.
-      addRoutine: (spec) => this.apiAddRoutine(spec),
+      addRoutine: (/** @type {ApiInput | null | undefined} */ spec) => this.apiAddRoutine(spec),
       // 1.6.0: a change event, so ICOR Canvases and ICOR Focus refresh when
       // a task, routine, habit or week note is created or changes:
       // onChange(cb) -> unsubscribe; cb({ paths, kinds }). The same detail
       // goes out as the workspace event "icor-planner:changed".
-      onChange: (cb) => this.apiOnChange(cb),
+      onChange: (/** @type {unknown} */ cb) => this.apiOnChange(cb),
       // 1.6.1: the day's shallow-work blocks ({ id, name, start, minutes,
       // kind }), the ones setTask's speedyBlock takes.
-      speedyBlocks: (day) => this.speedyBlocksOn(typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : todayStr())
+      speedyBlocks: (/** @type {unknown} */ day) => this.speedyBlocksOn(typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : todayStr())
         .map((b) => ({ id: b.id, name: b.name, start: b.start, minutes: b.minutes, kind: b.kind })),
       // 1.10.0: the projects of the connected apps that hold a task of
       // mine (from the last sync), linking one to a project note or making
       // a Draft project from it; the Projects field's search; linking a task.
       appProjects: () => this.apiAppProjects(),
-      linkAppProject: (source, id, projectPath) => this.linkAppProject(source, id, projectPath),
-      makeProjectFromApp: (source, id) => this.makeProjectFromApp(source, id),
-      searchTasks: (query, opts) => this.searchTasks(query, opts),
-      linkTask: (path, notePath) => this.linkTask(path, notePath),
+      linkAppProject: (/** @type {string} */ source, /** @type {string | number | null | undefined} */ id, /** @type {string} */ projectPath) => this.linkAppProject(source, id, projectPath),
+      makeProjectFromApp: (/** @type {string} */ source, /** @type {string | number | null | undefined} */ id) => this.makeProjectFromApp(source, id),
+      searchTasks: (/** @type {string} */ query, /** @type {ApiInput | null | undefined} */ opts) => this.searchTasks(query, opts),
+      linkTask: (/** @type {string} */ path, /** @type {string} */ notePath) => this.linkTask(path, notePath),
       // 1.13.0 (version "1.1", for ICOR Objects 1.9.0): a task's kind, as the
       // card's toggle sets it (setTask's `kind` does the same); the day's
       // Speedy buckets ({ id, name, time, minutes, kind }); a task into one.
-      setKind: (task, kind) => this.apiSetKind(task, kind),
-      speedyBuckets: (date) => this.apiSpeedyBuckets(date),
-      moveToBucket: (task, bucket, date) => this.apiMoveToBucket(task, bucket, date),
+      setKind: (/** @type {ApiTaskKey} */ task, /** @type {string} */ kind) => this.apiSetKind(task, kind),
+      speedyBuckets: (/** @type {unknown} */ date) => this.apiSpeedyBuckets(date),
+      moveToBucket: (/** @type {ApiTaskKey} */ task, /** @type {string | null | undefined} */ bucket, /** @type {unknown} */ date) => this.apiMoveToBucket(task, bucket, date),
       // 1.17.0 (version "1.2"): one day as the daily page's side draws it:
       // the Highlight, Not done this morning, Morning and Afternoon (tasks,
       // events and routines in order, Speedies on their routine), Left over,
       // Due, the load and the Weekly Goals count.
-      day: (date) => this.apiDay(date),
+      day: (/** @type {unknown} */ date) => this.apiDay(date),
       // 1.16.0: the Planner's place in ICOR Interface's App navigation (the
       // ICOR kit's nav contract): navItem() for the Planner row, navItem('projects')
       // for the Projects row: { meta, metaLabel, state, children, open(newTab) }.
-      navItem: (place) => this.apiNavItem(place),
+      navItem: (/** @type {unknown} */ place) => this.apiNavItem(place),
       // 1.25.0 (version "1.3", ICOR-83): a number that moves whenever anything the API answers may have changed, so a
       // caller can keep what it asked for until it moves. Cheap: no read of the vault.
       generation: () => this.apiGeneration(),
       // 2.0.3 (version "1.4", for ICOR Focus's editable details): a task with what may be changed on it, and the
       // Planner's own picker for one field ('status', 'due', 'plan', 'link') beside an element (src/interface/edit-api.js).
-      task: (path) => this.apiTask(path),
-      editTask: (path, field, at) => this.apiEditTask(path, field, at),
+      task: (/** @type {unknown} */ path) => this.apiTask(path),
+      editTask: (/** @type {unknown} */ path, /** @type {unknown} */ field, /** @type {unknown} */ at) => this.apiEditTask(path, field, at),
     });
     // 1.17.0: the Planner's part of the daily page's side (ICOR-64).
     this.setupContext();
@@ -409,11 +532,12 @@ class IcorPlannerPlugin extends Plugin {
     IcorKit.onKeyStoreChange(this.app, this, (ks) => this.adoptKeyStore(ks));
     this.app.workspace.onLayoutReady(() => {
       // 1.17.1: a tab of ours still asleep after a reload or an update says its name, not "icor-for-life-planner-…".
+      /** @param {Record<string, unknown>} st @returns {IcorKit.SleepingName | null} */
       const taskName = (st) => {
         const file = st && typeof st.path === 'string' ? this.app.vault.getAbstractFileByPath(st.path) : null;
         const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
         if (!(file instanceof TFile)) return st && typeof st.path === 'string' ? { title: titleFromBasename(st.path.replace(/^.*\//, '').replace(/\.md$/, '')), icon: PAGE_TYPES['planner-item'].icon } : null;
-        return { title: item ? item.title : titleFromBasename(file.basename), icon: (PAGE_TYPES[item && item.kind] || PAGE_TYPES['planner-item']).icon };
+        return { title: item ? item.title : titleFromBasename(file.basename), icon: (/** @type {Record<string, { icon: string } | undefined>} */ (PAGE_TYPES)[/** @type {string} null reads as the key "null": no page type */ (item && item.kind)] || PAGE_TYPES['planner-item']).icon };
       };
       IcorKit.nameSleepingTabs(this.app, {
         [BOARD_VIEW_TYPE]: { title: 'Planner', icon: 'calendar-range' },
@@ -424,9 +548,9 @@ class IcorPlannerPlugin extends Plugin {
       });
       // A renamed folder is found before anything reads or writes a path,
       // and a 2.x default follows a vault that has moved to the 3.0 folders.
-      this.adoptPlannerFolder();
-      this.adoptHabitsImportFolder();
-      this.ensureGitignore();
+      void this.adoptPlannerFolder();
+      void this.adoptHabitsImportFolder();
+      void this.ensureGitignore();
       // 1.12.4: the tray's tab in the sidebar stays pinned there.
       // 1.19.0: the Agenda, pinned and first in the right sidebar's tab row.
       for (const l of this.app.workspace.getLeavesOfType(TRAY_VIEW_TYPE)) {
@@ -440,12 +564,12 @@ class IcorPlannerPlugin extends Plugin {
         .then((ks) => this.adoptKeyStore(ks));
       // Instant calendar: rehydrate the last healthy fetch from the vault
       // cache (rendered pale + pulsing) before the live fetch replaces it.
-      this.loadCalendarCache();
+      void this.loadCalendarCache();
       // The routine and habit notes are read for their body, so they are
       // parsed once here and re-read only when one changes (the hook below).
       // 1.9.0: an old check-in log under <planner>/Habits is merged into its
       // habit note once, here (moveHabitLogs).
-      Promise.all([this.refreshRoutines(), this.refreshHabits()]).then(() => this.emitModelChanged())
+      void Promise.all([this.refreshRoutines(), this.refreshHabits()]).then(() => this.emitModelChanged())
         // The Agenda and Context have their data: skeleton out, rows in.
         .then(() => { this._sideReady = true; this.refreshDailySide(); })
         .then(() => this.moveHabitLogs())
@@ -457,7 +581,7 @@ class IcorPlannerPlugin extends Plugin {
       // First sync shortly after startup (never blocking plugin load), then on
       // the configured cadence.
       if (this.anySourceConfigured()) {
-        window.setTimeout(() => this.syncNow(false), 4000);
+        window.setTimeout(() => { void this.syncNow(false); }, 4000);
       }
       this.scheduleSync();
     });
@@ -465,28 +589,35 @@ class IcorPlannerPlugin extends Plugin {
     // Live re-render when anything under the planner folder changes (sync
     // writes, user edits, or the AI team moving an item by editing
     // frontmatter). The boundary is read at event time (this.paths()).
+    /** @param {import('obsidian').TAbstractFile | null | undefined} file */
     const inside = (file) => !!(file && this.paths().isInside(file.path));
     // The habit notes live under the folder since 0.10.0, so the one boundary
     // covers them. A habit note is never a planner item, so the push check
     // that fires for any note in the folder finds nothing to push for it.
+    /** @param {import('obsidian').TAbstractFile | null | undefined} file */
     const watched = (file) => inside(file);
     // A change under Routines/ or Habits/ re-reads that cache BEFORE the
     // views re-render, because steps and logs live in the note body, which
     // the metadata cache does not carry.
+    /** @param {string} path @returns {Promise<unknown>} */
     const settle = (path) => {
       if (this.paths().isRoutine(path)) return this.refreshRoutines();
       if (this.paths().isHabit(path)) return this.refreshHabits();
       return Promise.resolve();
     };
-    const notify = (file) => { if (watched(file)) settle(file.path).then(() => this.emitModelChanged(file.path)); };
+    /** @param {import('obsidian').TAbstractFile} file */
+    const notify = (file) => { if (watched(file)) void settle(file.path).then(() => this.emitModelChanged(file.path)); };
     // A habit is a My Life note (0.21.0), outside the planner folder: a
     // change to one, or to a note that was one, re-reads the habits.
+    /** @param {string} path */
     const wasHabit = (path) => (this.habits || []).some((h) => h.path === path);
+    /** @param {import('obsidian').TAbstractFile | null | undefined} file @returns {boolean} */
     const habitNote = (file) => !!file && !inside(file) && file.extension === 'md'
       && (wasHabit(file.path) || isHabitFrontmatter((this.app.metadataCache.getFileCache(file) || {}).frontmatter));
+    /** @param {import('obsidian').TAbstractFile} file @param {string} [oldPath] */
     const notifyHabit = (file, oldPath) => {
       if (habitNote(file) || (oldPath && wasHabit(oldPath))) {
-        this.refreshHabits().then(() => {
+        void this.refreshHabits().then(() => {
           if (file && file.path) this.emitModelChanged(file.path, 'habit');
           if (oldPath && oldPath !== (file && file.path)) this.emitModelChanged(oldPath, 'habit');
         });
@@ -510,7 +641,7 @@ class IcorPlannerPlugin extends Plugin {
       void this.nameAfterRename(file, oldPath);
       notifyHabit(file, oldPath);
       if (watched(file) || this.paths().isInside(oldPath)) {
-        Promise.all([settle(file.path), settle(oldPath)]).then(() => {
+        void Promise.all([settle(file.path), settle(oldPath)]).then(() => {
           this.emitModelChanged(file.path);
           this.emitModelChanged(oldPath, this.changeKindOf(oldPath) || this.changeKindOf(file.path));
         });
@@ -540,17 +671,21 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   /* ---- the secrets backend (0.12.0) ---- */
+  /** @param {string} path */
   envStoreFor(path) { return new EnvFileStore(this.app && this.app.vault ? this.app.vault.adapter : null, path); }
   // The vault for one backend and nothing else: no fallback.
+  /** @param {unknown} backend */
   vaultFor(backend) {
     return normalizeSecretsBackend(backend) === 'env-file' ? new SecretVault(null, this.envStore) : new SecretVault(this.secretStorage);
   }
   // Every place a secret can be, by backend name, for the settings tab's
   // status rows and the moves. data.json is a source only (never selected).
+  /** @returns {Record<string, SecretHolder | null | undefined>} */
   secretHolders() {
     return { 'secret-storage': this.secretStorage, 'env-file': this.envStore, 'data-json': dataJsonStore(this.settings) };
   }
   // Choosing a backend moves nothing: the tab offers a Move per key.
+  /** @param {unknown} backend */
   async setSecretsBackend(backend) {
     const b = normalizeSecretsBackend(backend);
     this.settings.secretsBackend = b;
@@ -559,6 +694,7 @@ class IcorPlannerPlugin extends Plugin {
     await this.saveSettings();
     if (b === 'env-file') await this.ensureGitignore();
   }
+  /** @param {string} path */
   async setEnvFilePath(path) {
     const n = normalizeEnvFilePath(path);
     if (!n.ok) return false;
@@ -583,7 +719,7 @@ class IcorPlannerPlugin extends Plugin {
     const frag = createFragment((f) => {
       f.createDiv({ text });
       const b = f.createEl('button', { text: 'Copy them there' });
-      b.addEventListener('click', () => { this.moveEnvFileFromLegacy(); });
+      b.addEventListener('click', () => { void this.moveEnvFileFromLegacy(); });
     });
     new Notice(frag, 30000);
   }
@@ -606,6 +742,7 @@ class IcorPlannerPlugin extends Plugin {
   }
   // Move the keys of the given slots from one backend into the selected
   // one. Returns how many keys moved; the values never appear anywhere.
+  /** @param {string} from @param {import('./core/secrets.js').SecretSlot[]} slots */
   async moveSecretsFrom(from, slots) {
     const holders = this.secretHolders();
     const to = this.secrets.backend;
@@ -628,11 +765,14 @@ class IcorPlannerPlugin extends Plugin {
    * Planner switches to it and moves its own keys there, so nothing it
    * needs is left behind. Serialised, and a second call for the same choice
    * does nothing. Resolves to how many keys moved. */
+  /** @param {IcorKit.KeyStore | null} ks @returns {Promise<number>} */
   adoptKeyStore(ks) {
     const run = () => this._adoptKeyStore(ks).catch((e) => { console.error('Planner: could not follow where keys are kept', e); return 0; });
+    /** @type {Promise<number> | undefined} */
     this._keyStoreChain = (this._keyStoreChain || Promise.resolve()).then(run, run);
     return this._keyStoreChain;
   }
+  /** @param {IcorKit.KeyStore | null} ks @returns {Promise<number>} */
   async _adoptKeyStore(ks) {
     if (!ks || (ks.where !== 'secret-storage' && ks.where !== 'env-file')) return 0;
     const where = normalizeSecretsBackend(ks.where);
@@ -677,7 +817,7 @@ class IcorPlannerPlugin extends Plugin {
   // ICOR for Life 3.0 folders (followHabitsImportFolder).
   async adoptHabitsImportFolder() {
     try {
-      const has = (p) => this.app.vault.getAbstractFileByPath(p) instanceof TFolder;
+      const has = (/** @type {string} */ p) => this.app.vault.getAbstractFileByPath(p) instanceof TFolder;
       await this.vaultSchema();
       const f = followHabitsImportFolder(this.settings.habitsImportFolder, has, this.schemaFolderOf('habit'));
       if (f.folder === this.settings.habitsImportFolder) return;
@@ -710,7 +850,7 @@ class IcorPlannerPlugin extends Plugin {
     if (this._shadowSaveTimer) {
       window.clearTimeout(this._shadowSaveTimer);
       this._shadowSaveTimer = null;
-      try { this.persistSettings(); } catch { /* the vault is going away either way */ }
+      try { void this.persistSettings(); } catch { /* the vault is going away either way */ }
     }
   }
 
@@ -730,8 +870,9 @@ class IcorPlannerPlugin extends Plugin {
   scheduleSync() {
     if (this._syncTimer) { window.clearInterval(this._syncTimer); this._syncTimer = null; }
     const minutes = Math.max(2, Number(this.settings.syncMinutes) || 10);
+    /** @type {number | null} */
     this._syncTimer = window.setInterval(() => {
-      if (this.anySourceConfigured()) this.syncNow(false);
+      if (this.anySourceConfigured()) void this.syncNow(false);
     }, minutes * 60000);
     this.registerInterval(this._syncTimer);
   }
@@ -742,6 +883,7 @@ class IcorPlannerPlugin extends Plugin {
   // midnight, a check every minute (a sleeping laptop misses timers), and
   // the window waking (focus, a tab shown again). Each asks checkDayChange.
   watchDay() {
+    /** @type {string | undefined} the local day the views were drawn on */
     this._dayNow = todayStr();
     const check = () => { this.checkDayChange(); };
     this.registerInterval(window.setInterval(check, 60000));
@@ -751,6 +893,7 @@ class IcorPlannerPlugin extends Plugin {
   }
   armMidnight() {
     if (this._midnightTimer) window.clearTimeout(this._midnightTimer);
+    /** @type {number | null} */
     this._midnightTimer = window.setTimeout(() => {
       this._midnightTimer = null;
       this.checkDayChange();
@@ -762,6 +905,7 @@ class IcorPlannerPlugin extends Plugin {
   // moves to the new today (boardStateAfterRollover), Do my Speedies too,
   // the Next strip is read again, and the other plugins hear
   // { paths: [], kinds: ["day"], day }. `now` is for a test's clock.
+  /** @param {string} [now] */
   checkDayChange(now) {
     const next = typeof now === 'string' && ISO_DAY_RE.test(now) ? now : todayStr();
     if (!this._dayNow) { this._dayNow = next; return false; }
@@ -779,7 +923,7 @@ class IcorPlannerPlugin extends Plugin {
     });
     ws.getLeavesOfType(PROJECTS_VIEW_TYPE).forEach((l) => { if (l.view instanceof PlannerProjectsView) l.view.scheduleRender(); });
     if (this._batchModal && this._batchModal.day === prev) { this._batchModal.day = next; this._batchModal.render(); }
-    for (const page of this._datedPages || []) { try { page.rollDay(prev, next); } catch (e) { void e; } }
+    for (const page of /** @type {import('./util/dates.js').DatedPageHost} */ (this)._datedPages || []) { try { page.rollDay(prev, next); } catch (e) { void e; } }
     this.updateNextBadge();
     const detail = { paths: [], kinds: ['day'], day: next };
     for (const cb of [...this.changeListeners()]) {
@@ -792,14 +936,16 @@ class IcorPlannerPlugin extends Plugin {
   // Debounced fan-out to both views. `path` (1.6.0) is the note that
   // changed, `kind` its kind when the path alone cannot say (a habit note in
   // My Life); a call with a path also tells the other plugins (onChange).
+  /** @param {string} [path] @param {string | null} [kind] */
   emitModelChanged(path, kind) {
     // 1.25.0: api.generation() moves at once, before the views and the listeners hear of it.
     this.touchApi();
     if (typeof path === 'string' && path) {
-      if (!this._changedPaths) this._changedPaths = new Map();
+      if (!this._changedPaths) this._changedPaths = /** @type {Map<string, string | null>} */ (new Map());
       if (kind || !this._changedPaths.has(path)) this._changedPaths.set(path, kind || null);
     }
     if (this._emitTimer) window.clearTimeout(this._emitTimer);
+    /** @type {number | null} */
     this._emitTimer = window.setTimeout(() => {
       const changed = this._changedPaths;
       this._changedPaths = null;
@@ -819,6 +965,7 @@ class IcorPlannerPlugin extends Plugin {
       });
       this.updateNextBadge();
       // 1.19.0: the Agenda drew above; Context's Planner parts draw again too.
+      /** @type {Map<string, ReturnType<IcorPlannerPlugin['sideModelFor']>> | null} the side's day models, per draw and minute */
       this._sideModels = null;
       this.refreshContextParts();
       if (changed && changed.size) this.fireChange([...changed.keys()], (p) => changed.get(p) || this.changeKindOf(p));
@@ -829,6 +976,7 @@ class IcorPlannerPlugin extends Plugin {
   // in the planner folder outside Routines, Habits and Weeks), a routine,
   // a habit (its note, where its check-ins are; an old log not merged yet),
   // a week note; null for anything else.
+  /** @param {string} path @returns {string | null} */
   changeKindOf(path) {
     const pp = this.paths();
     if (pp.isRoutine(path)) return 'routine';
@@ -845,6 +993,7 @@ class IcorPlannerPlugin extends Plugin {
   // Fired after the views have re-read, once the metadata cache has the
   // change, so a listener that calls api.projectTasks() sees it. One
   // listener that throws never stops the others.
+  /** @param {string[]} paths @param {(path: string) => string | null} kindOf @returns {PlannerChange | null} */
   fireChange(paths, kindOf) {
     const detail = plannerChangeOf(paths, kindOf);
     if (!detail.paths.length || !detail.kinds.length) return null;
@@ -855,13 +1004,15 @@ class IcorPlannerPlugin extends Plugin {
     return detail;
   }
 
+  /** @returns {Set<ChangeListener>} */
   changeListeners() {
-    if (!this._changeListeners) this._changeListeners = new Set();
+    if (!this._changeListeners) this._changeListeners = /** @type {Set<ChangeListener>} */ (new Set());
     return this._changeListeners;
   }
 
   // api.onChange(cb): cb(detail) after each change; returns the function
   // that stops it. A caller unsubscribes in its own onunload.
+  /** @param {unknown} cb */
   apiOnChange(cb) {
     if (typeof cb !== 'function') throw new Error('ICOR Planner: onChange needs a function.');
     const set = this.changeListeners();
@@ -938,9 +1089,10 @@ class IcorPlannerPlugin extends Plugin {
   // Debounced so a manual sync right after the scheduled one writes once.
   scheduleCalendarCacheWrite() {
     if (this._cacheWriteTimer) window.clearTimeout(this._cacheWriteTimer);
+    /** @type {number | null} */
     this._cacheWriteTimer = window.setTimeout(() => {
       this._cacheWriteTimer = null;
-      this.writeCalendarCache();
+      void this.writeCalendarCache();
     }, 2000);
   }
 
@@ -1009,10 +1161,11 @@ class IcorPlannerPlugin extends Plugin {
       el.appendChild(live);
       btn.addEventListener('click', () => {
         if (this._badgeConfUrl) window.open(this._badgeConfUrl, '_external');
-        else this.openBoard();
+        else void this.openBoard();
       });
       this._badgeEl = el;
       this._badgeParts = { btn, count, title, join, live };
+      /** @type {string | null} the Next strip's last spoken entry */
       this._badgeKey = null;
       if (!this._badgeLayoutHooked) {
         this._badgeLayoutHooked = true;
@@ -1070,8 +1223,10 @@ class IcorPlannerPlugin extends Plugin {
 
   // Single re-arming timer: 30s cadence normally, 1s once the label reads
   // M:SS. Cleared on unload via removeNextBadge.
+  /** @param {number} ms */
   _armBadgeTick(ms) {
     if (this._badgeTimer != null) window.clearTimeout(this._badgeTimer);
+    /** @type {number | null} */
     this._badgeTimer = window.setTimeout(() => {
       this._badgeTimer = null;
       this.updateNextBadge();
@@ -1112,16 +1267,19 @@ class IcorPlannerPlugin extends Plugin {
 
   // A card's click: the task (or the routine, or a habit's check-ins) as a
   // dialog over the board.
+  /** @param {string} path */
   openTask(path) {
     new TaskDetailModal(this.app, this, path).open();
   }
 
   // The page a planner note opens as, by its type (0.23.0).
+  /** @param {string} path @returns {keyof typeof PAGE_TYPES} */
   pageKindAt(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     const fm = file instanceof TFile ? (this.app.metadataCache.getFileCache(file) || {}).frontmatter : null;
     return pageKindOf(fm) || 'planner-item';
   }
+  /** @param {string} path */
   pageDetailFor(path) { return PAGE_TYPES[this.pageKindAt(path)].detail(); }
 
   // Once per start: routine notes written before 0.23.0 get the blank line
@@ -1145,14 +1303,16 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // The dialog's "full size": the same page in a tab of its own.
+  /** @param {string} path */
   async openTaskTab(path) {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path }, active: true });
-    this.app.workspace.revealLeaf(leaf);
+    void this.app.workspace.revealLeaf(leaf);
   }
 
   // The plain note, frontmatter and all, for the times the page is not
   // what is wanted. Marked so the task-page switch below leaves it be.
+  /** @param {string} path */
   async openTaskNote(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
@@ -1167,16 +1327,17 @@ class IcorPlannerPlugin extends Plugin {
   // the change has settled; a tab already showing the page is left alone.
   syncTaskPages() {
     if (!this.settings.taskPages || this._taskPageTimer) return;
+    /** @type {number | null} */
     this._taskPageTimer = window.setTimeout(() => {
       this._taskPageTimer = null;
       for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
         if (this._noteLeaves.has(leaf)) continue;
-        const file = leaf.view && leaf.view.file;
+        const file = leaf.view && /** @type {import('obsidian').MarkdownView} */ (leaf.view).file;
         if (!(file instanceof TFile) || !this.paths().isInside(file.path)) continue;
         const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter;
         if (!pageKindOf(fm)) continue;
         const active = leaf === this.app.workspace.getMostRecentLeaf();
-        leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path: file.path }, active });
+        void leaf.setViewState({ type: TASK_VIEW_TYPE, state: { path: file.path }, active });
       }
     }, 0);
   }
@@ -1184,6 +1345,7 @@ class IcorPlannerPlugin extends Plugin {
   // The task's description: the note's body, below its frontmatter. A
   // person-made write, so the sync stamp goes first (setItemField's rule),
   // and a synced task's push check sees the change.
+  /** @param {string} path @param {string} text */
   async setItemBody(path, text) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
@@ -1194,10 +1356,12 @@ class IcorPlannerPlugin extends Plugin {
   // 1.23.3 (validation week 2, m6): the Planner's one main-area tab. Week, Day, Today and Projects share it (the
   // switch at the top), so a visit reuses it: the active Planner tab, else the most recent one of `type`, else the
   // most recent of the other; null when there is none (the caller opens one new tab). Sidebar leaves never count.
+  /** @param {string} type @returns {WorkspaceLeaf | null} */
   plannerTab(type) {
     const ws = this.app.workspace;
+    /** @param {WorkspaceLeaf | null} l */
     const main = (l) => l && typeof l.getRoot === 'function' ? l.getRoot() === ws.rootSplit : true;
-    const recent = (t) => ws.getLeavesOfType(t).filter(main).sort((a, b) => (b.activeTime || 0) - (a.activeTime || 0))[0] || null;
+    const recent = (/** @type {string} */ t) => /** @type {LeafInternal[]} */ (ws.getLeavesOfType(t).filter(main)).sort((a, b) => (b.activeTime || 0) - (a.activeTime || 0))[0] || null;
     return plannerTabPick({
       active: ws.activeLeaf && main(ws.activeLeaf) ? ws.activeLeaf : null,
       activeType: ws.activeLeaf && ws.activeLeaf.view && typeof ws.activeLeaf.view.getViewType === 'function' ? ws.activeLeaf.view.getViewType() : null,
@@ -1207,13 +1371,14 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // `opts.from`: the leaf the command was run from (else the active one), for the keyboard's hold (landOnBoardLeaf).
+  /** @param {{ from?: WorkspaceLeaf | null }} [opts] */
   async openBoard(opts) {
     const fromLeaf = (opts && opts.from) || this.app.workspace.activeLeaf || null;
     const found = this.plannerTab(BOARD_VIEW_TYPE);
     const leaf = found || this.app.workspace.getLeaf('tab');
     const isBoard = !!(found && found.view && typeof found.view.getViewType === 'function' && found.view.getViewType() === BOARD_VIEW_TYPE);
     if (!isBoard) await leaf.setViewState({ type: BOARD_VIEW_TYPE, active: true });
-    this.app.workspace.revealLeaf(leaf);
+    void this.app.workspace.revealLeaf(leaf);
     // 1.12.0: the tray is inside the Planner's view now; no sidebar tray
     // is revealed beside it (autoRevealTray stays for the command).
     // Focus belongs on the board the user just asked for, never on the tray we
@@ -1225,6 +1390,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // 1.23.6 (ICOR-79): the keyboard onto the board's card (boardLandingEl), held there a moment (holdBoardLanding);
   // `fromLeaf` taking it back while held counts as lost.
+  /** @param {WorkspaceLeaf | null} leaf @param {WorkspaceLeaf | null} fromLeaf */
   async landOnBoardLeaf(leaf, fromLeaf) {
     if (!leaf) return;
     if (typeof leaf.loadIfDeferred === 'function') { try { await leaf.loadIfDeferred(); } catch { /* an older Obsidian has no deferred views */ } }
@@ -1263,11 +1429,12 @@ class IcorPlannerPlugin extends Plugin {
   // Agenda, first in the right sidebar's tab row (agendaPlacement): once a
   // session it is made again at index 0 with the same state, else moved
   // there. The tab that was showing stays showing. Returns the Agenda's leaf.
+  /** @param {WorkspaceLeaf} leaf @returns {Promise<WorkspaceLeaf>} */
   async pinTray(leaf) {
     if (!leaf) return leaf;
     const ws = this.app.workspace;
     try {
-      const p = leaf.parent;
+      const p = /** @type {TabGroup} */ (leaf.parent);
       const index = p && Array.isArray(p.children) ? p.children.indexOf(leaf) : -1;
       const plan = agendaPlacement({
         pinned: !!leaf.pinned, index,
@@ -1303,11 +1470,11 @@ class IcorPlannerPlugin extends Plugin {
   // when no Context tab exists and some plugin of the suite offers it. Never a second tab of either; a member who closes
   // them afterwards keeps them closed. The Agenda shows when it was just made.
   async ensureSideTabs() {
-    const app = this.app;
+    const app = /** @type {import('obsidian').App & { viewRegistry?: { viewByType?: Record<string, unknown> } }} */ (this.app);
     const ws = app.workspace;
     try {
-      const seen = (k) => typeof app.loadLocalStorage === 'function' && app.loadLocalStorage(k) === '1';
-      const mark = (k) => { if (typeof app.saveLocalStorage === 'function') app.saveLocalStorage(k, '1'); };
+      const seen = (/** @type {string} */ k) => typeof app.loadLocalStorage === 'function' && app.loadLocalStorage(k) === '1';
+      const mark = (/** @type {string} */ k) => { if (typeof app.saveLocalStorage === 'function') app.saveLocalStorage(k, '1'); };
       // Two steps, each once: the Agenda (SIDE_TABS_KEY), then Context beside it (CONTEXT_TAB_KEY), which waits for a
       // start where some plugin offers Context; a member who closes either keeps it closed.
       const agendaDone = seen(SIDE_TABS_KEY);
@@ -1316,7 +1483,7 @@ class IcorPlannerPlugin extends Plugin {
       const had = ws.getLeavesOfType(TRAY_VIEW_TYPE)[0] || null;
       const agenda = had || (agendaDone ? null : await this.openTray(false));
       if (!agenda || !agenda.parent || (agenda.getRoot && agenda.getRoot() !== ws.rightSplit)) return;
-      const p = agenda.parent;
+      const p = /** @type {TabGroup} */ (agenda.parent);
       const registered = !!(app.viewRegistry && app.viewRegistry.viewByType && app.viewRegistry.viewByType[CONTEXT_VIEW]);
       const ctx = ws.getLeavesOfType(CONTEXT_VIEW)[0] || null;
       const shown = typeof p.currentTab === 'number' ? p.children[p.currentTab] : null;
@@ -1336,15 +1503,17 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // The week a Planner tab shows: the one in front, else the one used last; null with none open (1.23.0).
+  /** @returns {string | null} */
   weekShownLast() {
     const ws = this.app.workspace;
     const front = ws.getActiveViewOfType(PlannerBoardView);
     if (front && front.weekStart) return front.weekStart;
-    const leaves = ws.getLeavesOfType(BOARD_VIEW_TYPE).slice().sort((a, b) => (b.activeTime || 0) - (a.activeTime || 0));
-    const v = leaves.length ? leaves[0].view : null;
+    const leaves = /** @type {LeafInternal[]} */ (ws.getLeavesOfType(BOARD_VIEW_TYPE).slice()).sort((a, b) => (b.activeTime || 0) - (a.activeTime || 0));
+    const v = leaves.length ? /** @type {PlannerBoardView} */ (leaves[0].view) : null;
     return v && v.weekStart ? v.weekStart : null;
   }
 
+  /** @param {boolean} reveal @returns {Promise<WorkspaceLeaf | null>} */
   async openTray(reveal) {
     const ws = this.app.workspace;
     let leaves = ws.getLeavesOfType(TRAY_VIEW_TYPE);
@@ -1356,7 +1525,7 @@ class IcorPlannerPlugin extends Plugin {
     }
     let leaf = leaves[0];
     if (!leaf.getRoot || leaf.getRoot() === ws.rightSplit) leaf = await this.pinTray(leaf);
-    if (reveal) ws.revealLeaf(leaf);
+    if (reveal) void ws.revealLeaf(leaf);
     return leaf;
   }
 
@@ -1369,6 +1538,7 @@ class IcorPlannerPlugin extends Plugin {
   // (Todoist, ClickUp, Email, Outlook, Routines, Habits), so a member who
   // added one task by hand found six empty folders. Parents first, so a
   // planner folder that is not there yet comes with it.
+  /** @param {string} path */
   async ensureFolder(path) {
     const target = path ? normalizePath(path) : null;
     if (!target) return;
@@ -1386,6 +1556,7 @@ class IcorPlannerPlugin extends Plugin {
     await this.ensureFolder(this.paths().root);
   }
 
+  /** @param {boolean} manual */
   async syncNow(manual) {
     if (this.syncing) { if (manual) new Notice('Planner sync already running.'); return; }
     this.syncing = true;
@@ -1398,7 +1569,7 @@ class IcorPlannerPlugin extends Plugin {
       const s = this.withSecrets();
       // Every task connector starts at once, in registry order; results are
       // awaited and applied in that same order.
-      const runs = SYNCED_SOURCES.map((k) => [k, CONNECTORS[k].fetchOpen(s)]);
+      const runs = SYNCED_SOURCES.map((k) => /** @type {[string, Promise<ConnectorResult>]} */ ([k, CONNECTORS[k].fetchOpen(s)]));
       for (const [source, promise] of runs) {
         const result = await promise;
         this.syncStatus[source] = {
@@ -1462,6 +1633,7 @@ class IcorPlannerPlugin extends Plugin {
   // v0.2.0: per item, the two-way fields go through threeWayMerge against the
   // stored shadow - local edits push, source edits pull, source wins conflicts.
   // Failed pushes keep the old baseline so the next sync retries them.
+  /** @param {string} source @param {ConnectorResult} result */
   async upsertSource(source, result) {
     const items = (result && result.items) || [];
     // What question this answer answered (ClickUp's filter today, nothing
@@ -1481,6 +1653,7 @@ class IcorPlannerPlugin extends Plugin {
     if (result && result.todoistUserId) this.settings.todoistUserId = String(result.todoistUserId);
     const s = this.withSecrets(); // shallow: s._shadow is the live map
     const allItems = collectItems(this.app, this.paths().root);
+    /** @type {Map<string, PlannerItem>} */
     const existing = new Map(); // external id -> item
     for (const it of allItems) {
       if (it.source === source) existing.set(it.id, it);
@@ -1498,7 +1671,7 @@ class IcorPlannerPlugin extends Plugin {
       // `external_id` is the identity the plugin reads; the id in the
       // filename is display, and renaming a note would churn Sync, links and
       // the cache for no gain (Flint, 2026-09-17, Q3).
-      await this.app.fileManager.processFrontMatter(r.prior.file, (fm) => { fm.external_id = String(r.to); });
+      await this.app.fileManager.processFrontMatter(r.prior.file, (/** @type {Frontmatter} */ fm) => { fm.external_id = String(r.to); });
       this.markSyncWrite(r.prior.file);
       s._shadow[newKey] = Object.assign({}, s._shadow[oldKey] || {});
       delete s._shadow[oldKey];
@@ -1508,7 +1681,9 @@ class IcorPlannerPlugin extends Plugin {
       existing.delete(r.from);
       existing.set(r.to, r.prior);
     }
+    /** @type {string[]} */
     const advancedParents = [];
+    /** @type {Set<string>} */
     const openIds = new Set();
     // 1.10.0: open tasks that are not yours by the rule (taskOwnership) are
     // not brought in; one already here is left exactly as it is, so its id
@@ -1546,7 +1721,7 @@ class IcorPlannerPlugin extends Plugin {
       if (kept && kept.description) {
         // Not kept, not overwritten: the item waits for the next sync.
         try { await this.keepMemberWords(prior.file, kept.description, source); }
-        catch (e) { new Notice(`Planner: ${e.message}`); continue; }
+        catch (e) { const err = /** @type {Error} */ (e); new Notice(`Planner: ${err.message}`); continue; }
       }
       // A write that answers "no such task" is the source telling us the
       // mirror is stale. Trash the note and move on: there is nothing to
@@ -1557,10 +1732,11 @@ class IcorPlannerPlugin extends Plugin {
           await CONNECTORS[source].pushFields(s, t, pushes);
           new Notice(`Planner: pushed ${Object.keys(pushes).join(', ')} to ${SOURCES[source].label}.`);
         } catch (e) {
-          if (isGoneError(e)) gone = true;
+          const err = /** @type {Error} */ (e);
+          if (isGoneError(err)) gone = true;
           else {
-            new Notice(`Planner: ${SOURCES[source].label} push failed (${e.message}). Will retry.`);
-            for (const f of Object.keys(pushes)) {
+            new Notice(`Planner: ${SOURCES[source].label} push failed (${err.message}). Will retry.`);
+            for (const f of /** @type {TwoWayField[]} */ (Object.keys(pushes))) {
               finals[f] = localVals[f];
               nextShadow[f] = shadow ? shadow[f] : sourceVals[f];
             }
@@ -1584,8 +1760,9 @@ class IcorPlannerPlugin extends Plugin {
           await this.applyDoneOnSource(prior, true);
           nextShadow.done = true;
         } catch (e) {
-          if (isGoneError(e)) { await this.removeGoneItem(source, prior); trashed += 1; continue; }
-          new Notice(`Planner: ${SOURCES[source].label} close failed (${e.message}). Will retry.`);
+          const err = /** @type {Error} */ (e);
+          if (isGoneError(err)) { await this.removeGoneItem(source, prior); trashed += 1; continue; }
+          new Notice(`Planner: ${SOURCES[source].label} close failed (${err.message}). Will retry.`);
         }
       }
       if (nextShadow.done && shadow && shadow.doneAt) nextShadow.doneAt = shadow.doneAt;
@@ -1609,7 +1786,7 @@ class IcorPlannerPlugin extends Plugin {
     for (const key of advancedParents) {
       for (const child of index.childrenOf.get(key) || []) {
         if (!openIds.has(child.id) || !child.doneLocal || !child.file) continue;
-        await this.app.fileManager.processFrontMatter(child.file, (fm) => { setLocalDone(fm, false); });
+        await this.app.fileManager.processFrontMatter(child.file, (/** @type {Frontmatter} */ fm) => { setLocalDone(fm, false); });
         this.markSyncWrite(child.file);
         const ck = `${source}:${child.id}`;
         if (s._shadow[ck]) s._shadow[ck].done = false;
@@ -1643,6 +1820,7 @@ class IcorPlannerPlugin extends Plugin {
     // the rule needs them told apart: the notes are a mirror, so a deleted
     // task takes its note with it. One bounded GET per absent id answers it;
     // anything short of a clear "no such task" keeps the old completion path.
+    /** @type {Set<string>} */
     const openThere = new Set();
     const goneIds = await this.probeGoneIds(source, stale, undefined, openThere);
     for (const it of stale) {
@@ -1657,7 +1835,7 @@ class IcorPlannerPlugin extends Plugin {
       s._shadow[key] = Object.assign({}, s._shadow[key] || {
         due: it.due, priority: it.priority, description: '',
       }, { done: true, doneAt: nowMs });
-      await this.app.fileManager.processFrontMatter(it.file, (fm) => {
+      await this.app.fileManager.processFrontMatter(it.file, (/** @type {Frontmatter} */ fm) => {
         fm.status = 'done';
         // The source closed it, so the card is CHECKED here, not merely
         // struck by its status. Leaving `done_local` false left the note in
@@ -1710,10 +1888,11 @@ class IcorPlannerPlugin extends Plugin {
           await this.applyDoneOnSource(it, false);
           s._shadow[key] = Object.assign({}, s._shadow[key] || { due: it.due, priority: it.priority, description: '' }, { done: false });
         } catch (e) {
+          const err = /** @type {Error} */ (e);
           // A retry aimed at a task that is not there any more is not a
           // failure to report, it is the mirror catching up.
-          if (isGoneError(e)) { await this.removeGoneItem(source, it); trashed += 1; continue; }
-          new Notice(`Planner: ${SOURCES[source].label} reopen failed (${e.message}). Will retry.`);
+          if (isGoneError(err)) { await this.removeGoneItem(source, it); trashed += 1; continue; }
+          new Notice(`Planner: ${SOURCES[source].label} reopen failed (${err.message}). Will retry.`);
         }
       }
     }
@@ -1726,6 +1905,7 @@ class IcorPlannerPlugin extends Plugin {
     }
   }
 
+  /** @param {import('obsidian').TFile} file @returns {Promise<string>} */
   async readBody(file) {
     try {
       const content = await this.app.vault.cachedRead(file);
@@ -1745,6 +1925,7 @@ class IcorPlannerPlugin extends Plugin {
   // the maintainer's ruling). A deletion the member asked for still obeys their
   // setting; this one was not asked for here. The same method serves both discoveries: a probe during reconcile,
   // and a write that came back 404.
+  /** @param {string} source @param {PlannerItem} item */
   async removeGoneItem(source, item) {
     const key = `${source}:${item.id}`;
     delete this.settings._shadow[key];
@@ -1759,7 +1940,12 @@ class IcorPlannerPlugin extends Plugin {
   // One confirming GET per absent id, bounded and asked once per sync.
   // Returns the set of ids the source says are gone; ids the source says are
   // still open go into `stillOpen` when the caller passes one.
+  /**
+   * @param {string} source @param {PlannerItem[]} items @param {Record<string, unknown>} [deps]
+   * @param {Set<string>} [stillOpen] @returns {Promise<Set<string>>}
+   */
   async probeGoneIds(source, items, deps, stillOpen) {
+    /** @type {Set<string>} */
     const gone = new Set();
     if (!canProbeGone(source)) return gone;
     // syncNow resets this at the top of every pass; an upsert driven from
@@ -1783,6 +1969,7 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // The one place a completion crosses to the source. Throws on failure.
+  /** @param {PlannerItem} item @param {boolean} closed */
   async applyDoneOnSource(item, closed) {
     const c = CONNECTORS[item.source];
     if (!c || !c.setClosed) return; // manual: nowhere to write
@@ -1800,6 +1987,7 @@ class IcorPlannerPlugin extends Plugin {
   // What a connector may take beyond the resolved settings: here, the weeks
   // the board shows, so the Outlook calendar window covers them.
   connectorDeps() {
+    /** @type {string[]} */
     const weeks = [];
     this.app.workspace.getLeavesOfType(BOARD_VIEW_TYPE).forEach((l) => {
       if (l.view instanceof PlannerBoardView && l.view.weekStart) weeks.push(l.view.weekStart);
@@ -1807,6 +1995,7 @@ class IcorPlannerPlugin extends Plugin {
     return { visibleWeekStarts: weeks };
   }
 
+  /** @param {{ write?: boolean, onDone?: () => void }} [opts] */
   async outlookSignIn(opts) {
     const o = opts || {};
     const clientId = trimmed(this.settings.outlookClientId);
@@ -1819,8 +2008,10 @@ class IcorPlannerPlugin extends Plugin {
     const { verifier, challenge } = await pkcePair();
     const state = randomState();
     const url = authorizeUrl({ clientId, tenant, scopes, redirectUri: OUTLOOK_REDIRECT_URI, state, challenge });
+    /** @type {OutlookPending | null} */
     this._outlookPending = { state, verifier, clientId, tenant, scopes, onDone: typeof o.onDone === 'function' ? o.onDone : null };
     if (this._outlookModal) this._outlookModal.close();
+    /** @type {OutlookSignInModal | null} */
     this._outlookModal = new OutlookSignInModal(this.app, this, { url });
     this._outlookModal.open();
     window.open(url, '_external');
@@ -1829,6 +2020,7 @@ class IcorPlannerPlugin extends Plugin {
   // The protocol handler's target. `params` is what Obsidian parsed off the
   // obsidian:// URL: code and state on success, error and error_description
   // when Microsoft declined.
+  /** @param {Record<string, string>} params */
   async outlookAuthCallback(params) {
     const pending = this._outlookPending;
     const modal = this._outlookModal;
@@ -1847,7 +2039,8 @@ class IcorPlannerPlugin extends Plugin {
       });
       await this.outlookFinishSignIn(tokens, pending);
     } catch (e) {
-      const text = `Outlook sign-in failed: ${(e && e.message) || e}${e && e.hint ? ` ${e.hint}` : ''}`;
+      const err = /** @type {OutlookError} */ (e);
+      const text = `Outlook sign-in failed: ${(err && err.message) || err}${err && err.hint ? ` ${err.hint}` : ''}`;
       if (modal) modal.setStatus(text, true);
       new Notice(text, 12000);
     }
@@ -1869,13 +2062,15 @@ class IcorPlannerPlugin extends Plugin {
       this._outlookPending = null;
       await this.outlookFinishSignIn(tokens, pending);
     } catch (e) {
-      if (e && e.reason === 'cancelled') return;
-      const text = `Outlook sign-in failed: ${(e && e.message) || e}${e && e.hint ? ` ${e.hint}` : ''}`;
+      const err = /** @type {OutlookError} */ (e);
+      if (err && err.reason === 'cancelled') return;
+      const text = `Outlook sign-in failed: ${(err && err.message) || err}${err && err.hint ? ` ${err.hint}` : ''}`;
       if (!modal.closed) modal.setStatus(text, true);
       new Notice(text, 12000);
     }
   }
 
+  /** @param {import('./sources/outlook.js').OutlookTokenReply} tokens @param {OutlookPending | null} pending */
   async outlookFinishSignIn(tokens, pending) {
     const sink = { live: this.settings, vault: this.secrets };
     saveOutlookTokens(sink, tokens);
@@ -1892,7 +2087,7 @@ class IcorPlannerPlugin extends Plugin {
     if (this._outlookModal) { this._outlookModal.close(); this._outlookModal = null; }
     new Notice(`Planner: signed in to Outlook${account ? ` as ${account}` : ''}.`);
     if (pending && pending.onDone) pending.onDone();
-    this.syncNow(false);
+    void this.syncNow(false);
   }
 
   // Sign-out clears the four vault keys and the granted scopes. The notes
@@ -1917,25 +2112,28 @@ class IcorPlannerPlugin extends Plugin {
   /* The source changed a task's description while the member had written in
    * its note. The note follows the source (it is a mirror); the member's
    * words go to a note beside it first, and a notice says where. */
+  /** @param {import('obsidian').TFile} file @param {string} words @param {string} source */
   async keepMemberWords(file, words, source) {
     try {
       const slash = file.path.lastIndexOf('/');
       const dir = slash >= 0 ? file.path.slice(0, slash) : '';
       const day = new Date().toISOString().slice(0, 10);
-      const taken = (name) => !!this.app.vault.getAbstractFileByPath(normalizePath(dir ? `${dir}/${name}` : name));
+      const taken = (/** @type {string} */ name) => !!this.app.vault.getAbstractFileByPath(normalizePath(dir ? `${dir}/${name}` : name));
       const name = keptNoteName(file.basename, day, taken);
       const path = normalizePath(dir ? `${dir}/${name}` : name);
       await this.app.vault.create(path, keptNoteText(file.basename, new Date().toISOString(), words));
       new Notice(`Planner: "${file.basename}" changed in ${SOURCES[source] ? SOURCES[source].label : source} while you were writing in it. Your words are kept in "${name.replace(/\.md$/, '')}".`);
     } catch (e) {
+      const err = /** @type {Error} */ (e);
       /* If the copy cannot be written, the note is not overwritten either. */
-      throw new Error(`could not keep your words from "${file.basename}" (${e.message}); the note was left as it is`);
+      throw new Error(`could not keep your words from "${file.basename}" (${err.message}); the note was left as it is`);
     }
   }
 
+  /** @param {import('obsidian').TAbstractFile | string | null | undefined} fileOrPath */
   markSyncWrite(fileOrPath) {
     if (!fileOrPath || !this._syncWrites) return;
-    const file = typeof fileOrPath === 'string' ? this.app.vault.getAbstractFileByPath(fileOrPath) : fileOrPath;
+    const file = /** @type {FileWithStat | null} */ (typeof fileOrPath === 'string' ? this.app.vault.getAbstractFileByPath(fileOrPath) : fileOrPath);
     if (!file || !file.path) return;
     const mtime = file.stat ? Number(file.stat.mtime) : NaN;
     // No stat, no signal: leave no stamp rather than a false one.
@@ -1951,11 +2149,13 @@ class IcorPlannerPlugin extends Plugin {
 
   // The person's own action on a note the sync just wrote: the stamp goes,
   // so the push check treats the next event as what it is.
+  /** @param {string} path */
   clearSyncWrite(path) { if (this._syncWrites) this._syncWrites.delete(path); }
 
+  /** @param {string} path */
   isSyncWrite(path) {
     if (!this._syncWrites || !this._syncWrites.has(path)) return false;
-    const file = this.app.vault.getAbstractFileByPath(path);
+    const file = /** @type {FileWithStat | null} */ (this.app.vault.getAbstractFileByPath(path));
     const live = file && file.stat ? Number(file.stat.mtime) : NaN;
     const own = syncWriteIsOwn(this._syncWrites.get(path), live);
     // Once the file has moved on, the stamp can never match again: spend it
@@ -1966,14 +2166,16 @@ class IcorPlannerPlugin extends Plugin {
 
   // Debounced per-file: a local edit (user typing, a card action, or an agent
   // editing frontmatter) pushes out without waiting for the next sync.
+  /** @param {string} path */
   schedulePushCheck(path) {
     if (this._pushTimers.has(path)) window.clearTimeout(this._pushTimers.get(path));
     this._pushTimers.set(path, window.setTimeout(() => {
       this._pushTimers.delete(path);
-      this.detectAndPush(path);
+      void this.detectAndPush(path);
     }, 900));
   }
 
+  /** @param {string} path */
   async detectAndPush(path) {
     // Defence in depth, and the seam the regression tests drive: the
     // `changed` handler already declines to schedule a check for a write the
@@ -2000,6 +2202,7 @@ class IcorPlannerPlugin extends Plugin {
     if (sh && s.pushEdits && canPushToSource(item.source)) {
       const body = await this.readBody(file);
       const localVals = { title: item.title, due: item.due, priority: item.priority, description: body };
+      /** @type {import('./sources/results.js').TwoWayValues} */
       const pushes = {};
       for (const f of sharedFieldsOf(item.source)) {
         // Same rule as threeWayMerge: a field the shadow has no baseline for
@@ -2012,12 +2215,13 @@ class IcorPlannerPlugin extends Plugin {
       if (Object.keys(pushes).length) {
         try {
           await CONNECTORS[item.source].pushFields(s, item, pushes);
-          for (const f of Object.keys(pushes)) sh[f] = pushes[f];
+          for (const f of /** @type {TwoWayField[]} */ (Object.keys(pushes))) sh[f] = pushes[f];
           dirty = true;
           new Notice(`Planner: pushed ${Object.keys(pushes).join(', ')} to ${SOURCES[item.source].label}.`);
         } catch (e) {
-          if (isGoneError(e)) { await this.removeGoneItem(item.source, item); return; }
-          new Notice(`Planner: ${SOURCES[item.source].label} push failed (${e.message}). Will retry on sync.`);
+          const err = /** @type {Error} */ (e);
+          if (isGoneError(err)) { await this.removeGoneItem(item.source, item); return; }
+          new Notice(`Planner: ${SOURCES[item.source].label} push failed (${err.message}). Will retry on sync.`);
         }
       }
     }
@@ -2053,24 +2257,27 @@ class IcorPlannerPlugin extends Plugin {
         }
         dirty = true;
         if (wantReopen) {
-          await this.app.fileManager.processFrontMatter(file, (fm) => { delete fm.reopen_pending; });
+          await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { delete fm.reopen_pending; });
         }
       } catch (e) {
+        const err = /** @type {Error} */ (e);
         // The toast the member saw every five minutes on a deleted task.
         // There is nothing to retry against a task that is not there.
-        if (isGoneError(e)) { await this.removeGoneItem(item.source, item); return; }
-        new Notice(`Planner: ${item.doneLocal ? 'close' : 'reopen'} on ${SOURCES[item.source].label} failed (${e.message}). Will retry on sync.`);
+        if (isGoneError(err)) { await this.removeGoneItem(item.source, item); return; }
+        new Notice(`Planner: ${item.doneLocal ? 'close' : 'reopen'} on ${SOURCES[item.source].label} failed (${err.message}). Will retry on sync.`);
       }
     }
     if (dirty) {
       if (this._shadowSaveTimer) window.clearTimeout(this._shadowSaveTimer);
-      this._shadowSaveTimer = window.setTimeout(() => this.persistSettings(), 1500);
+      /** @type {number | null} */
+      this._shadowSaveTimer = window.setTimeout(() => { void this.persistSettings(); }, 1500);
     }
   }
 
   // The name is built from two strings the source chose, and both pass
   // safeBasename: an id is API-assigned and plain in practice, and the note
   // is confined to the folder whatever it carries.
+  /** @param {string} folder @param {string} source @param {SourceItem} t */
   async createItemFile(folder, source, t) {
     // The source's folder is made with its first note, never before (1.1.0).
     await this.ensureFolder(folder);
@@ -2131,6 +2338,10 @@ class IcorPlannerPlugin extends Plugin {
   // `plan` (optional) is the syncCompletionPlan result: the occurrence
   // advance and the reopen confirmation are applied to the note here, in the
   // same frontmatter write as the source pull.
+  /**
+   * @param {PlannerItem} prior @param {SourceItem} t @param {import('./sources/results.js').TwoWayValues} finals
+   * @param {string} currentBody @param {import('./model/completion.js').SyncCompletionPlan} [plan]
+   */
   async updateItemFile(prior, t, finals, currentBody, plan) {
     // `title` is a shared field since 0.15.0, so the settled value wins here
     // the way `due` and `priority` already did. An empty settled title falls
@@ -2141,7 +2352,7 @@ class IcorPlannerPlugin extends Plugin {
     const wantRecurring = t.recurring == null ? null : !!t.recurring;
     const wantDueString = t.dueString ? String(t.dueString) : null;
     const wantParent = t.parentId ? String(t.parentId) : null;
-    const ops = plan || {};
+    const ops = /** @type {Partial<import('./model/completion.js').SyncCompletionPlan>} */ (plan || {});
     const hasOps = !!(ops.resetDoneLocal || ops.clearPlan || ops.movePlan || ops.occurrence || ops.clearReopenPending);
     const changed =
       prior.title !== wantTitle || prior.due !== wantDue ||
@@ -2155,7 +2366,7 @@ class IcorPlannerPlugin extends Plugin {
       prior.listId !== (t.listId ? String(t.listId) : null);
     if (changed) {
       const nowIso = new Date().toISOString();
-      await this.app.fileManager.processFrontMatter(prior.file, (fm) => {
+      await this.app.fileManager.processFrontMatter(prior.file, (/** @type {Frontmatter} */ fm) => {
         // 1.14.0: a title changed at the source renames the note (below); the
         // Planner's old title alias goes, so the task shows once.
         const aliases = taskAliasesWithout(fm.aliases, [fm.title, wantTitle]);
@@ -2210,7 +2421,7 @@ class IcorPlannerPlugin extends Plugin {
       }
     }
     // Body follows the settled description, never blindly the source.
-    const desc = (finals.description || '').trim();
+    const desc = (/** @type {string | null | undefined} */ (finals.description) || '').trim();
     try {
       if ((currentBody || '').trim() !== desc) {
         await this.app.vault.process(prior.file, (data) => {
@@ -2224,10 +2435,11 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   /* ---- plan writes (the drag-and-drop write path) ------------------------- */
+  /** @param {string} path @param {string | null} day @param {string | null} half @param {number} order @param {string | null} [after] */
   async assignItem(path, day, half, order, after) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.planned_day = day;
       fm.planned_half = half;
       fm.planned_order = order;
@@ -2238,10 +2450,11 @@ class IcorPlannerPlugin extends Plugin {
     });
   }
 
+  /** @param {string} path */
   async unassignItem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.planned_day = null;
       fm.planned_half = null;
       fm.planned_order = 0;
@@ -2254,6 +2467,7 @@ class IcorPlannerPlugin extends Plugin {
   // it, which before this only flipped done_local to true on a struck card.
   // Returns false when nothing changed (a refused reopen, a missing note),
   // so a checklist row that flipped optimistically can flip back.
+  /** @param {string} path @returns {Promise<boolean>} */
   async toggleDoneLocal(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return false;
@@ -2264,7 +2478,7 @@ class IcorPlannerPlugin extends Plugin {
     // source at once, not wait for the next sync to notice it.
     this.clearSyncWrite(path);
     if (!isDone(item)) {
-      await this.app.fileManager.processFrontMatter(file, (fm) => { setLocalDone(fm, true); });
+      await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { setLocalDone(fm, true); });
       return true;
     }
     const decision = reopenDecision({
@@ -2276,7 +2490,7 @@ class IcorPlannerPlugin extends Plugin {
       new Notice(`This task is closed in ${(SOURCES[item.source] || {}).label || item.source}. Turn on Complete on source to reopen it from here.`);
       return false;
     }
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.done_local = false;
       if (fm.status === 'done') { fm.status = 'open'; delete fm.done_at; }
       delete fm.done_here;
@@ -2287,6 +2501,7 @@ class IcorPlannerPlugin extends Plugin {
     return true;
   }
 
+  /** @param {string} path @returns {Promise<boolean>} */
   async toggleWeeklyGoal(path) {
     const item = this.itemAt(path);
     if (!item) return false;
@@ -2296,6 +2511,7 @@ class IcorPlannerPlugin extends Plugin {
   // Make a task a Weekly Goal, or no longer one (1.10.0). Up to five a week,
   // one per workday: a sixth for the same week is refused with a word, and
   // nothing is written. Answers whether the task is a Weekly Goal now.
+  /** @param {string} path @param {boolean} on @param {{ quiet?: boolean }} [opts] @returns {Promise<boolean>} */
   async setWeeklyGoal(path, on, opts) {
     const o = opts || {};
     const file = this.app.vault.getAbstractFileByPath(path);
@@ -2306,7 +2522,7 @@ class IcorPlannerPlugin extends Plugin {
     // 1.12.0: five a week is the start, not a wall. A sixth is starred and
     // said calmly; nothing turns red.
     const sixth = want && !weeklyGoalRoomFor(this.allItems(), item, todayStr()).room;
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.weekly_goal = want; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.weekly_goal = want; });
     this.emitModelChanged(path);
     if (!o.quiet) {
       new Notice(want
@@ -2318,13 +2534,15 @@ class IcorPlannerPlugin extends Plugin {
 
   // Who a synced task you gave to someone else waits for (1.10.0), from its
   // shadow (the planner-item type has no waiting_for field), or null.
+  /** @param {PlannerItem | null | undefined} item @returns {string | null} */
   waitingForOf(item) {
     if (!item || !isSyncedSource(item.source)) return null;
-    const sh = (this.settings._shadow || {})[`${item.source}:${item.id}`];
+    const sh = /** @type {Record<string, unknown> | undefined} */ ((this.settings._shadow || {})[`${item.source}:${item.id}`]);
     return sh && typeof sh.delegated === 'string' && sh.delegated ? sh.delegated : null;
   }
 
   // The type a schema type is a kind of (`extends`), or null.
+  /** @param {string} type @returns {string | null} */
   schemaExtendsOf(type) {
     try {
       const sc = this.schema();
@@ -2335,6 +2553,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Aligned (1.10.0): the note at `path` is a project or a habit (or a type
   // that is a kind of one), read from its frontmatter and the vault schema.
+  /** @param {string | null | undefined} path @returns {boolean} */
   isAlignedNote(path) {
     if (!path) return false;
     const file = this.app.vault.getAbstractFileByPath(path);
@@ -2345,6 +2564,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // The Weekly Goals of an ISO week, as the API hands them out, in board
   // order. `ctx` is apiContext's, when the caller has one.
+  /** @param {string | null} iso @param {ApiContext} [ctx] */
   weeklyGoalsOf(iso, ctx) {
     const c = ctx || this.apiContext();
     return weeklyGoalsIn(c.items, iso, todayStr()).map((it) => {
@@ -2358,11 +2578,12 @@ class IcorPlannerPlugin extends Plugin {
   // rather than writing an empty string, so "no link" reads the same as it
   // does on a note that never had one. The linked note itself is never
   // touched; the pointer lives on the planner side only.
+  /** @param {string} path @param {string | null | undefined} raw @returns {Promise<string | null>} */
   async setItemLinkedNote(path, raw) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return null;
     const value = normalizeLinkedNote(raw);
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       if (value) fm.linked_note = value;
       else delete fm.linked_note;
     });
@@ -2374,6 +2595,7 @@ class IcorPlannerPlugin extends Plugin {
   // Every week write starts here: the boundary first, the lookup second, the
   // same shape habitFile has. A path outside <root>/Weeks/ is refused before
   // any file is looked up.
+  /** @param {string} iso @returns {import('obsidian').TFile | null} */
   weekFile(iso) {
     if (!WEEK_ISO_RE.test(String(iso == null ? '' : iso).trim())) throw new Error('not an ISO week');
     const path = normalizePath(this.paths().weekNote(iso));
@@ -2386,6 +2608,7 @@ class IcorPlannerPlugin extends Plugin {
   // is the ONE write that touches anything outside the two sentinel blocks,
   // and it only ever writes a file that did not exist: a note already there
   // is returned as it is, never overwritten.
+  /** @param {string} iso @returns {Promise<import('obsidian').TFile | null>} */
   async ensureWeekNote(iso) {
     const existing = this.weekFile(iso);
     if (existing) return existing;
@@ -2400,6 +2623,7 @@ class IcorPlannerPlugin extends Plugin {
   // The week as it is on disk, or null when the note does not exist yet.
   // Read through the metadata cache for the frontmatter and the vault for
   // the body, the same pair habitFromFrontmatter is fed.
+  /** @param {string} iso @returns {Promise<WeekModel | null>} */
   async readWeek(iso) {
     const file = this.weekFile(iso);
     if (!file) return null;
@@ -2411,6 +2635,7 @@ class IcorPlannerPlugin extends Plugin {
   // Every body write runs inside vault.process on the bytes on disk, so two
   // fast taps cannot clobber each other, and every one of them is a pure
   // function of those bytes.
+  /** @param {string} iso @param {(data: string) => string} fn */
   async writeWeekBody(iso, fn) {
     const file = await this.ensureWeekNote(iso);
     if (!file) throw new Error('the week note could not be created');
@@ -2426,6 +2651,7 @@ class IcorPlannerPlugin extends Plugin {
   // stay as written; api.week().legacy and the week tab show them.
 
   // 1.1.0: the board on a mode and a day, opened when it is not.
+  /** @param {string} mode @param {string | null} [day] */
   async openBoardOn(mode, day) {
     await this.openBoard();
     const leaf = this.plannerTab(BOARD_VIEW_TYPE);
@@ -2450,6 +2676,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // The Highlight of the Day (1.10.0): the Weekly Goal planned on `day`,
   // the first by board order, as the API hands it out, or null.
+  /** @param {string} day @param {ApiContext} [ctx] */
   highlightOf(day, ctx) {
     return highlightGoalOn(this.weeklyGoalsOf(isoWeekOf(day), ctx), day);
   }
@@ -2459,11 +2686,13 @@ class IcorPlannerPlugin extends Plugin {
   // 1.12.0: the Highlight picker: this week's Weekly Goals first (moved to
   // the day, same half), then tasks to star, then tasks to link first.
   // Without a day (the tray) it only stars.
+  /** @param {string | null} [day] */
   promptHighlight(day) {
     new HighlightPickerModal(this.app, this, { day: day || null }).open();
   }
 
   // Plan a Weekly Goal on `day`, which makes it that day's Highlight.
+  /** @param {string} path @param {string} day */
   async setHighlightGoal(path, day) {
     const today = todayStr();
     // The Highlight is the first Weekly Goal of the day by board order: one
@@ -2478,6 +2707,7 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // Tick the day's Highlight, or untick it (the board's box, as a command).
+  /** @param {string} day */
   async tickHighlight(day) {
     const hl = this.highlightOf(day);
     if (!hl) { new Notice("Planner: there is no Highlight today yet. Plan one of this week's Weekly Goals on today first."); return; }
@@ -2487,6 +2717,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // The task the command palette acts on: the open task page, or the
   // planner task note in the active editor. Null when there is none.
+  /** @returns {string | null} */
   activeTaskPath() {
     const ws = this.app.workspace;
     const view = typeof ws.getActiveViewOfType === 'function' ? ws.getActiveViewOfType(PlannerTaskView) : null;
@@ -2497,6 +2728,7 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // The task note at `path` as the planner reads it, or null.
+  /** @param {string | null | undefined} path @returns {PlannerItem | null} */
   itemAt(path) {
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
     return file instanceof TFile ? itemFromFile(this.app, file) : null;
@@ -2506,6 +2738,7 @@ class IcorPlannerPlugin extends Plugin {
   // keyboard focus in the board or the tray, when that view is the active
   // one (the palette takes the focus but not the view), else the open task
   // page or task note. Null when neither is a planner task.
+  /** @returns {string | null} */
   commandTaskPath() {
     const ws = this.app.workspace;
     const k = this._kbCard;
@@ -2519,10 +2752,12 @@ class IcorPlannerPlugin extends Plugin {
 
   // Remember the card that took the focus (by Tab or a click), for the
   // commands above and for the focus to come back after a repaint.
+  /** @param {string} path @param {HTMLElement | null} el */
   noteFocusedCard(path, el) { this._kbCard = { path, el, at: Date.now() }; }
 
   // Plan from a command, and say where it went: from the keyboard there is
   // nothing else to see.
+  /** @param {string} path @param {string} day @param {string | null} [half] */
   async planOnAndSay(path, day, half) {
     const today = todayStr();
     const h = half === 'am' || half === 'pm' ? half : (day === today ? currentHalf(this.splitHour()) : 'am');
@@ -2530,18 +2765,20 @@ class IcorPlannerPlugin extends Plugin {
     new Notice(`Planned ${day === today ? 'today' : (day === addDays(today, 1) ? 'tomorrow' : fmtDayLabelShown(day))}, ${h === 'pm' ? 'afternoon' : 'morning'}.`);
   }
 
+  /** @param {string} path */
   async unplanAndSay(path) {
     await this.unassignItem(path);
     new Notice('Back in the tray, not planned on a day.');
   }
 
   // The week tab, on the week containing `day` (today by default).
+  /** @param {string | null} [iso] */
   async openWeek(iso) {
     const week = WEEK_ISO_RE.test(String(iso == null ? '' : iso).trim()) ? iso : isoWeekOf(todayStr());
     const existing = this.app.workspace.getLeavesOfType(WEEK_VIEW_TYPE);
     const leaf = existing.length ? existing[0] : this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: WEEK_VIEW_TYPE, active: true, state: { week } });
-    this.app.workspace.revealLeaf(leaf);
+    void this.app.workspace.revealLeaf(leaf);
   }
 
   /* ---- routines (2026-09-04): the body write path ------------------------- */
@@ -2556,11 +2793,15 @@ class IcorPlannerPlugin extends Plugin {
   // The routine notes, parsed. render() is synchronous and reads
   // this.routines; this fills it. The body read is cached by the file's
   // mtime, so a week render costs zero reads when nothing changed.
+  /** @returns {Promise<Routine[]>} */
   async refreshRoutines() {
+    /** @type {Routine[]} */
     const out = [];
     try {
       const folder = this.app.vault.getAbstractFileByPath(this.paths().routines);
+      /** @type {import('obsidian').TFile[]} */
       const files = [];
+      /** @param {import('obsidian').TFolder} f */
       const walk = (f) => {
         for (const c of f.children || []) {
           if (c instanceof TFolder) walk(c);
@@ -2568,10 +2809,11 @@ class IcorPlannerPlugin extends Plugin {
         }
       };
       if (folder instanceof TFolder) walk(folder);
+      /** @type {Set<string>} */
       const seen = new Set();
       for (const file of files) {
         const cache = this.app.metadataCache.getFileCache(file);
-        const fm = cache && cache.frontmatter;
+        const fm = /** @type {Frontmatter | undefined} */ (cache && cache.frontmatter);
         if (!fm || fm.type !== ROUTINE_TYPE) continue;
         seen.add(file.path);
         const mtime = file.stat ? file.stat.mtime : 0;
@@ -2592,6 +2834,7 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // The day's routine instances for the board and the agenda.
+  /** @param {string} day */
   routinesFor(day) {
     if (this.settings.routinesEnabled === false) return [];
     return routineOccurrences(this.routines || [], day, this.splitHM(), routineDefaultsOf(this.settings));
@@ -2601,24 +2844,30 @@ class IcorPlannerPlugin extends Plugin {
   // bytes on disk, atomically, never on a body read a moment earlier. The
   // write asserts its own folder: a path outside Routines is refused here,
   // whatever the caller believed.
+  /** @param {string} path @param {(data: string) => string} fn */
   async processRoutine(path, fn) {
     if (!this.paths().isRoutine(path)) throw new Error('routine note outside the planner folder');
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) throw new Error('the routine note is gone');
     await this.app.vault.process(file, fn);
   }
+  /** @param {string} path @param {string} day @param {number} index @param {boolean} next @param {number} total */
   toggleRoutineStep(path, day, index, next, total) {
     return this.processRoutine(path, (data) => routineLogAfterStep(data, day, index, next, total));
   }
+  /** @param {string} path @param {string} day */
   skipRoutine(path, day) { return this.processRoutine(path, (data) => routineLogSkipped(data, day)); }
+  /** @param {string} path @param {string} day */
   unskipRoutine(path, day) { return this.processRoutine(path, (data) => routineLogReset(data, day)); }
+  /** @param {string} path @param {string} day */
   resetRoutineDay(path, day) { return this.processRoutine(path, (data) => routineLogReset(data, day)); }
 
+  /** @param {string} path @param {boolean} active */
   async setRoutineActive(path, active) {
     if (!this.paths().isRoutine(path)) throw new Error('routine note outside the planner folder');
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.active = !!active; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.active = !!active; });
   }
 
   // New routine (1.21.0, ICOR-77): no dialog. The routine is made at once as
@@ -2636,15 +2885,18 @@ class IcorPlannerPlugin extends Plugin {
       const folder = this.paths().routines;
       const name = IcorKit.untitledName('routine', (n) => !!this.app.vault.getAbstractFileByPath(normalizePath(`${folder}/${n}.md`)));
       const path = await this.createRoutine(routineInstantInput(name, this.settings), { quiet: true });
+      /** @type {string | null} the routine whose name the settings list has in edit */
       this._editRoutine = path;
       return path;
     } catch (e) {
-      new Notice(`Planner: the routine could not be made (${(e && e.message) || e}).`);
+      const err = /** @type {Error} */ (e);
+      new Notice(`Planner: the routine could not be made (${(err && err.message) || err}).`);
       return null;
     }
   }
   // The name typed in the routines list: the note is renamed through
   // Obsidian (links follow) and `name` follows. Empty keeps the name it has.
+  /** @param {string} path @param {string} typed */
   async renameRoutine(path, typed) {
     this._editRoutine = null;
     const file = this.app.vault.getAbstractFileByPath(path);
@@ -2652,12 +2904,12 @@ class IcorPlannerPlugin extends Plugin {
     if (!(file instanceof TFile) || !name || name === file.basename) return path;
     const dir = file.parent ? file.parent.path : '';
     const target = normalizePath(dir && dir !== '/' ? `${dir}/${name}.md` : `${name}.md`);
-    if (this.app.vault.getAbstractFileByPath(target) || IcorKit.takenName((file.parent && file.parent.children || []).map((c) => c.basename || c.name), name, file.basename)) {
+    if (this.app.vault.getAbstractFileByPath(target) || IcorKit.takenName(/** @type {Array<import('obsidian').TAbstractFile & { basename?: string }>} */ (file.parent && file.parent.children || []).map((c) => c.basename || c.name), name, file.basename)) {
       new Notice(`Planner: a routine called ${name} exists already.`);
       return path;
     }
     await this.app.fileManager.renameFile(file, target);
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.name = name; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.name = name; });
     // As createRoutine: the settings list redraws at once, before the
     // metadata cache has indexed the renamed note, so the cache moves now.
     // mtime 0 makes the next refresh read the note again.
@@ -2677,6 +2929,7 @@ class IcorPlannerPlugin extends Plugin {
   // the cache right away from the text just written, so the settings list
   // and the board show it before the metadata cache has indexed the file;
   // the changed hook re-reads it when that happens (same mtime: no read).
+  /** @param {RoutineInput} input @param {{ quiet?: boolean }} [opts] */
   async createRoutine(input, opts) {
     const v = validateRoutineInput(input);
     if (!v.ok) throw new Error(v.error);
@@ -2723,7 +2976,9 @@ class IcorPlannerPlugin extends Plugin {
   taskRingColor() {
     try { const c = IcorKit.typeColor(this.app, TASK_RING_TYPE); return c && c.textVar ? c.textVar : null; } catch { return null; }
   }
+  /** @param {Document | null} [doc] @param {boolean} [off] */
   applyTaskRing(doc, off) {
+    /** @type {Set<Document>} */
     const docs = new Set();
     if (doc) docs.add(doc);
     else {
@@ -2745,11 +3000,12 @@ class IcorPlannerPlugin extends Plugin {
   // with the cursor in its title. Started from a goal, the goal is filled in
   // (then the caller holds it: never trashed). Cadence and goal are
   // properties under the title and in Context.
+  /** @param {{ goalPath?: string | null, open?: boolean, where?: IcorKit.OpenFresh['where'] }} [opts] */
   async openNewHabit(opts) {
     const o = opts || {};
     try {
       const folder = this.habitsImportFolder();
-      const at = (n) => normalizePath(folder ? `${folder}/${n}.md` : `${n}.md`);
+      const at = (/** @type {string} */ n) => normalizePath(folder ? `${folder}/${n}.md` : `${n}.md`);
       const name = IcorKit.untitledName('habit', (n) => !!this.app.vault.getAbstractFileByPath(at(n)));
       const path = await this.createHabit(habitInstantInput(name, todayStr(), o.goalPath || null), { quiet: true, exactPath: at(name) });
       const file = this.app.vault.getAbstractFileByPath(path);
@@ -2758,7 +3014,8 @@ class IcorPlannerPlugin extends Plugin {
       if (o.open !== false) await this._fresh.open(file, { where: o.where || 'auto', noun: 'habit' });
       return path;
     } catch (e) {
-      new Notice(`Planner: the habit could not be made (${(e && e.message) || e}).`);
+      const err = /** @type {Error} */ (e);
+      new Notice(`Planner: the habit could not be made (${(err && err.message) || err}).`);
       return null;
     }
   }
@@ -2767,17 +3024,18 @@ class IcorPlannerPlugin extends Plugin {
   // habit") takes the new title as its `name`, as the template's
   // `name: {{title}}` would have. Only while `name` is still the old
   // temporary name: a name the person wrote is never overwritten.
+  /** @param {import('obsidian').TAbstractFile} file @param {string} oldPath */
   async nameAfterRename(file, oldPath) {
     if (!(file instanceof TFile) || file.extension !== 'md') return;
     const oldBase = basenameOf(oldPath);
     if (!IcorKit.isTemporaryName(oldBase) || IcorKit.isTemporaryName(file.basename)) return;
     const key = `${oldPath}>${file.path}`;
-    if (!this._namedAfter) this._namedAfter = new Set();
+    if (!this._namedAfter) this._namedAfter = /** @type {Set<string>} */ (new Set());
     if (this._namedAfter.has(key)) return;
     this._namedAfter.add(key);
     window.setTimeout(() => this._namedAfter.delete(key), 2000);
     try {
-      await this.app.fileManager.processFrontMatter(file, (fm) => {
+      await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
         const t = typeOf(fm);
         if ((t === HABIT_TYPE || t === ROUTINE_TYPE) && String(fm.name == null ? '' : fm.name).trim() === oldBase) fm.name = file.basename;
       });
@@ -2799,6 +3057,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // A link to `file` written from the note at `fromPath`: the shortest
   // name that finds it, as Obsidian writes links.
+  /** @param {import('obsidian').TFile} file @param {string} [fromPath] */
   linkTo(file, fromPath) {
     const mc = this.app.metadataCache;
     const text = mc && typeof mc.fileToLinktext === 'function'
@@ -2812,18 +3071,23 @@ class IcorPlannerPlugin extends Plugin {
   // An old log not merged yet (before 1.9.0) is read beside its habit; the
   // old planner habit notes (before 0.21.0) are listed apart, for the move.
   // Cached by the note's mtime (and an old log's).
+  /** @returns {Promise<Habit[]>} */
   async refreshHabits() {
+    /** @type {Habit[]} */
     const out = [];
+    /** @type {TFile[]} */
     const legacy = [];
     try {
       // 1.25.0 (ICOR-83): the planner's Habits folder and the index's habit notes, not every note of the vault (a
       // check-in walked all 20,000 three times). The same tests pick from them as before.
       const { inHabits, habitFiles } = this.habitSources();
+      /** @param {TFile} f @returns {Frontmatter | undefined} */
       const fmOf = (f) => ((this.app.metadataCache.getFileCache(f) || {}).frontmatter);
       for (const f of inHabits) {
         if (habitPathInside(this.settings, f.path) && isLegacyHabitFrontmatter(fmOf(f)) && habitBasenameOk(f.basename)) legacy.push(f);
       }
       const olds = this.oldHabitLogs(inHabits, habitFiles);
+      /** @type {Set<string>} */
       const seen = new Set();
       const templates = this.templatesFolder();
       for (const f of habitFiles) {
@@ -2837,6 +3101,7 @@ class IcorPlannerPlugin extends Plugin {
         if (hit && hit.stamp === stamp) { out.push(hit.habit); continue; }
         try {
           const text = await this.app.vault.cachedRead(f);
+          /** @type {string[]} */
           const oldTexts = [];
           for (const l of logs) oldTexts.push(await this.app.vault.cachedRead(l));
           const habit = habitFromFrontmatter(fm, f.path, text, oldTexts);
@@ -2851,6 +3116,7 @@ class IcorPlannerPlugin extends Plugin {
     } catch { /* the next change re-reads */ }
     this.habits = out;
     this.touchApi();
+    /** @type {TFile[]} the old planner habit notes (before 0.21.0), for the move */
     this.legacyHabits = legacy;
     return out;
   }
@@ -2858,13 +3124,16 @@ class IcorPlannerPlugin extends Plugin {
   // 1.25.0 (ICOR-83): where habits and their old logs are looked for: the notes under the planner's Habits folder and
   // the index's habit notes, while the index watches the vault; every note of the vault otherwise (a Planner that
   // never loaded, a test), as before. Each is a superset of what the callers then pick, so they pick the same.
+  /** @returns {{ inHabits: TFile[], habitFiles: TFile[] }} */
   habitSources() {
     const idx = this.vaultIndex();
     if (!idx.live) {
       const files = this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
       return { inHabits: files, habitFiles: files };
     }
+    /** @type {TFile[]} */
     const inHabits = [];
+    /** @param {import('obsidian').TFolder} folder */
     const walk = (folder) => {
       for (const c of folder.children || []) {
         if (c instanceof TFolder) walk(c);
@@ -2873,6 +3142,7 @@ class IcorPlannerPlugin extends Plugin {
     };
     const dir = this.app.vault.getAbstractFileByPath(this.paths().habits);
     if (dir instanceof TFolder) walk(dir);
+    /** @type {TFile[]} */
     const habitFiles = [];
     for (const n of idx.notes()) {
       if (n.type !== HABIT_TYPE) continue;
@@ -2888,14 +3158,19 @@ class IcorPlannerPlugin extends Plugin {
   // "<habit> log" there. The old planner habit notes (before 0.21.0) are not
   // logs (the Move in the HABITS tab takes them). Only the metadata cache
   // is asked; nothing is read.
+  /** @param {TFile[]} [files] @param {TFile[]} [habitFiles] @returns {Map<string, TFile[]>} */
   oldHabitLogs(files, habitFiles) {
+    /** @type {Map<string, TFile[]>} */
     const out = new Map();
     const src = files ? null : this.habitSources();
     const all = files || src.inHabits;
     const habitsAll = habitFiles || (src ? src.habitFiles : all);
+    /** @param {TFile} f @returns {Frontmatter | undefined} */
     const fmOf = (f) => ((this.app.metadataCache.getFileCache(f) || {}).frontmatter);
     const templates = this.templatesFolder();
+    /** @param {TFile | null} f @returns {f is TFile} */
     const isHabitNote = (f) => !!f && habitPlaceOk(f.path, this.paths().root, templates) && isHabitFrontmatter(fmOf(f)) && habitBasenameOk(f.basename);
+    /** @type {Map<string, TFile> | null} */
     let byName = null;
     for (const f of all) {
       if (!habitPathInside(this.settings, f.path)) continue;
@@ -2937,6 +3212,7 @@ class IcorPlannerPlugin extends Plugin {
     return moved;
   }
   // The same for one habit, when it is first touched (a check-in).
+  /** @param {TFile} habitFile */
   async moveHabitLogsOf(habitFile) {
     const logs = this.oldHabitLogs().get(habitFile.path) || [];
     if (!logs.length) return 0;
@@ -2946,6 +3222,7 @@ class IcorPlannerPlugin extends Plugin {
     return moved;
   }
   // One log into one habit note. True when it moved.
+  /** @param {TFile} habitFile @param {TFile} log @returns {Promise<boolean>} */
   async moveHabitLog(habitFile, log) {
     try {
       const target = this.habitFile(habitFile.path);
@@ -2956,16 +3233,18 @@ class IcorPlannerPlugin extends Plugin {
       await this.app.fileManager.trashFile(log);
       return true;
     } catch (e) {
-      if (!this._habitMoveWarned) this._habitMoveWarned = new Set();
+      const err = /** @type {Error} */ (e);
+      if (!this._habitMoveWarned) this._habitMoveWarned = /** @type {Set<string>} */ (new Set());
       if (!this._habitMoveWarned.has(log.path)) {
         this._habitMoveWarned.add(log.path);
-        console.warn(`ICOR Planner: could not move the check-ins in "${log.path}" into "${habitFile.path}" (${(e && e.message) || e}). The old note stays where it is and is still read.`);
+        console.warn(`ICOR Planner: could not move the check-ins in "${log.path}" into "${habitFile.path}" (${(err && err.message) || err}). The old note stays where it is and is still read.`);
       }
       return false;
     }
   }
   // After a move: the emptied folder goes, the habits are read again, and
   // the member hears it once.
+  /** @param {number} moved */
   async afterHabitLogMove(moved) {
     await this.removeEmptyHabitsFolder();
     if (!moved) return;
@@ -2987,15 +3266,17 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // Obsidian's templates folder (the core Templates plugin), or null.
+  /** @returns {string | null} */
   templatesFolder() {
     try {
-      const t = this.app.internalPlugins && this.app.internalPlugins.getPluginById && this.app.internalPlugins.getPluginById('templates');
+      const t = /** @type {AppWithCorePlugins} */ (this.app).internalPlugins && /** @type {AppWithCorePlugins} */ (this.app).internalPlugins.getPluginById && /** @type {AppWithCorePlugins} */ (this.app).internalPlugins.getPluginById('templates');
       const folder = t && t.instance && t.instance.options && t.instance.options.folder;
       return folder ? String(folder) : null;
     } catch { return null; }
   }
 
   // The day's habit rows for the board block and the agenda.
+  /** @param {string} day @param {string} [today] */
   habitsFor(day, today) {
     if (this.settings.habitsEnabled === false) return [];
     return habitOccurrences(this.habits || [], day, today || todayStr(), { streaks: this.settings.habitStreaks !== false });
@@ -3005,6 +3286,7 @@ class IcorPlannerPlugin extends Plugin {
   // folder is refused before any file is looked up (that is the planner's
   // own ground, never a habit); a note that is not `type: habit` is refused
   // after the lookup.
+  /** @param {unknown} path @returns {TFile} */
   habitFile(path) {
     if (typeof path !== 'string' || !/\.md$/i.test(path) || this.paths().isInside(path)) throw new Error('not a My Life habit note');
     if (!habitPlaceOk(path, this.paths().root, this.templatesFolder())) throw new Error('not a My Life habit note');
@@ -3018,6 +3300,7 @@ class IcorPlannerPlugin extends Plugin {
   // habit note, the section added on the first check. An old log of this
   // habit is merged in first (moveHabitLogsOf). Nothing else of the note is
   // written.
+  /** @param {string} path @param {string} day @param {boolean} next */
   async toggleHabit(path, day, next) {
     const file = this.habitFile(path);
     await this.moveHabitLogsOf(file);
@@ -3025,44 +3308,49 @@ class IcorPlannerPlugin extends Plugin {
     await this.app.vault.process(file, (data) => habitLogAfterCheck(data, day, next));
   }
   // The weekday toggles: cadence_days, on a weekly habit only.
+  /** @param {string} path @param {unknown} days */
   async setHabitDays(path, days) {
     const file = this.habitFile(path);
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       if (normalizeCadence(fm.cadence) !== 'weekly') throw new Error('only a weekly habit takes weekdays');
       fm.cadence_days = normalizeWeekdays(days);
     });
   }
   // The cadence dropdown: the cadence and the fields it reads, nothing else
   // (applyHabitCadence).
+  /** @param {string} path @param {string} cadence */
   async setHabitCadence(path, cadence) {
     const file = this.habitFile(path);
-    await this.app.fileManager.processFrontMatter(file, (fm) => { applyHabitCadence(fm, cadence); });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { applyHabitCadence(fm, cadence); });
   }
   // The day-of-month field: month_day, on a monthly habit only, 1 to 28.
+  /** @param {string} path @param {unknown} day */
   async setHabitMonthDay(path, day) {
     const file = this.habitFile(path);
     const n = monthDayOf(day);
     if (n === null) throw new Error(`the day of the month is 1 to ${HABIT_MONTH_DAY_MAX}`);
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       if (normalizeCadence(fm.cadence) !== 'monthly') throw new Error('only a monthly habit takes a day of the month');
       fm.month_day = n;
     });
   }
   // Pause, resume, abandon, restart: status and nothing else.
+  /** @param {string} path @param {string | null | undefined} status */
   async setHabitStatus(path, status) {
     const file = this.habitFile(path);
     const s = String(status == null ? '' : status).trim().toLowerCase();
     if (!HABIT_STATUSES.includes(s)) throw new Error(`unknown habit status "${status}"`);
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.status = s; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.status = s; });
   }
   // Rename: the name field, and the file in its own folder when its safe
   // name changes, through fileManager.renameFile so every link to it follows
   // (a link in a task or a canvas included). Returns the path afterwards.
+  /** @param {string} path @param {string | null | undefined} name @returns {Promise<string>} */
   async renameHabit(path, name) {
     const file = this.habitFile(path);
     const clean = String(name == null ? '' : name).trim();
     if (!clean) throw new Error('Give the habit a name.');
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.name = clean; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.name = clean; });
     const base = safeBasename(clean);
     if (base === file.basename) return path;
     const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -3072,9 +3360,10 @@ class IcorPlannerPlugin extends Plugin {
   }
   // The first free path for a habit basename in a folder (the My Life
   // Habits folder by default).
+  /** @param {string} base @param {string | null} [folder] */
   freeHabitPath(base, folder) {
     const dir = folder == null ? this.habitsImportFolder() : folder;
-    const at = (name) => normalizePath(dir ? `${dir}/${name}.md` : `${name}.md`);
+    const at = (/** @type {string} */ name) => normalizePath(dir ? `${dir}/${name}.md` : `${name}.md`);
     let path = at(base);
     for (let n = 2; this.app.vault.getAbstractFileByPath(path) && n < 50; n++) path = at(`${base}-${n}`);
     return path;
@@ -3082,6 +3371,10 @@ class IcorPlannerPlugin extends Plugin {
   // New habit: a My Life habit note in the My Life Habits folder, from the
   // scaffold's template. Put into the cache at once, so the tab shows it
   // before the metadata cache has indexed it. Returns the path.
+  /**
+   * @param {import('./model/habits.js').HabitInput & { name: string, goals?: string[] }} input
+   * @param {{ lenient?: boolean, exactPath?: string, quiet?: boolean }} [opts] @returns {Promise<string>}
+   */
   async createHabit(input, opts) {
     const o = opts || {};
     const v = validateHabitInput(input, { lenient: !!o.lenient });
@@ -3123,8 +3416,10 @@ class IcorPlannerPlugin extends Plugin {
   // so a move that stops halfway is finished by pressing Move again.
   // Returns { moved, created, failed }.
   async moveLegacyHabits() {
+    /** @type {{ moved: number, created: number, failed: string[] }} */
     const result = { moved: 0, created: 0, failed: [] };
     await this.refreshHabits();
+    /** @param {TFile} f @returns {Frontmatter} */
     const fmOf = (f) => ((this.app.metadataCache.getFileCache(f) || {}).frontmatter) || {};
     const myLife = (this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [])
       .filter((f) => habitPlaceOk(f.path, this.paths().root, this.templatesFolder()) && isHabitFrontmatter(fmOf(f)));
@@ -3146,7 +3441,7 @@ class IcorPlannerPlugin extends Plugin {
         }
         const keyElement = linked && typeOf(fmOf(linked)) === KEY_ELEMENT_TYPE ? linked.basename : null;
         const patch = habitMovePatch(lfm, fmOf(target), { keyElement });
-        await this.app.fileManager.processFrontMatter(target, (fm) => {
+        await this.app.fileManager.processFrontMatter(target, (/** @type {Frontmatter} */ fm) => {
           for (const [k, v] of Object.entries(patch)) fm[k] = v;
           delete fm.planner_habit;
         });
@@ -3159,7 +3454,8 @@ class IcorPlannerPlugin extends Plugin {
         await this.app.fileManager.trashFile(lf);
         result.moved++;
       } catch (e) {
-        result.failed.push(`${lf.basename}: ${(e && e.message) || e}`);
+        const err = /** @type {Error} */ (e);
+        result.failed.push(`${lf.basename}: ${(err && err.message) || err}`);
       }
     }
     await this.refreshHabits();
@@ -3173,6 +3469,7 @@ class IcorPlannerPlugin extends Plugin {
   // Create one manual task and return its path (or null on an empty title).
   // Deliberately the same shape as createItemFile's output so the board, the
   // tray, the drag logic and the card menu cannot tell the difference.
+  /** @param {string | null | undefined} title @param {ManualItemOptions} [opts] @returns {Promise<string | null>} */
   async addManualItem(title, opts) {
     const clean = String(title == null ? '' : title).trim();
     if (!clean) return null;
@@ -3203,7 +3500,8 @@ class IcorPlannerPlugin extends Plugin {
     try {
       await this.app.vault.create(path, manualItemText(fm));
     } catch (e) {
-      new Notice(`Planner: could not create the task (${(e && e.message) || 'unknown error'}).`);
+      const err = /** @type {Error} */ (e);
+      new Notice(`Planner: could not create the task (${(err && err.message) || 'unknown error'}).`);
       return null;
     }
     // No shadow entry: a manual item has no source baseline, and detectAndPush
@@ -3215,6 +3513,11 @@ class IcorPlannerPlugin extends Plugin {
   // One typed line to one task (0.20.0): the tray's field, a lane's add row
   // and the Add a task command all come here. `defaults` is where the line
   // was typed (a lane's day and half); what the line itself says wins.
+  /**
+   * @param {string} text
+   * @param {{ day?: string | null, half?: string | null, linkedNote?: string | null, weeklyGoal?: boolean }} [defaults]
+   * @returns {Promise<string | null>}
+   */
   async addQuickTask(text, defaults) {
     const parsed = parseQuickAdd(text, { today: todayStr(), splitHour: this.splitHour() });
     if (!parsed.title) return null;
@@ -3234,12 +3537,13 @@ class IcorPlannerPlugin extends Plugin {
   // goes through the field's reader (day, half, priority, duration, due),
   // `linkedNote` is a vault path or a link. Resolves to { path }; rejects
   // with an Error a caller can show when there is no title or no note.
+  /** @param {ApiInput | null | undefined} spec */
   async apiAddTask(spec) {
     const s = spec && typeof spec === 'object' ? spec : {};
     const title = typeof s.title === 'string' ? s.title.replace(/\s+/g, ' ').trim() : '';
     if (!title) throw new Error('ICOR Planner: a task needs a title.');
     const when = typeof s.when === 'string' ? s.when : '';
-    const w = when.trim() ? parseWhen(when, { today: todayStr(), splitHour: this.splitHour() }) : {};
+    const w = /** @type {Partial<import('./model/quick-add.js').QuickAddParse>} */ (when.trim() ? parseWhen(when, { today: todayStr(), splitHour: this.splitHour() }) : {});
     const linked = typeof s.linkedNote === 'string' && s.linkedNote.trim() ? normalizeLinkedNote(s.linkedNote) : null;
     // 1.2.0: how long it takes, given apart (api.parse's durationMinutes);
     // it wins over a duration the `when` words name.
@@ -3257,15 +3561,17 @@ class IcorPlannerPlugin extends Plugin {
 
   // Set or clear how long a task takes (1.1.0). Plan-owned, so it is the
   // same write for a hand-made task and a synced one, and no sync undoes it.
+  /** @param {string} path @param {import('./types/planner').FrontmatterValue} minutes */
   async setItemDuration(path, minutes) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     const value = durationMinutesOf(minutes);
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.duration_minutes = value; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.duration_minutes = value; });
   }
 
   // Bring every left-over task to today, in the half we are in, keeping
   // their order among themselves.
+  /** @param {PlannerItem[]} items */
   async planAllToday(items) {
     const today = todayStr();
     const half = currentHalf(this.splitHour());
@@ -3275,6 +3581,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Plan one task on a day from a menu: today in the half we are in,
   // any other day in the morning, at the end of the lane.
+  /** @param {string} path @param {string} day */
   async planOn(path, day) {
     const today = todayStr();
     await this.assignItem(path, day, day === today ? currentHalf(this.splitHour()) : 'am', Date.now());
@@ -3283,12 +3590,13 @@ class IcorPlannerPlugin extends Plugin {
   // The card menu's edits (0.20.0). Each touches one field. A synced task's
   // edit goes back to its source through the push check, which a fresh
   // person-made write must reach at once, so the sync stamp goes first.
+  /** @param {string} path @param {string} field @param {string | number | null} value */
   async setItemField(path, field, value) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     if (!['priority', 'due', 'title'].includes(field)) return;
     this.clearSyncWrite(path);
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       // 1.14.0: the Planner's title alias goes; the file name is the title.
       if (field === 'title') {
         const aliases = taskAliasesWithout(fm.aliases, [fm.title, value]);
@@ -3301,6 +3609,7 @@ class IcorPlannerPlugin extends Plugin {
   // 1.13.0: is a task file name in use? Taken when a note of that name sits
   // anywhere in the vault (a [[link]] to it would be shared), or in the
   // folder in any letter case (macOS and Windows see one file).
+  /** @param {string} folder @param {string} basename @returns {boolean} */
   taskNameTaken(folder, basename) {
     const lower = String(basename).toLowerCase();
     const dir = this.app.vault.getAbstractFileByPath(folder);
@@ -3313,6 +3622,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // 1.14.0: give a task note its title as its name (" (2)" when taken).
   // Through the file manager, so links to it follow.
+  /** @param {TFile} file @param {string | null | undefined} title @returns {Promise<boolean>} */
   async renameTaskToTitle(file, title) {
     if (!(file instanceof TFile)) return false;
     const clean = String(title == null ? '' : title).trim();
@@ -3331,7 +3641,7 @@ class IcorPlannerPlugin extends Plugin {
   // runs only while "Automatically update internal links" is on. Nothing
   // runs on load: a person starts it. Answers what it did.
   async nameTasksByTitle() {
-    const vault = this.app.vault;
+    const vault = /** @type {import('obsidian').Vault & { getConfig?: (key: string) => unknown }} */ (this.app.vault);
     if (typeof vault.getConfig === 'function' && vault.getConfig('alwaysUpdateLinks') !== true) {
       new Notice('Turn on Settings → Files and links → Automatically update internal links first, so links to your tasks follow their new names.', 10000);
       return { renamed: 0, cleaned: 0, refused: true };
@@ -3347,7 +3657,7 @@ class IcorPlannerPlugin extends Plugin {
       if (!plan) continue;
       try {
         if (plan.aliases) {
-          await this.app.fileManager.processFrontMatter(file, (f) => {
+          await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ f) => {
             const next = taskAliasesWithout(f.aliases, [plan.title, titleFromBasename(file.basename)]);
             if (!next) return;
             if (next.length) f.aliases = next; else delete f.aliases;
@@ -3366,6 +3676,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Rename a task: its title, and its file follows (1.14.0: any task, made
   // here or synced, old name or new; the Planner finds a task by its id).
+  /** @param {string} path @param {string | null | undefined} title */
   async renameItem(path, title) {
     const clean = String(title == null ? '' : title).trim();
     const file = this.app.vault.getAbstractFileByPath(path);
@@ -3378,6 +3689,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Delete a hand-made task: to the trash the vault is set to use, so it can
   // come back. A synced task is never deleted here (cardEditCaps).
+  /** @param {string} path */
   async deleteManualItem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
@@ -3399,10 +3711,12 @@ class IcorPlannerPlugin extends Plugin {
   }
   // The vault's schema as the kit has it (the built-in one when the vault
   // has none); vaultSchema waits for the read, schema() answers at once.
+  /** @param {boolean} [force] */
   async vaultSchema(force) { return this.kit().load(!!force); }
   schema() { return this.kit().schema(); }
   // A type's folder as the vault's own schema names it, under the name the
   // vault has it; null when the vault has no schema (the defaults decide).
+  /** @param {string} type @returns {string | null} */
   schemaFolderOf(type) {
     const k = this.kit();
     return k.source() === 'built in' ? null : k.folderOf(type);
@@ -3447,17 +3761,18 @@ class IcorPlannerPlugin extends Plugin {
   // 1.6.4 (R3-27), 1.23.3 (m3): a project opened by name (Open project...,
   // api.open, a project page's Open) is selected with the keyboard on its
   // row; { focusAdd: true } puts it in the Add a task field instead.
+  /** @param {string | null} [path] @param {{ focusAdd?: boolean }} [opts] */
   async openProjects(path, opts) {
     const ws = this.app.workspace;
     const leaf = this.plannerTab(PROJECTS_VIEW_TYPE) || ws.getLeaf('tab');
     const focusAdd = projectOpenFocusesAdd(path, opts);
     const state = path ? { project: path, focusAdd } : {};
     await leaf.setViewState({ type: PROJECTS_VIEW_TYPE, active: true, state });
-    ws.revealLeaf(leaf);
+    void ws.revealLeaf(leaf);
     try { ws.setActiveLeaf(leaf, { focus: true }); } catch (e) { void e; /* older API: the tab is revealed either way */ }
     // Making the tab active can take the focus back to the tab: the field
     // gets it once that is done.
-    if (focusAdd && leaf.view instanceof PlannerProjectsView) window.setTimeout(() => leaf.view.focusAddField(), 0);
+    if (focusAdd && leaf.view instanceof PlannerProjectsView) window.setTimeout(() => /** @type {PlannerProjectsView} */ (leaf.view).focusAddField(), 0);
     // 1.23.3 (m3): else the project's row in the list has the keyboard, in the main area: S, G, N and the palette's
     // Projects commands act on it at once, with no click first.
     else if (path && leaf.view instanceof PlannerProjectsView) {
@@ -3467,9 +3782,12 @@ class IcorPlannerPlugin extends Plugin {
     }
   }
   // The board's switch and the projects' switch share a tab: Week | Day | Projects.
+  /** @param {WorkspaceLeaf} leaf */
   async showProjectsIn(leaf) { await leaf.setViewState({ type: PROJECTS_VIEW_TYPE, active: true }); }
+  /** @param {WorkspaceLeaf} leaf @param {string} [mode] */
   async showBoardIn(leaf, mode) { await leaf.setViewState({ type: BOARD_VIEW_TYPE, active: true, state: { mode: mode === 'day' || mode === 'today' ? mode : 'week', day: todayStr() } }); }
 
+  /** @param {(project: Project) => unknown} onChoose @param {string} placeholder */
   pickProject(onChoose, placeholder) {
     const projects = this.projectNotes();
     if (!projects.length) { new Notice(`Planner: there are no projects yet. ${projectsWhereText(this.schemaFolderOf(PROJECT_TYPE))}`); return; }
@@ -3478,6 +3796,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // The project a command acts on: the one open in Projects (when that tab
   // is the active one), else the project note that is open. Null for none.
+  /** @returns {string | null} */
   commandProjectPath() {
     const ws = this.app.workspace;
     const view = typeof ws.getActiveViewOfType === 'function' ? ws.getActiveViewOfType(PlannerProjectsView) : null;
@@ -3489,6 +3808,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // 1.23.3 (m3): set status or goal of a project note in front, from the palette (no Projects view open): the same
   // choices as the view's pickers, in a palette-style picker; the change says so with Undo.
+  /** @param {string} path */
   pickProjectStatus(path) {
     const project = this.projectNotes().find((p) => p.path === path);
     if (!project) return;
@@ -3497,6 +3817,7 @@ class IcorPlannerPlugin extends Plugin {
     const items = order.map((x) => ({ value: x, label: projectStatusLabel(x), sub: x === project.status ? 'Now' : '' }));
     new ChoiceSuggestModal(this.app, items, `Set the status of ${project.name}…`, (it) => this.setProjectFieldWithUndo(path, project.name, 'status', it.value)).open();
   }
+  /** @param {string} path */
   pickProjectGoal(path) {
     const project = this.projectNotes().find((p) => p.path === path);
     if (!project) return;
@@ -3504,22 +3825,24 @@ class IcorPlannerPlugin extends Plugin {
     const items = [{ value: null, label: 'No goal', sub: project.goal ? '' : 'Now' }, ...goals.map((g) => ({ value: g.path, label: g.basename, sub: project.goal && project.goal.path === g.path ? 'Now' : '' }))];
     new ChoiceSuggestModal(this.app, items, `The goal ${project.name} serves…`, (it) => this.setProjectFieldWithUndo(path, project.name, 'goal', it.value)).open();
   }
+  /** @param {string} path @param {string} name @param {'status' | 'goal'} field @param {string | null} value */
   async setProjectFieldWithUndo(path, name, field, value) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    const before = ((this.app.metadataCache.getFileCache(file) || {}).frontmatter || {})[field];
+    const before = /** @type {Frontmatter} */ ((this.app.metadataCache.getFileCache(file) || {}).frontmatter || {})[field];
     if (field === 'status') await this.setProjectStatus(path, value);
     else await this.setProjectGoal(path, value);
     const what = field === 'status' ? projectStatusLabel(value) : (value ? `serving ${basenameOf(value)}` : 'without a goal');
     projectsUndoNotice(`${name} is ${what}.`, async () => {
-      await this.app.fileManager.processFrontMatter(file, (fm) => { fm[field] = before === undefined ? null : before; });
+      await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm[field] = before === undefined ? null : before; });
     });
   }
 
   // Add a task to this project: the open one, else the one you pick.
+  /** @param {string | null} [path] */
   promptProjectTask(path) {
     const at = path || this.commandProjectPath();
-    const open = (p) => new ProjectQuickAddModal(this.app, this, p).open();
+    const open = (/** @type {Project} */ p) => new ProjectQuickAddModal(this.app, this, p).open();
     const project = at ? this.projectNotes().find((p) => p.path === at) : null;
     if (project) { open(project); return; }
     this.pickProject(open, 'Add a task to which project?');
@@ -3527,10 +3850,12 @@ class IcorPlannerPlugin extends Plugin {
 
   // The link a task stores to a project note: the shortest name that finds
   // it, as Obsidian writes links.
+  /** @param {TFile} file */
   projectLinkOf(file) { return this.linkTo(file, ''); }
 
   // A task for a project, from one typed line (the project's add field and
   // Add a task to this project): api.addTask, linked to the project.
+  /** @param {string} projectPath @param {string} text @returns {Promise<string | null>} */
   async addProjectTask(projectPath, text) {
     const file = this.app.vault.getAbstractFileByPath(projectPath);
     if (!(file instanceof TFile)) { new Notice('Planner: that project note is no longer there.'); return null; }
@@ -3545,15 +3870,17 @@ class IcorPlannerPlugin extends Plugin {
       new Notice(`Added to ${file.basename}${when}.`);
       return path;
     } catch (e) {
-      new Notice(`Planner: the task could not be added (${(e && e.message) || e}).`);
+      const err = /** @type {Error} */ (e);
+      new Notice(`Planner: the task could not be added (${(err && err.message) || err}).`);
       return null;
     }
   }
 
+  /** @param {string} path @param {string | null} status */
   async setProjectStatus(path, status) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.status = String(status); });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.status = String(status); });
   }
 
   // The task sources a project can be fed from, connected now.
@@ -3562,6 +3889,7 @@ class IcorPlannerPlugin extends Plugin {
     return PROJECT_SOURCE_KINDS.filter((k) => sourceConfigured(r, k));
   }
   async sourceProjectChoices() {
+    /** @type {ReturnType<typeof sourceProjectChoicesOf>} */
     const out = [];
     for (const k of this.projectSourceKinds()) {
       const fetched = k === 'todoist' ? await todoistFetchProjects(this.withSecrets(), this.connectorDeps()) : [];
@@ -3572,6 +3900,7 @@ class IcorPlannerPlugin extends Plugin {
   // Tasks from a Todoist project or ClickUp list land in `projectPath`:
   // pick the source project. Without `projectPath`, the project is the
   // second pick (the settings tab).
+  /** @param {string | null} [projectPath] @param {() => void} [done] */
   async pickProjectSource(projectPath, done) {
     const choices = await this.sourceProjectChoices();
     if (!choices.length) {
@@ -3581,21 +3910,24 @@ class IcorPlannerPlugin extends Plugin {
       return;
     }
     new SourceProjectSuggestModal(this.app, choices, (c) => {
-      const land = async (path) => { await this.setProjectSource(c, path); if (done) done(); };
+      const land = async (/** @type {string} */ path) => { await this.setProjectSource(c, path); if (done) done(); };
       if (projectPath) void land(projectPath);
       else this.pickProject((p) => land(p.path), `New tasks from ${c.name} land in which project?`);
     }).open();
   }
+  /** @param {{ source: string, id: string, name: string }} choice @param {string} projectPath */
   async setProjectSource(choice, projectPath) {
     this.settings.projectSources = withProjectSource(this.settings.projectSources, { source: choice.source, id: choice.id, name: choice.name, project: projectPath });
     await this.saveSettings();
     new Notice(`New tasks from ${projectSourceLabel(choice)} now land in ${basenameOf(projectPath)}.`);
   }
+  /** @param {string} source @param {string} id */
   async removeProjectSource(source, id) {
     this.settings.projectSources = withoutProjectSource(this.settings.projectSources, source, id);
     await this.saveSettings();
   }
   // The link a new synced task gets from a mapping, or null.
+  /** @param {string} source @param {{ projectId?: string | null } | null | undefined} t */
   mappedProjectLink(source, t) {
     const target = projectSourceTarget(this.settings && this.settings.projectSources, source, t && t.projectId);
     const file = target ? this.app.vault.getAbstractFileByPath(target) : null;
@@ -3606,13 +3938,14 @@ class IcorPlannerPlugin extends Plugin {
 
   // A Task or a Speedy. A synced task's label goes to its source when Push
   // edits to source is on; the note keeps the kind either way.
+  /** @param {string} path @param {unknown} kind */
   async setItemKind(path, kind) {
     const file = this.app.vault.getAbstractFileByPath(path);
     const item = file instanceof TFile ? itemFromFile(this.app, file) : null;
     if (!item) return;
     const k = kind === 'speedy' ? 'speedy' : 'task';
     this.clearSyncWrite(path);
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.kind = k;
       if (k === 'task') fm.speedy_block = null;
     });
@@ -3620,23 +3953,26 @@ class IcorPlannerPlugin extends Plugin {
     if (this.settings.pushEdits && isSyncedSource(item.source) && c && typeof c.setSpeedy === 'function' && hasSpeedyLabel(item.tags) !== (k === 'speedy')) {
       try {
         await c.setSpeedy(this.withSecrets(), item, k === 'speedy', this.connectorDeps());
-        await this.app.fileManager.processFrontMatter(file, (fm) => { fm.tags = tagsWithSpeedy(item.tags, k === 'speedy'); });
+        await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.tags = tagsWithSpeedy(item.tags, k === 'speedy'); });
         new Notice(`Planner: ${k === 'speedy' ? 'labelled' : 'unlabelled'} "speedy" in ${SOURCES[item.source].label}.`);
       } catch (e) {
-        new Notice(`Planner: the speedy label could not be set in ${SOURCES[item.source].label} (${(e && e.message) || e}). It is a ${k === 'speedy' ? 'Speedy' : 'Task'} here.`);
+        const err = /** @type {Error} */ (e);
+        new Notice(`Planner: the speedy label could not be set in ${SOURCES[item.source].label} (${(err && err.message) || err}). It is a ${k === 'speedy' ? 'Speedy' : 'Task'} here.`);
       }
     }
   }
 
+  /** @param {string} day */
   speedyBlocksOn(day) { return speedyBlocksFor(this.routinesFor(day), this.settings.speedyBlocks); }
 
   // Put a Speedy in a block of `day` (planned that day, in the block's half),
   // or take it out (`blockId` null).
+  /** @param {string} path @param {string} day @param {string | null} blockId @param {{ quiet?: boolean }} [opts] */
   async setSpeedyBlock(path, day, blockId, opts) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile) || !itemFromFile(this.app, file)) return;
     const block = blockId ? this.speedyBlocksOn(day).find((b) => b.id === blockId) : null;
-    await this.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
       fm.speedy_block = block ? block.id : null;
       if (block) {
         fm.kind = 'speedy';
@@ -3649,6 +3985,7 @@ class IcorPlannerPlugin extends Plugin {
     if (block && !(opts && opts.quiet)) new Notice(`In ${block.name}, ${block.start}.`);
   }
 
+  /** @param {() => void} [onDone] */
   promptSpeedyBlock(onDone) {
     new TextLineModal(this.app, this, {
       kicker: 'New Speedy block',
@@ -3656,7 +3993,7 @@ class IcorPlannerPlugin extends Plugin {
       placeholder: 'e.g. Speedies 16:30 30m',
       value: '',
       button: 'Add block',
-      onSubmit: async (text) => {
+      onSubmit: async (/** @type {string} */ text) => {
         const b = speedyBlockFromText(text);
         if (!b) { new Notice('Planner: say when the block starts, for example 16:30.'); return; }
         this.settings.speedyBlocks = normalizeSpeedyBlocks([...(this.settings.speedyBlocks || []), b]);
@@ -3666,19 +4003,22 @@ class IcorPlannerPlugin extends Plugin {
       },
     }).open();
   }
+  /** @param {string} id */
   async removeSpeedyBlock(id) {
     this.settings.speedyBlocks = normalizeSpeedyBlocks(this.settings.speedyBlocks).filter((b) => b.id !== id);
     await this.saveSettings();
   }
+  /** @param {string} path @param {boolean} on */
   async setRoutineSpeedies(path, on) {
     if (!this.paths().isRoutine(path)) return;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm) => { fm.speedies = !!on; });
+    await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => { fm.speedies = !!on; });
   }
 
   // Do my Speedies: the block we are in (or the next one with open
   // Speedies), as a quick checklist.
+  /** @param {string | null} [blockId] @param {string} [day] */
   openSpeedyBatch(blockId, day) {
     const d = day || todayStr();
     const items = this.allItems();
@@ -3691,6 +4031,7 @@ class IcorPlannerPlugin extends Plugin {
       id = target.id;
     }
     const modal = new SpeedyBatchModal(this.app, this, d, id);
+    /** @type {SpeedyBatchModal | null} the Do my Speedies dialog, while it is open */
     this._batchModal = modal;
     modal.open();
   }
@@ -3711,8 +4052,9 @@ class IcorPlannerPlugin extends Plugin {
   // 1.5.0: { view?, date? }: the board, the Today list or the week note on
   // the day `date` names (YYYY-MM-DD), the week that holds it; today when
   // there is no date, or one that is no day.
+  /** @param {string | ApiInput | null | undefined} view */
   async apiOpen(view) {
-    const v = view && typeof view === 'object' ? view : { view };
+    const v = /** @type {ApiInput} */ (view && typeof view === 'object' ? view : { view });
     // 1.5.1: { view: 'projects', path } opens Projects on that project too
     // (ICOR Focus's Open on a project), as { project } does.
     const project = v.project || (v.view === 'projects' && typeof v.path === 'string' && v.path ? v.path : null);
@@ -3725,8 +4067,9 @@ class IcorPlannerPlugin extends Plugin {
     if (name === 'week-note') return this.openWeek(isoWeekOf(day));
     return this.openBoardOn(name === 'today' || name === 'day' ? name : 'week', day);
   }
+  /** @param {ApiInput | null | undefined} input */
   async apiNewHabit(input) {
-    const i = input && typeof input === 'object' ? input : {};
+    const i = /** @type {ApiInput} */ (input && typeof input === 'object' ? input : {});
     // 1.4.1: `title` is read as the name too (ICOR Canvases sends title).
     const name = apiNameOf(i);
     // 1.21.0: with no name, the instant habit ("Untitled habit", opened with
@@ -3744,6 +4087,7 @@ class IcorPlannerPlugin extends Plugin {
   // weekdays?, steps?, speedies?, linkedNote? } -> { path }. What is not
   // given is what New routine starts with: the type's times from the
   // settings, the default weekdays, one placeholder step.
+  /** @param {ApiInput | null | undefined} spec */
   async apiAddRoutine(spec) {
     const r = apiRoutineInput(spec, this.settings);
     if (!r.ok) throw new Error(`ICOR Planner: ${r.error}`);
@@ -3752,7 +4096,7 @@ class IcorPlannerPlugin extends Plugin {
     if (typeof r.speedies === 'boolean' || r.linkedNote) {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (file instanceof TFile) {
-        await this.app.fileManager.processFrontMatter(file, (fm) => {
+        await this.app.fileManager.processFrontMatter(file, (/** @type {Frontmatter} */ fm) => {
           if (typeof r.speedies === 'boolean') fm.speedies = r.speedies;
           if (r.linkedNote) fm.linked_note = r.linkedNote;
         });
@@ -3761,6 +4105,7 @@ class IcorPlannerPlugin extends Plugin {
     return { path };
   }
 
+  /** @param {string} path */
   async apiHabit(path) {
     if (!(this.habits || []).some((h) => h.path === path)) await this.refreshHabits();
     const h = (this.habits || []).find((x) => x.path === path);
@@ -3776,6 +4121,7 @@ class IcorPlannerPlugin extends Plugin {
   // 1.25.0: from the index (a copy, the caller's to sort).
   allItems() { return this.vaultIndex().itemList().slice(); }
 
+  /** @param {string | null | undefined} target @param {string} [from] @returns {string | null} */
   resolveNotePath(target, from) {
     return target ? this.vaultIndex().resolve(target, from) : null;
   }
@@ -3818,6 +4164,7 @@ class IcorPlannerPlugin extends Plugin {
       habits: this.habitsFor(today, today).map((o) => ({ path: o.habit.path, name: o.habit.name, done: !!o.checked })),
     };
   }
+  /** @param {string | null | undefined} iso */
   async apiWeek(iso) {
     const week = WEEK_ISO_RE.test(String(iso == null ? '' : iso).trim()) ? String(iso).trim() : isoWeekOf(todayStr());
     const ctx = this.apiContext();
@@ -3839,11 +4186,12 @@ class IcorPlannerPlugin extends Plugin {
       days,
     };
   }
+  /** @param {ApiInput | null | undefined} opts */
   apiProjects(opts) {
     const today = todayStr();
     const ctx = this.apiContext();
     const wanted = projectStatusWanted(opts);
-    const mtime = (p) => { const f = this.app.vault.getAbstractFileByPath(p); return f instanceof TFile && f.stat ? f.stat.mtime : 0; };
+    const mtime = (/** @type {string} */ p) => { const f = this.app.vault.getAbstractFileByPath(p); return f instanceof TFile && f.stat ? f.stat.mtime : 0; };
     // 1.25.0 (ICOR-83): the tasks per project from the context's index, O(projects + tasks).
     return ctx.projects.filter((p) => wanted(p.status)).map((p) => {
       const tasks = ctx.byLinked.get(p.path) || [];
@@ -3854,6 +4202,7 @@ class IcorPlannerPlugin extends Plugin {
       return out;
     });
   }
+  /** @param {string} path */
   apiProjectTasks(path) {
     const ctx = this.apiContext();
     return (ctx.byLinked.get(path) || []).map((it) => apiTaskOf(it, path));
@@ -3863,9 +4212,10 @@ class IcorPlannerPlugin extends Plugin {
 
   // The app project a synced task is in, as the last sync saw it (its
   // shadow), else ClickUp's list id from the note; null for your own.
+  /** @param {PlannerItem | null | undefined} item @returns {string | null} */
   sourceProjectOf(item) {
     if (!item || !PROJECT_SOURCE_KINDS.includes(item.source)) return null;
-    const sh = (this.settings._shadow || {})[`${item.source}:${item.id}`];
+    const sh = /** @type {{ project?: string } | undefined} */ ((this.settings._shadow || {})[`${item.source}:${item.id}`]);
     if (sh && sh.project) return String(sh.project);
     // Only ClickUp writes a list id into the note (its list is its project).
     return item.listId || null;
@@ -3881,6 +4231,7 @@ class IcorPlannerPlugin extends Plugin {
   // (projectSources), and its tasks already here that are linked to no note
   // get the link. A task with a link keeps it. Asks nothing. Answers the
   // number of tasks it linked.
+  /** @param {string} source @param {string | number | null | undefined} id @param {string} projectPath @returns {Promise<number>} */
   async linkAppProject(source, id, projectPath) {
     if (!PROJECT_SOURCE_KINDS.includes(source) || id == null || id === '') throw new Error('ICOR Planner: linkAppProject needs a Todoist, ClickUp or Asana project.');
     const file = this.app.vault.getAbstractFileByPath(projectPath);
@@ -3904,6 +4255,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // A Draft project note from an app project, in the project folder, with
   // the app's link; then linked as linkAppProject does. Answers its path.
+  /** @param {string} source @param {string | number | null | undefined} id @returns {Promise<string>} */
   async makeProjectFromApp(source, id) {
     if (!PROJECT_SOURCE_KINDS.includes(source) || id == null || id === '') throw new Error('ICOR Planner: makeProjectFromApp needs a Todoist, ClickUp or Asana project.');
     const sid = String(id);
@@ -3925,6 +4277,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Open tasks from every source whose title matches, best first, without
   // the ones already linked to `notInProject`. Each as the API's task.
+  /** @param {string} query @param {ApiInput | null | undefined} [opts] */
   searchTasks(query, opts) {
     const o = opts || {};
     const ctx = this.apiContext();
@@ -3935,6 +4288,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // Link a task to a note (the Projects field's pick). A synced task's link
   // is the plan's, never sent to its app.
+  /** @param {string} path @param {string} notePath */
   async linkTask(path, notePath) {
     if (!this.itemAt(path)) throw new Error('ICOR Planner: there is no planner task at that path.');
     const file = this.app.vault.getAbstractFileByPath(notePath);
@@ -3946,10 +4300,11 @@ class IcorPlannerPlugin extends Plugin {
   // Change a task through the planner's own writes, so a synced task's edit
   // goes back to its source the way a card's does. Rejects for a path that
   // is not a planner task.
+  /** @param {string} path @param {ApiTaskPatch | null | undefined} patch */
   async apiSetTask(path, patch) {
     const item = this.itemAt(path);
     if (!item) throw new Error('ICOR Planner: there is no planner task at that path.');
-    const p = patch && typeof patch === 'object' ? patch : {};
+    const p = /** @type {ApiTaskPatch} */ (patch && typeof patch === 'object' ? patch : {});
     const at = path;
     // 1.13.0: a Task or a Speedy, the card toggle's write (setItemKind). Read
     // before anything else, so a bad kind changes nothing; a speedyBlock in
@@ -4003,6 +4358,7 @@ class IcorPlannerPlugin extends Plugin {
 
   // 1.13.0: the task an API call names: its path, or its id (external_id,
   // "manual-…" or the app's id) for a caller that kept only that.
+  /** @param {ApiTaskKey} task @returns {string | null} */
   apiTaskPath(task) {
     const key = task && typeof task === 'object' ? (task.path || task.id) : task;
     const s = String(key == null ? '' : key).trim();
@@ -4013,6 +4369,7 @@ class IcorPlannerPlugin extends Plugin {
   }
 
   // api.setKind(task, kind): "task" or "speedy"; resolves to the kind set.
+  /** @param {ApiTaskKey} task @param {string} kind */
   async apiSetKind(task, kind) {
     const path = this.apiTaskPath(task);
     if (!path) throw new Error('ICOR Planner: there is no planner task with that path or id.');
@@ -4024,6 +4381,7 @@ class IcorPlannerPlugin extends Plugin {
   // a Speedy can go in: the routines marked "holds Speedies" and the blocks
   // of the settings, in time order. `time` is the start ("16:30"); without a
   // date (or with one that is no day), today.
+  /** @param {unknown} date */
   apiSpeedyBuckets(date) {
     const day = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayStr();
     return this.speedyBlocksOn(day).map((b) => ({ id: b.id, name: b.name, time: b.start, minutes: b.minutes, kind: b.kind }));
@@ -4034,9 +4392,11 @@ class IcorPlannerPlugin extends Plugin {
   // and a Speedy from then on; `bucket` null takes it out (it stays on its
   // day). The day is `date`, else the task's own, else today. A bucket the
   // day does not have is refused with an error that names the day's.
+  /** @param {ApiTaskKey} task @param {string | null | undefined} bucket @param {unknown} [date] */
   async apiMoveToBucket(task, bucket, date) {
     const path = this.apiTaskPath(task);
     if (!path) throw new Error('ICOR Planner: there is no planner task with that path or id.');
+    /** @type {{ speedyBlock: string | null, plannedDay?: string }} */
     const patch = { speedyBlock: bucket == null || bucket === '' ? null : bucket };
     if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) patch.plannedDay = date;
     else if (patch.speedyBlock !== null) {
@@ -4055,7 +4415,7 @@ class IcorPlannerPlugin extends Plugin {
   // guarded because it is not part of the published API surface.
   openPluginSettings() {
     try {
-      const setting = this.app.setting;
+      const setting = /** @type {import('obsidian').App & { setting?: { open?: () => void, openTabById?: (id: string) => void } }} */ (this.app).setting;
       if (!setting || typeof setting.open !== 'function') {
         new Notice('Open Settings, Community plugins, ICOR Planner to add a key.');
         return;
@@ -4082,6 +4442,7 @@ class IcorPlannerPlugin extends Plugin {
   // interleaved with task entries (plannedOrder = planned_order). Dropping
   // between a 09:00 event (540) and an 11:00 event (660) yields 600, so the
   // task keeps its slot between them on the next render.
+  /** @param {Array<{ plannedOrder: number }>} siblings @param {number} index @returns {number} */
   orderForInsert(siblings, index) {
     if (!siblings.length) return 10;
     if (index <= 0) return siblings[0].plannedOrder - 10;

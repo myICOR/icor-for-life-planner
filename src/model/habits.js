@@ -43,11 +43,52 @@ import { PROJECT_TYPE } from '../projects/projects.js';
  * become a plugin of its own.
  * ========================================================================== */
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {Frontmatter[string]} FmValue A frontmatter value as Obsidian read it. */
+/** @typedef {import('./routines.js').WeekdayCode} WeekdayCode */
+/** @typedef {import('./checklists.js').LogRow} LogRow */
+/** @typedef {import('./checklists.js').LogTable} LogTable */
+/** @typedef {NonNullable<ReturnType<typeof habitFromFrontmatter>> & { file?: import('obsidian').TFile, oldLogPaths?: string[] }} Habit
+ *  A My Life habit note, read (the plugin adds its file, and the paths of the old check-in log notes it read). */
+/**
+ * @typedef {object} HabitOccurrence A habit on one day.
+ * @property {Habit} habit
+ * @property {string} day
+ * @property {string} marker the day's check-in marker ('' for none)
+ * @property {boolean} checked
+ * @property {boolean} missed
+ * @property {boolean} disabled
+ * @property {number | null} streak
+ */
+/**
+ * @typedef {object} CheckinRow A check-in row while two logs are merged.
+ * @property {string | null} date
+ * @property {string} marker
+ * @property {string[]} rest
+ * @property {string} [raw] the line as it was, when the row did not change
+ */
+/** @typedef {{ date?: string | null, marker?: string | null, rest?: Array<string | number> | null, raw?: string }} CheckinRowIn */
+/**
+ * @typedef {object} HabitInput What the New habit dialog (or the import) hands in.
+ * @property {FmValue} [name]
+ * @property {FmValue} [cadence]
+ * @property {FmValue} [cadenceDays]
+ * @property {FmValue} [monthDay]
+ * @property {FmValue} [startedOn]
+ * @property {FmValue} [goals]
+ * @property {string | null} [goalPath]
+ */
+/**
+ * @typedef {{ type: string, name: string, status: string, cadence: string, cadence_days?: WeekdayCode[], month_day?: number, key_elements?: string[], started_on?: string, created?: string, tags?: string[], [field: string]: string | string[] | number | undefined }} HabitFrontmatter
+ *   A new habit's frontmatter; the goal links go in the field the schema names.
+ */
+
 const LEGACY_HABIT_TYPE = 'planner-habit';
 const HABIT_LOG_SENTINEL = 'habit-log';
 // The habit note's check-ins section (1.9.0; "## Log" in the old log notes).
 const HABIT_LOG_SECTION = { heading: '## Check-ins', schema: 'streak', header: ['Date', 'Y/N', 'Note'] };
 const HABIT_CADENCES = ['daily', 'weekdays', 'weekly', 'monthly'];
+/** @type {Readonly<Record<string, string>>} a cadence's name, by cadence */
 const HABIT_CADENCE_NAMES = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly' };
 // The My Life habit's statuses (the schema's values). The planner's old
 // "archived" reads as abandoned.
@@ -63,6 +104,7 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A day a caller of the API names (YYYY-MM-DD, a real calendar day), else
 // null. Pure.
+/** @param {FmValue} raw */
 function apiDayOf(raw) {
   const s = String(raw == null ? '' : raw).trim();
   if (!ISO_DAY_RE.test(s)) return null;
@@ -76,51 +118,64 @@ const KEY_ELEMENT_TYPE = 'key-element';
 // 'weekday' (a lived alias) reads as 'weekdays'; anything unknown, adhoc
 // included, is weekly (with no days it lands nowhere, and the dropdown in
 // the tab shows what to fix).
+/** @param {FmValue} raw */
 function normalizeCadence(raw) {
   const c = String(raw == null ? '' : raw).trim().toLowerCase();
   if (c === 'weekday') return 'weekdays';
   return HABIT_CADENCES.includes(c) ? c : 'weekly';
 }
 // The planner's old 'archived' reads as abandoned; anything unknown is active.
+/** @param {FmValue} raw */
 function habitStatusOf(raw) {
   const s = String(raw == null ? '' : raw).trim().toLowerCase();
   if (s === 'archived') return 'abandoned';
   return HABIT_STATUSES.includes(s) ? s : 'active';
 }
 // A field with something in it: not absent, not null, not an empty string.
+/** @param {FmValue} v */
 function hasValue(v) { return v != null && String(v).trim() !== ''; }
 // The day of the month a monthly habit lands on: 1 to 28, a larger day
 // clamped to 28, anything else null (read as the 1st).
+/** @param {FmValue} raw */
 function monthDayOf(raw) {
   const n = Number.parseInt(String(raw == null ? '' : raw).trim(), 10);
   if (!Number.isFinite(n) || n < 1) return null;
   return Math.min(n, HABIT_MONTH_DAY_MAX);
 }
+/** @param {Frontmatter | null | undefined} fm */
 function typeOf(fm) { return fm && typeof fm === 'object' ? String(fm.type == null ? '' : fm.type).trim().toLowerCase() : ''; }
 // A habit: the My Life note with `type: habit`. The type says so, nothing else.
+/** @param {Frontmatter | null | undefined} fm @returns {fm is Frontmatter} */
 function isHabitFrontmatter(fm) { return typeOf(fm) === HABIT_TYPE; }
 // Where a habit note can live: anywhere but the planner folder, the system
 // folder (the templates are there) and Obsidian's templates folder.
+/** @param {string | null | undefined} path @param {string | null | undefined} plannerRoot @param {string | null | undefined} templatesFolder */
 function habitPlaceOk(path, plannerRoot, templatesFolder) {
   const p = String(path == null ? '' : path);
+  /** @param {string | null | undefined} dir */
   const under = (dir) => !!dir && p.startsWith(`${String(dir).replace(/^\/+|\/+$/g, '')}/`);
   return !!p && !under(plannerRoot) && !under('_System') && !under(templatesFolder);
 }
 // An old check-in log (before 1.9.0), the planner's note under
 // <planner>/Habits/: kept only to be merged into its habit note.
+/** @param {Frontmatter | null | undefined} fm */
 function isHabitLogFrontmatter(fm) { return typeOf(fm) === HABIT_LOG_TYPE; }
 // The planner's own habit note from before 0.21.0, kept only to be moved.
+/** @param {Frontmatter | null | undefined} fm */
 function isLegacyHabitFrontmatter(fm) { return typeOf(fm) === LEGACY_HABIT_TYPE; }
 // INDEX.md, README.md and _-prefixed names are folder furniture, not habits.
+/** @param {string | null | undefined} basename */
 function habitBasenameOk(basename) {
   const b = String(basename == null ? '' : basename);
   return !!b && !b.startsWith('_') && !HABIT_SKIP_NAMES.test(b);
 }
+/** @param {string | null | undefined} path @returns {string} */
 function basenameOf(path) {
   return path ? String(path).split('/').pop().replace(/\.md$/i, '') : '';
 }
 // The note a wikilink names, as a basename: [[a/b|c]] and [[b#h]] are b. A
 // bare name passes through. Null for nothing.
+/** @param {FmValue} raw @returns {string | null} */
 function wikilinkBasename(raw) {
   const s = String(raw == null ? '' : raw).trim();
   const m = /^\[\[([^\]]+)\]\]$/.exec(s);
@@ -134,6 +189,7 @@ function wikilinkBasename(raw) {
 // question ("what is this note called") rather than the storage one ("which
 // file does this name"). A habit lives in two notes that share a basename by
 // design (before 0.21.0), so only the target can say which a link meant.
+/** @param {FmValue} raw @returns {string | null} */
 function wikilinkTarget(raw) {
   const s = String(raw == null ? '' : raw).trim();
   const m = /^\[\[([^\]]+)\]\]$/.exec(s);
@@ -143,11 +199,13 @@ function wikilinkTarget(raw) {
   return t || null;
 }
 // The stored shape of a link: `[[<target>]]`, or null for none.
+/** @param {string | null | undefined} target @returns {string | null} */
 function wikilinkOf(target) { return target ? `[[${target}]]` : null; }
 // The file a stored link names, or null. The whole TARGET goes to the
 // resolver, never the basename: Obsidian resolves a bare name by proximity
 // to the note the link sits in, so a planner habit note asking for "Walk"
 // got itself back instead of the My Life note it points at.
+/** @param {import('obsidian').App | null | undefined} app @param {FmValue} raw @param {string | null | undefined} sourcePath @returns {import('obsidian').TFile | null} */
 function linkedFileOf(app, raw, sourcePath) {
   const target = wikilinkTarget(raw);
   if (!target || !app || !app.metadataCache) return null;
@@ -162,6 +220,7 @@ function linkedFileOf(app, raw, sourcePath) {
 // beside the note's own rows (the note's row wins a date both have), so a
 // log whose move could not be written still counts. A habit with no cadence
 // has no rhythm yet: it is listed in the tab and lands on no day.
+/** @param {Frontmatter | null | undefined} fm @param {string | null | undefined} path @param {string | null | undefined} noteText @param {Array<string | null | undefined> | null | undefined} [oldLogTexts] */
 function habitFromFrontmatter(fm, path, noteText, oldLogTexts) {
   if (!isHabitFrontmatter(fm)) return null;
   const basename = basenameOf(path);
@@ -194,6 +253,7 @@ function habitFromFrontmatter(fm, path, noteText, oldLogTexts) {
 // The weekdays a cadence lands on, for the toggle row: daily all seven,
 // weekdays Monday to Friday, weekly the listed days, monthly none (it is a
 // day of the month, not a weekday).
+/** @param {FmValue} cadence @param {FmValue} cadenceDays @returns {WeekdayCode[]} */
 function daysFromCadence(cadence, cadenceDays) {
   if (!hasValue(cadence)) return [];
   const c = normalizeCadence(cadence);
@@ -202,17 +262,21 @@ function daysFromCadence(cadence, cadenceDays) {
   if (c === 'monthly') return [];
   return normalizeWeekdays(cadenceDays);
 }
+/** @param {Habit} habit */
 function habitDays(habit) { return daysFromCadence(habit.cadence, habit.cadenceDays); }
+/** @param {string} day */
 function dayOfMonth(day) { return Number.parseInt(String(day).slice(8, 10), 10); }
 // Whether an ACTIVE habit is scheduled on a day: monthly matches the day of
 // the month (the 1st when none is set), the rest match the weekday. A
 // paused or archived habit never lands anywhere.
+/** @param {Habit | null | undefined} habit @param {string} day */
 function habitLandsOn(habit, day) {
   if (!habit || habit.status !== 'active' || !habit.cadence) return false;
   if (habit.cadence === 'monthly') return dayOfMonth(day) === (habit.monthDay || 1);
   return habitDays(habit).includes(dayCode(day));
 }
 // The schedule as a predicate over a day, for the streak.
+/** @param {Habit} habit @returns {(day: string) => boolean} */
 function habitScheduleOf(habit) { return (day) => habitLandsOn(habit, day); }
 
 // Consecutive scheduled days with a done marker, ending today or yesterday
@@ -221,14 +285,17 @@ function habitScheduleOf(habit) { return (day) => habitLandsOn(habit, day); }
 // weekend and a monthly habit's months join. `schedule` is a list of
 // weekday codes or a predicate over a day. Computed at render, never
 // written.
+/** @param {LogTable | null | undefined} log @param {((day: string) => boolean) | string[] | string | null | undefined} schedule @param {string} today */
 function streakOf(log, schedule, today) {
-  let on = schedule;
+  /** @type {(day: string) => boolean} */
+  let on = /** @type {(day: string) => boolean} */ (schedule);
   if (typeof schedule !== 'function') {
     const codes = normalizeWeekdays(schedule);
     if (!codes.length) return 0;
-    on = (d) => codes.includes(dayCode(d));
+    on = (/** @type {string} */ d) => codes.includes(dayCode(d));
   }
   if (!log || !Array.isArray(log.rows)) return 0;
+  /** @type {Map<string, string>} */
   const markers = new Map();
   for (const r of log.rows) if (r.date) markers.set(r.date, r.marker);
   const end = String(today);
@@ -248,6 +315,7 @@ function streakOf(log, schedule, today) {
 // One row's state on the board: checked for a done marker, missed for a
 // not-done marker, disabled when the day is still ahead (the week's plan is
 // visible, nothing is logged early). Past days stay checkable.
+/** @param {string} day @param {string} today @param {string | null | undefined} marker */
 function habitRowState(day, today, marker) {
   const state = markerState(marker);
   return { checked: state === 'done', missed: state === 'missed', disabled: String(day) > String(today) };
@@ -256,8 +324,10 @@ function habitRowState(day, today, marker) {
 // The day's habit instances: every active habit scheduled for that day, by
 // name, each with its row state and (streak schema only, when asked) its
 // streak as of that day.
+/** @param {Habit[] | null | undefined} habits @param {string} day @param {string} today @param {{ streaks?: boolean } | null | undefined} [opts] */
 function habitOccurrences(habits, day, today, opts) {
   const o = opts || {};
+  /** @type {HabitOccurrence[]} */
   const out = [];
   for (const h of habits || []) {
     if (!habitLandsOn(h, day)) continue;
@@ -278,6 +348,7 @@ function habitOccurrences(habits, day, today, opts) {
 // uncheck writes _ (pending: the day is not over and the session-close ask
 // stays alive) when the row carries no text, N when it does. No row to
 // uncheck: nothing to do. Only rows of that one table change.
+/** @param {string | null | undefined} data @param {string} day @param {boolean} next */
 function habitLogAfterCheck(data, day, next) {
   if (next) return upsertLogRow(data, HABIT_LOG_SENTINEL, { date: day, marker: 'Y', createWith: HABIT_LOG_SECTION });
   const row = logRowFor(parseLogTable(data, HABIT_LOG_SENTINEL), day);
@@ -295,9 +366,13 @@ function habitLogAfterCheck(data, day, next) {
 // later row for a date wins its marker, the way logRowFor reads it. Rows
 // with no date are kept, after the dated ones, in their order. A row that
 // comes out as it went in keeps its `raw` line.
+/** @param {CheckinRowIn[] | null | undefined} mine @param {CheckinRowIn[] | null | undefined} theirs @returns {CheckinRow[]} */
 function mergeCheckinRows(mine, theirs) {
+  /** @param {CheckinRowIn[] | null | undefined} rows */
   const fold = (rows) => {
+    /** @type {Map<string, CheckinRow>} */
     const by = new Map();
+    /** @type {CheckinRow[]} */
     const undated = [];
     for (const r of rows || []) {
       const row = { date: r.date || null, marker: r.marker == null ? '' : String(r.marker), rest: (r.rest || []).map(String), raw: r.raw };
@@ -314,8 +389,10 @@ function mergeCheckinRows(mine, theirs) {
   return dated.concat(a.undated, b.undated);
 }
 // One date's row from two: `win`'s marker, the cells of both.
+/** @param {CheckinRow} win @param {CheckinRow} other @returns {CheckinRow} */
 function combineCheckin(win, other) {
   const width = Math.max(win.rest.length, other.rest.length);
+  /** @type {string[]} */
   const rest = [];
   for (let k = 0; k < width; k++) {
     const x = String(win.rest[k] == null ? '' : win.rest[k]).trim();
@@ -334,6 +411,7 @@ function combineCheckin(win, other) {
 // schema; one that has them changes only the rows of that table. A row
 // that does not change keeps its bytes, and so does everything else in the
 // note. Unchanged when the old log has no rows.
+/** @param {string | null | undefined} data @param {string | null | undefined} oldText */
 function habitNoteWithOldCheckins(data, oldText) {
   const text = String(data == null ? '' : data);
   const oldBody = stripFrontmatter(oldText || '');
@@ -342,10 +420,12 @@ function habitNoteWithOldCheckins(data, oldText) {
   const oldLines = splitLogLines(oldBody);
   const lines = splitLogLines(text);
   const cur = parseLogTable(text, HABIT_LOG_SENTINEL);
+  /** @param {LogRow[]} rows @param {string[]} src */
   const withRaw = (rows, src) => rows.map((r) => ({ ...r, raw: src[r.line].replace(/\r$/, '') }));
   const merged = mergeCheckinRows(cur.found ? withRaw(cur.rows, lines) : [], withRaw(old.rows, oldLines));
   const header = (cur.found && cur.header) || old.header || HABIT_LOG_SECTION.header;
   const width = Math.max(header.length, 2);
+  /** @param {CheckinRow} r */
   const lineOf = (r) => {
     if (r.raw != null) return r.raw;
     const cells = [r.date || '', r.marker].concat(r.rest);
@@ -366,6 +446,7 @@ function habitNoteWithOldCheckins(data, oldText) {
     if (base.length && !base.endsWith('\n')) base += `${eol}\n`;
     return base + section.join(`${eol}\n`) + `${eol}\n`;
   }
+  /** @param {number} idx */
   const eolAt = (idx) => (idx >= 0 && idx < lines.length && lines[idx].endsWith('\r') ? '\r' : '');
   if (cur.headerLine < 0) {
     const eol = eolAt(cur.start);
@@ -385,6 +466,7 @@ function habitNoteWithOldCheckins(data, oldText) {
 // Whether a habit note holds every row of an old log: each dated row's date
 // and as many undated rows. The move checks the note it wrote with this
 // before the old log goes to the trash.
+/** @param {string | null | undefined} noteText @param {string | null | undefined} oldText */
 function checkinsHold(noteText, oldText) {
   const old = parseLogTable(stripFrontmatter(oldText || ''), HABIT_LOG_SENTINEL);
   if (!old.found || !old.rows.length) return true;
@@ -404,6 +486,7 @@ function checkinsHold(noteText, oldText) {
 // that as the 1st, and the field shows empty so the person can set it
 // rather than reading a 1 the note never said. A paused or archived row
 // is quiet, and so is one with no rhythm yet (its cadence field offers one).
+/** @param {Habit} habit */
 function habitRowModel(habit) {
   const monthly = habit.cadence === 'monthly';
   return {
@@ -421,6 +504,7 @@ function habitRowModel(habit) {
 // processFrontMatter in the plugin, on a plain object in the tests): the
 // cadence, the field the new cadence reads kept or seeded, the field it
 // does not read removed. Nothing else is touched.
+/** @param {Frontmatter} fm @param {FmValue} cadence */
 function applyHabitCadence(fm, cadence) {
   const c = normalizeCadence(cadence);
   fm.cadence = c;
@@ -440,6 +524,7 @@ function applyHabitCadence(fm, cadence) {
 // The New habit dialog's checks, pure so the sentences are testable. The
 // import runs them lenient: a My Life adhoc habit arrives as weekly with no
 // days, which the dialog would not let a person create.
+/** @param {HabitInput | null | undefined} input @param {{ lenient?: boolean } | null | undefined} [opts] */
 function validateHabitInput(input, opts) {
   const i = input || {};
   const o = opts || {};
@@ -464,12 +549,17 @@ function validateHabitInput(input, opts) {
 // template, in its order, with the rhythm the dialog chose. `opts.today`
 // pins the local calendar day for started_on (when none is given) and
 // created.
+/**
+ * @param {HabitInput | null | undefined} input
+ * @param {{ today?: string | null, lenient?: boolean, goalField?: { field: string, many: boolean } | null } | null | undefined} [opts]
+ */
 function habitFrontmatterOf(input, opts) {
   const i = input || {};
   const o = opts || {};
   const today = ISO_DAY_RE.test(String(o.today == null ? '' : o.today)) ? String(o.today) : todayStr();
   const cadence = normalizeCadence(i.cadence);
   const started = String(i.startedOn == null ? '' : i.startedOn).trim().slice(0, 10);
+  /** @type {HabitFrontmatter} */
   const fm = {
     type: HABIT_TYPE,
     name: String(i.name == null ? '' : i.name).trim() || 'Habit',
@@ -496,11 +586,13 @@ function habitFrontmatterOf(input, opts) {
 
 // The note a new habit starts as: the frontmatter above and the template's
 // three sections. No title heading: Obsidian shows the file name.
+/** @param {HabitInput | null | undefined} input @param {Parameters<typeof habitFrontmatterOf>[1]} [opts] */
 function habitTemplate(input, opts) {
   const fm = habitFrontmatterOf(input, opts);
   const lines = ['---'];
   // A word stays bare (mon, wed); a link or anything with marks is quoted,
   // so ["[[Run a marathon]]"] reads back as a link, not a nested list.
+  /** @param {string} x */
   const yamlItem = (x) => (/^[A-Za-z0-9_-]+$/.test(String(x)) ? String(x) : JSON.stringify(String(x)));
   for (const [k, v] of Object.entries(fm)) {
     if (Array.isArray(v)) lines.push(`${k}: [${v.map(yamlItem).join(', ')}]`);
@@ -514,6 +606,10 @@ function habitTemplate(input, opts) {
 // A name edited in place (1.21.0, ICOR-77): `span` becomes a text field with
 // its words selected; ↵ or leaving commits (empty: the name it had), Esc
 // commits the name it had. Used by the routines list and the Projects rows.
+/**
+ * @param {HTMLElement} span
+ * @param {{ value?: string, draft?: string | null, label?: string, onInput?: (value: string) => void, onCommit: (name: string) => unknown }} o
+ */
 function inlineNameEdit(span, o) {
   const doc = span.ownerDocument;
   const input = doc.createElement('input');
@@ -525,6 +621,7 @@ function inlineNameEdit(span, o) {
   input.spellcheck = false;
   span.replaceWith(input);
   let done = false;
+  /** @param {string} typed */
   const commit = (typed) => {
     if (done) return;
     done = true;
@@ -560,6 +657,7 @@ const TASK_RING_TYPE = 'planner-item';
 // What New habit starts with: the old dialog's defaults (every day, from
 // today, active), the temporary name as `name`, the goal it was started
 // from (a goal note's path), if any.
+/** @param {string | null | undefined} name @param {string | null | undefined} today @param {string | null | undefined} [goalPath] */
 function habitInstantInput(name, today, goalPath) {
   return { name: String(name || 'Untitled habit'), cadence: 'daily', startedOn: ISO_DAY_RE.test(String(today || '')) ? String(today) : todayStr(), goalPath: goalPath || null };
 }
@@ -567,6 +665,7 @@ function habitInstantInput(name, today, goalPath) {
 // What New routine starts with: the old dialog's defaults, a morning routine
 // at the settings' morning times (07:00 to 08:00 built in), on the default
 // weekdays (Monday to Friday built in), one placeholder step.
+/** @param {string | null | undefined} name @param {import('../core/structure.js').PlannerSettings | null | undefined} settings */
 function routineInstantInput(name, settings) {
   const times = routineDefaultsOf(settings).morning;
   return { name: String(name || 'Untitled routine'), type: 'morning', start: times.start, end: times.end, weekdays: routineWeekdaysDefaultOf(settings), steps: [] };
@@ -576,6 +675,7 @@ function routineInstantInput(name, settings) {
 // untouched) only when the Planner made it plain. Made from a group with a
 // goal or a status other than draft, the caller filled it in: never
 // remembered, never trashed.
+/** @param {{ goalPath?: string | null, status?: string | null } | null | undefined} o */
 function instantRemembered(o) {
   const x = o || {};
   if (x.goalPath) return false;
@@ -585,7 +685,9 @@ function instantRemembered(o) {
 
 // The arguments for ICOR Objects' api.createInstant (Objects 1.18.0) from a
 // Projects group: its status (draft is the default anyway) and its goal.
+/** @param {string | null | undefined} status @param {string | null | undefined} goalPath */
 function projectInstantArgs(status, goalPath) {
+  /** @type {{ open: string, values?: { status: string }, links?: { goal: string[] } }} */
   const args = { open: 'tab' };
   if (status && status !== 'draft') args.values = { status };
   if (goalPath) args.links = { goal: [goalPath] };
@@ -595,6 +697,7 @@ function projectInstantArgs(status, goalPath) {
 // A new project note's text: the vault's project template ({{date}} and
 // {{title}} filled in) with `status: draft` and the goal link, or, without a
 // template, the fields the Planner always wrote.
+/** @param {string | null | undefined} template @param {{ today?: string | null, goalLink?: string | null, title?: string | null } | null | undefined} o */
 function projectInstantText(template, o) {
   const x = o || {};
   const today = ISO_DAY_RE.test(String(x.today || '')) ? String(x.today) : todayStr();
@@ -604,6 +707,7 @@ function projectInstantText(template, o) {
   const filled = tpl.replace(/\{\{\s*date(?::[^}]*)?\s*\}\}/g, today).replace(/\{\{\s*title\s*\}\}/g, String(x.title || ''));
   const m = /^(---\r?\n)([\s\S]*?)(\r?\n---)/.exec(filled);
   let head = m[2];
+  /** @param {string} key @param {string} value */
   const setLine = (key, value) => {
     const re = new RegExp(`^${key}:.*$`, 'm');
     head = re.test(head) ? head.replace(re, `${key}: ${value}`.trimEnd()) : `${head}\n${key}: ${value}`.trimEnd();
@@ -620,7 +724,13 @@ function projectInstantText(template, o) {
 // The goals the New habit dialog offers (1.2.0): every `type: goal` note
 // outside the planner, _System and the templates folder, by name. `entries`
 // is [{ path, basename, type }].
+/**
+ * @param {Array<{ path?: string, basename?: string, type?: string } | null | undefined> | null | undefined} entries
+ * @param {string | null | undefined} plannerRoot
+ * @param {string | null | undefined} templatesFolder
+ */
 function goalChoicesOf(entries, plannerRoot, templatesFolder) {
+  /** @param {string} p @param {string | null | undefined} dir */
   const under = (p, dir) => !!dir && (p === dir || p.startsWith(`${dir}/`));
   return (entries || [])
     .filter((e) => e && e.type === 'goal' && typeof e.path === 'string'
@@ -644,6 +754,7 @@ const HABIT_POINTER_PREFIX = 'Schedule and check-ins: ';
 // the sentence followed by one link, and nothing else on the line. A line a
 // person shaped by hand is left alone; so is every other byte. A blank line
 // the pointer leaves at the very end goes with it.
+/** @param {string | null | undefined} body */
 function withoutHabitPointer(body) {
   const text = String(body == null ? '' : body);
   const lines = text.split('\n');
@@ -658,6 +769,7 @@ function withoutHabitPointer(body) {
 
 // The sentinel block of a note: the sentinel line through the last table
 // row, byte for byte (line endings included), or null without one.
+/** @param {string | null | undefined} body */
 function habitLogBlockOf(body) {
   const text = String(body == null ? '' : body);
   const parsed = parseLogTable(text, HABIT_LOG_SENTINEL);
@@ -671,10 +783,14 @@ function habitLogBlockOf(body) {
 // planner's was the one in use. `opts.keyElement` is the basename of the
 // Key Element the planner note's linked_note pointed at, added to
 // key_elements when it is not there yet.
+/** @param {Frontmatter | null | undefined} legacyFm @param {Frontmatter | null | undefined} targetFm @param {{ keyElement?: string | null } | null | undefined} [opts] */
 function habitMovePatch(legacyFm, targetFm, opts) {
+  /** @type {Frontmatter} */
   const l = legacyFm || {};
+  /** @type {Frontmatter} */
   const t = targetFm || {};
   const o = opts || {};
+  /** @type {Frontmatter} */
   const patch = {};
   if (!isHabitFrontmatter(t)) patch.type = HABIT_TYPE;
   if (!hasValue(t.name) && hasValue(l.name)) patch.name = String(l.name).trim();
@@ -695,6 +811,7 @@ function habitMovePatch(legacyFm, targetFm, opts) {
 }
 
 // What the move found, said in one Notice.
+/** @param {{ moved: number, created?: number, failed?: string[] }} r */
 function habitMoveSummaryText(r) {
   const n = r.moved;
   const parts = [`Moved ${n} habit${n === 1 ? '' : 's'} onto My Life`];
@@ -705,9 +822,11 @@ function habitMoveSummaryText(r) {
 }
 
 // The settings count line.
+/** @param {Habit[] | null | undefined} habits @param {string} folder */
 function habitsCountText(habits, folder) {
   const list = habits || [];
   if (!list.length) return `No habits yet. A habit is a note with type: habit, usually in ${folder}.`;
+  /** @param {string} s */
   const count = (s) => list.filter((h) => h.status === s && h.cadence).length;
   const active = count('active');
   const parts = [`${active} active habit${active === 1 ? '' : 's'}`];

@@ -31,6 +31,14 @@ import { itemKindOf } from '../views/today.js';
  * against the project it belongs to.
  * ========================================================================== */
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {Frontmatter[string]} FmValue A frontmatter value as Obsidian read it. */
+/** @typedef {ReturnType<typeof normalizeOccurrences>[number]} ItemOccurrence A finished occurrence of a recurring task. */
+/**
+ * @typedef {NonNullable<ReturnType<typeof itemFromFrontmatter>> & { file?: import('obsidian').TFile }} PlannerItem
+ *   A task note, read: what every surface reads (itemFromFrontmatter), with its file when it came from the vault.
+ */
+
 // The fields the planner owns on an item note. Sync pulls the rest and leaves
 // every one of these alone.
 const PLAN_OWNED_ITEM_FIELDS = [
@@ -48,6 +56,7 @@ const PLAN_OWNED_ITEM_FIELDS = [
 ];
 
 // A stored duration: a whole number of minutes above zero, or null.
+/** @param {FmValue} raw @returns {number | null} */
 function durationMinutesOf(raw) {
   if (raw == null || raw === '') return null;
   const n = Math.round(Number(raw));
@@ -59,6 +68,7 @@ function durationMinutesOf(raw) {
 // and keeps the note it names WITH the folders it was given - the same shape
 // habitFrontmatterOf writes. A typed-in path is the person saying which of
 // two same-named notes they mean, so it is kept rather than flattened.
+/** @param {FmValue} raw */
 function normalizeLinkedNote(raw) {
   return wikilinkOf(wikilinkTarget(raw));
 }
@@ -67,6 +77,7 @@ function normalizeLinkedNote(raw) {
 // MEANS, so a manual item and a synced item are the same shape by
 // construction rather than by two code paths agreeing. Everything downstream
 // (board, tray, drag, menus) reads this output and nothing else.
+/** @param {Frontmatter | null | undefined} fm @param {string} path @param {string} basename */
 function itemFromFrontmatter(fm, path, basename) {
   if (!fm || fm.type !== 'planner-item' || !fm.source || fm.external_id == null) return null;
   // priority: an ABSENT or EMPTY value means "no priority" (rank 5). Number(null)
@@ -94,7 +105,7 @@ function itemFromFrontmatter(fm, path, basename) {
     sourceStatus: fm.source_status != null ? String(fm.source_status) : null,
     listId: fm.list_id != null ? String(fm.list_id) : null,
     plannedDay: fm.planned_day ? String(fm.planned_day).slice(0, 10) : null,
-    plannedHalf: fm.planned_half === 'am' || fm.planned_half === 'pm' ? fm.planned_half : null,
+    plannedHalf: /** @type {'am' | 'pm' | null} */ (fm.planned_half === 'am' || fm.planned_half === 'pm' ? fm.planned_half : null),
     plannedOrder: Number.isFinite(Number(fm.planned_order)) ? Number(fm.planned_order) : 0,
     plannedAfter: typeof fm.planned_after === 'string' && fm.planned_after ? fm.planned_after : null,
     doneLocal: fm.done_local === true,
@@ -137,6 +148,7 @@ function itemFromFrontmatter(fm, path, basename) {
 
 // `done_at` is an ISO timestamp (or a bare day): the local day it names, or
 // null. Pure.
+/** @param {FmValue} raw @returns {string | null} */
 function doneDayOf(raw) {
   if (raw == null || raw === '') return null;
   const s = String(raw);
@@ -148,10 +160,12 @@ function doneDayOf(raw) {
 // `occurrences` in frontmatter: the finished occurrences of a recurring task,
 // oldest first, capped. Each row is { due, planned_day, planned_half, done_at }
 // in the note and camelCase here; a malformed row is dropped, never thrown on.
+/** @param {FmValue} raw */
 function normalizeOccurrences(raw) {
   if (!Array.isArray(raw)) return [];
+  /** @type {{ due: string | null, plannedDay: string | null, plannedHalf: 'am' | 'pm' | null, doneAt: string | null }[]} */
   const out = [];
-  for (const o of raw) {
+  for (const o of /** @type {Array<Frontmatter | null>} */ (raw)) {
     if (!o || typeof o !== 'object') continue;
     out.push({
       due: o.due ? String(o.due).slice(0, 10) : null,
@@ -163,15 +177,20 @@ function normalizeOccurrences(raw) {
   return out;
 }
 
+/** @param {import('obsidian').App} app @param {import('obsidian').TFile} file */
 function itemFromFile(app, file) {
   const cache = app.metadataCache.getFileCache(file);
+  /** @type {PlannerItem | null} */
   const item = itemFromFrontmatter(cache && cache.frontmatter, file.path, file.basename);
   if (item) item.file = file;
   return item;
 }
+/** @param {import('obsidian').App} app @param {string} rootPath */
 function collectItems(app, rootPath) {
   const root = app.vault.getAbstractFileByPath(rootPath);
+  /** @type {PlannerItem[]} */
   const items = [];
+  /** @param {import('obsidian').TFolder} folder */
   const walk = (folder) => {
     for (const child of folder.children || []) {
       if (child instanceof TFolder) walk(child);
@@ -186,6 +205,7 @@ function collectItems(app, rootPath) {
 }
 
 // effective completion: struck when locally checked OR the source closed it
+/** @param {Pick<PlannerItem, 'doneLocal' | 'status'>} item */
 function isDone(item) { return item.doneLocal || item.status === 'done'; }
 
 // 1.14.0 (ICOR-61): the one write for a tick here, on a frontmatter object.
@@ -195,6 +215,7 @@ function isDone(item) { return item.doneLocal || item.status === 'done'; }
 // source's word apart, so the sync reads exactly what it read before).
 // Unticked: `done_local: false`, and a status this tick wrote goes back to
 // open. A status the source closed is left to the source. Pure on `fm`.
+/** @template {Frontmatter | null | undefined} F @param {F} fm @param {boolean} on @returns {F} */
 function setLocalDone(fm, on) {
   if (!fm || typeof fm !== 'object') return fm;
   if (on) {

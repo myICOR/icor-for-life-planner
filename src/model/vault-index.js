@@ -43,14 +43,35 @@ import { PROJECT_TYPE, GOAL_TYPE, myLifeNotePlaceOk, projectFromNote } from '../
  * The arrays it hands out are frozen: a caller that wants to sort one copies it.
  * ========================================================================== */
 
+/** @typedef {import('../types/planner').Frontmatter} Frontmatter */
+/** @typedef {import('./items.js').PlannerItem} PlannerItem */
+/** @typedef {ReturnType<typeof projectFromNote>} Project A project note as the view and the API read it. */
+/** @typedef {Readonly<{ path: string, basename: string, type: string, fm: Frontmatter | undefined }>} TypedNote A project, goal, Key Element or habit note the index keeps. */
+/**
+ * @typedef {Readonly<{ items: ReadonlyArray<PlannerItem>, linked: Map<string, string | null>, projects: ReadonlyArray<Readonly<Project>>,
+ *   drafts: Set<string>, byLinked: Map<string, PlannerItem[]>, generation: number }>} IndexContext
+ *   The tasks, where each points, the projects, the drafts and the tasks per linked note.
+ */
+/**
+ * @typedef {object} IndexHost What the index reads through: the plugin.
+ * @property {import('obsidian').App} app
+ * @property {() => string} root the planner folder
+ * @property {() => string | null} templates Obsidian's templates folder, or null
+ * @property {(generation: number) => void} [onChange]
+ */
+/** @typedef {import('obsidian').EventRef & { name: string }} EventRefInternal An event listener as Obsidian keeps it: with its event's name. */
+
 // The note types the index keeps. Read at call time (the constants live in modules loaded later).
+/** @param {string} t */
 function indexedType(t) { return t === PROJECT_TYPE || t === GOAL_TYPE || t === KEY_ELEMENT_TYPE || t === HABIT_TYPE; }
 const PLANNER_ITEM_TYPE = 'planner-item';
 // How often the safety net compares the index with the vault (in idle time).
 const RECONCILE_MS = 3 * 60 * 1000;
 
 // By name, as String#localeCompare(b, undefined, { sensitivity: 'base' }) orders them (one collator, made once).
+/** @type {Intl.Collator | null} */
 let nameCollator = null;
+/** @param {{ name: string }} a @param {{ name: string }} b */
 const byName = (a, b) => {
   if (!nameCollator) nameCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
   return nameCollator.compare(a.name, b.name);
@@ -59,9 +80,10 @@ const byName = (a, b) => {
 // An event listener moved to the front of its event's list (Obsidian's Events keep them in `_[name]`, in order), so the
 // index hears of a change before any other plugin's listener of the same event can ask the API. Our listeners only mark
 // what to read again; nothing is read until the next ask. Where the list is not there, the order stays as it was.
+/** @param {{ _?: Record<string, unknown[]> } | null | undefined} emitter @param {import('obsidian').EventRef} ref */
 function first(emitter, ref) {
   try {
-    const list = emitter && emitter._ && ref ? emitter._[ref.name] : null;
+    const list = emitter && emitter._ && ref ? emitter._[/** @type {EventRefInternal} */ (ref).name] : null;
     const i = Array.isArray(list) ? list.indexOf(ref) : -1;
     if (i > 0) { list.splice(i, 1); list.unshift(ref); }
   } catch (e) { void e; }
@@ -70,6 +92,7 @@ function first(emitter, ref) {
 
 class PlannerIndex {
   // `host`: { app, root() (the planner folder), templates() (Obsidian's templates folder or null), onChange() }.
+  /** @param {IndexHost} host */
   constructor(host) {
     this.host = host;
     this.generation = 0;
@@ -82,22 +105,34 @@ class PlannerIndex {
 
   // Forget everything; the next read builds the index again from the vault.
   drop() {
+    /** @type {Map<string, TypedNote> | null} */
     this.typed = null;
+    /** @type {Map<string, PlannerItem> | null} */
     this.items = null;
+    /** @type {Map<string, Frontmatter | undefined> | null} */
     this.itemFm = null;
+    /** @type {Set<string>} */
     this.dirty = new Set();
+    /** @type {Set<string>} */
     this.pending = new Set();
+    /** @type {string | null} */
     this.key = null;
+    /** @type {Map<string, string | null>} */
     this.links = new Map();
+    /** @type {ReadonlyArray<PlannerItem> | null} */
     this.itemArr = null;
     this.reorder = false;
+    /** @type {ReadonlyArray<Readonly<Project>> | null} */
     this.projectArr = null;
+    /** @type {IndexContext | null} */
     this.ctx = null;
+    /** @type {Set<string> | null} */
     this.targets = null;
   }
 
   app() { return this.host.app; }
   root() { return this.host.root(); }
+  /** @param {unknown} path @returns {path is string} */
   inside(path) { const r = this.root(); return typeof path === 'string' && !!r && path.startsWith(`${r}/`); }
 
   // Something the API answers changed: the counter moves and whoever listens hears it.
@@ -119,6 +154,7 @@ class PlannerIndex {
   }
 
   // The events that keep it current, registered through the plugin (so they go with it on unload).
+  /** @param {import('obsidian').Component} plugin */
   watch(plugin) {
     const app = this.app();
     const mc = app.metadataCache;
@@ -139,9 +175,11 @@ class PlannerIndex {
     this.drop();
   }
 
+  /** @param {import('obsidian').TFile | null | undefined} file @param {import('obsidian').CachedMetadata | null | undefined} cache */
   onChanged(file, cache) {
     if (!file || typeof file.path !== 'string') return;
     const path = file.path;
+    /** @type {import('obsidian').CachedMetadata} */
     const c = cache || this.app().metadataCache.getFileCache(file) || {};
     const type = typeOf(c.frontmatter);
     // Known: a note the index holds, or one a task links to (its type decides whether the task is aligned).
@@ -153,6 +191,7 @@ class PlannerIndex {
   }
 
   // A note read by Obsidian (each one, once its links are resolved): one the index found without its metadata is read now.
+  /** @param {import('obsidian').TFile | null | undefined} file */
   onResolve(file) {
     if (!file || !this.pending.has(file.path)) return;
     this.pending.delete(file.path);
@@ -160,7 +199,9 @@ class PlannerIndex {
     this.bump();
   }
 
+  /** @param {import('obsidian').TAbstractFile} file @param {string} [oldPath] */
   onFile(file, oldPath) {
+    /** @type {Map<string, string | null>} */
     this.links = new Map();
     this.projectArr = null;
     if (!(file instanceof TFile)) {
@@ -168,6 +209,7 @@ class PlannerIndex {
       this.typed = null;
       this.items = null;
       this.itemArr = null;
+      /** @type {Set<string>} */
       this.dirty = new Set();
     } else if (this.typed !== null) {
       // (Before the first build there is nothing to mark: at start Obsidian announces every note it loads.)
@@ -200,7 +242,7 @@ class PlannerIndex {
     }
     // A note met before Obsidian had read it: read it as soon as its metadata is there.
     if (this.pending.size && this.typed !== null) {
-      for (const path of [...this.pending]) {
+      for (const path of [.../** @type {Set<string>} */ (this.pending)]) {
         const f = app.vault.getAbstractFileByPath(path);
         if (!(f instanceof TFile)) { this.pending.delete(path); continue; }
         if (app.metadataCache.getFileCache(f)) { this.pending.delete(path); this.dirty.add(path); this.generation += 1; }
@@ -212,6 +254,7 @@ class PlannerIndex {
       this.typed = typed;
       this.items = items;
       this.itemFm = itemFm;
+      /** @type {Set<string>} */
       this.dirty = new Set();
       this.itemArr = null;
       this.projectArr = null;
@@ -219,7 +262,8 @@ class PlannerIndex {
       return;
     }
     if (!this.dirty.size) return;
-    const paths = [...this.dirty];
+    const paths = [.../** @type {Set<string>} */ (this.dirty)];
+    /** @type {Set<string>} */
     this.dirty = new Set();
     let typedMoved = false;
     for (const path of paths) {
@@ -242,24 +286,30 @@ class PlannerIndex {
     this.ctx = null;
   }
 
+  /** @param {import('obsidian').TFile} file @param {string} root @param {string | null} templates @param {Map<string, TypedNote>} [into] */
   readTyped(file, root, templates, into) {
     const map = into || this.typed;
-    const fm = (this.app().metadataCache.getFileCache(file) || {}).frontmatter;
+    const fm = (/** @type {import('obsidian').CachedMetadata} */ (this.app().metadataCache.getFileCache(file) || {})).frontmatter;
     const type = typeOf(fm);
     if (indexedType(type) && myLifeNotePlaceOk(file.path, root, templates)) map.set(file.path, Object.freeze({ path: file.path, basename: file.basename, type, fm }));
     else map.delete(file.path);
   }
 
-  fmOf(file) { return file ? (this.app().metadataCache.getFileCache(file) || {}).frontmatter : undefined; }
+  /** @param {import('obsidian').TFile | null | undefined} file @returns {Frontmatter | undefined} */
+  fmOf(file) { return file ? (/** @type {import('obsidian').CachedMetadata} */ (this.app().metadataCache.getFileCache(file) || {})).frontmatter : undefined; }
 
   // The vault read from scratch: the typed notes and the tasks, as a first build has them.
+  /** @param {string} root @param {string | null} templates */
   scan(root, templates) {
     const app = this.app();
+    /** @type {Map<string, TypedNote>} */
     const typed = new Map();
     const files = typeof app.vault.getMarkdownFiles === 'function' ? app.vault.getMarkdownFiles() : [];
     for (const f of files) this.readTyped(f, root, templates, typed);
+    /** @type {Map<string, PlannerItem>} */
     const items = new Map();
     // the frontmatter each task was read from (Obsidian makes a new object at every parse): what reconcile compares
+    /** @type {Map<string, Frontmatter | undefined>} */
     const itemFm = new Map();
     for (const it of collectItems(app, root)) { items.set(it.path, it); itemFm.set(it.path, this.fmOf(it.file)); }
     return { typed, items, itemFm };
@@ -278,6 +328,7 @@ class PlannerIndex {
     const root = this.root();
     const templates = this.host.templates();
     const fresh = this.scan(root, templates);
+    /** @type {string[]} */
     const why = [];
     if (fresh.typed.size !== this.typed.size) why.push('typed count');
     else {
@@ -308,8 +359,11 @@ class PlannerIndex {
     this.typed = fresh.typed;
     this.items = fresh.items;
     this.itemFm = fresh.itemFm;
+    /** @type {Set<string>} */
     this.dirty = new Set();
+    /** @type {Set<string>} */
     this.pending = new Set();
+    /** @type {Map<string, string | null>} */
     this.links = new Map();
     this.itemArr = null;
     this.reorder = false;
@@ -332,6 +386,7 @@ class PlannerIndex {
   }
 
   // Where a link written in `from` points, as Obsidian resolves it now: a path, or null.
+  /** @param {string | null | undefined} target @param {string | null | undefined} from @returns {string | null} */
   resolve(target, from) {
     if (!target) return null;
     const k = `${target}\u0000${from || ''}`;
@@ -356,7 +411,9 @@ class PlannerIndex {
     this.ensure();
     if (this.reorder) {
       this.reorder = false;
+      /** @type {Map<string, PlannerItem>} */
       const ordered = new Map();
+      /** @param {import('obsidian').TFolder} folder */
       const walk = (folder) => {
         for (const c of folder.children || []) {
           if (c instanceof TFile) { const it = this.items.get(c.path); if (it) ordered.set(c.path, it); } else if (c && c.children) walk(c);
@@ -375,7 +432,9 @@ class PlannerIndex {
   projectList() {
     this.ensure();
     if (!this.projectArr) {
+      /** @param {string | null | undefined} t @param {string | null | undefined} from */
       const resolve = (t, from) => this.resolve(t, from);
+      /** @type {Readonly<Project>[]} */
       const out = [];
       for (const n of this.typed.values()) if (n.type === PROJECT_TYPE) out.push(Object.freeze(projectFromNote(n, resolve)));
       this.projectArr = Object.freeze(out.sort(byName));
@@ -383,11 +442,14 @@ class PlannerIndex {
     return this.projectArr;
   }
   // The tasks, where each points, the projects, the drafts and the tasks per linked note; one object per generation.
+  /** @returns {IndexContext} */
   context() {
     this.ensure();
     if (this.ctx) return this.ctx;
     const items = this.itemList();
+    /** @type {Map<string, string | null>} */
     const linked = new Map();
+    /** @type {Map<string, PlannerItem[]>} */
     const byLinked = new Map();
     for (const it of items) {
       const p = it.linkedNoteTarget ? this.resolve(it.linkedNoteTarget, it.path) : null;
@@ -408,6 +470,7 @@ class PlannerIndex {
 }
 
 // The tasks a view draws: from the Planner's index (one read per change, not one per draw), else from the folder.
+/** @param {import('../plugin.js').IcorPlannerPlugin} plugin @returns {ReadonlyArray<PlannerItem>} */
 function plannerItems(plugin) {
   return plugin && typeof plugin.allItems === 'function' ? plugin.allItems() : collectItems(plugin.app, plugin.paths().root);
 }

@@ -5,6 +5,34 @@ import { degraded, okResult, truncatedWarning, pushableTitle } from './results.j
 import { requestUrlOf, goneError } from './outlook.js';
 import { asanaOwnershipOf } from '../projects/weekly-goals.js';
 
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('../core/structure.js').AsanaWorkspace} AsanaWorkspace
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ * @typedef {import('./results.js').FieldPushes} FieldPushes
+ * @typedef {import('./results.js').HttpResponse} HttpResponse
+ */
+/**
+ * @typedef {object} AsanaTask One task of GET /tasks, the fields ASANA_TASK_FIELDS asks for.
+ * @property {string} gid
+ * @property {string} [name]
+ * @property {string} [notes]
+ * @property {string | null} [due_on]
+ * @property {string | null} [due_at]
+ * @property {boolean} [completed]
+ * @property {string} [permalink_url]
+ * @property {Array<{ name?: string } | null>} [tags]
+ * @property {Array<{ gid?: string | null, name?: string } | null>} [projects]
+ * @property {Array<{ section?: { name?: string } | null } | null>} [memberships]
+ * @property {{ gid?: string | null } | null} [assignee]
+ */
+/** @typedef {{ gid?: string, name?: string, email?: string, workspaces?: Array<{ gid?: string | null, name?: string } | null> }} AsanaUser GET /users/me's data. */
+/** @typedef {{ reason: string, message: string, hint: string }} AsanaProblem An Asana failure, in plain words. */
+/** @typedef {Error & { status?: number, problem?: AsanaProblem }} AsanaError */
+/** @typedef {{ ok: boolean, reason?: string, message?: string, hint?: string, name?: string, id?: string, gid?: string, workspaces?: Array<{ id?: string, gid?: string, name: string }> }} ConnectAnswer What a Connect in the settings answers. */
+/** @typedef {{ ok?: boolean, reason?: string | null, message?: string | null, at?: string | null }} SyncStatus A source's last syncStatus. */
+
 /* ========================================================================== *
  * Connector: Asana (1.7.0; REST API 1.0, a personal access token as Bearer,
  * offset pagination). Read: the open tasks assigned to me in one workspace.
@@ -25,7 +53,12 @@ const ASANA_MAX_PAGES = 20;
 // The section names Asana gives by itself say nothing about a task.
 const ASANA_QUIET_SECTIONS = ['untitled section', '(no section)', 'no section'];
 
+/**
+ * @param {HttpResponse | null | undefined} res
+ * @param {string} name lower case
+ */
 function asanaHeader(res, name) {
+  /** @type {Record<string, string>} */
   const h = (res && res.headers) || {};
   const k = Object.keys(h).find((x) => x.toLowerCase() === name);
   return k ? h[k] : null;
@@ -34,6 +67,12 @@ function asanaHeader(res, name) {
 // An Asana answer that is not a success, in plain words: what happened, and
 // what to do about it. `about` is 'list' for the task list and the account,
 // 'task' for a write to one task. Pure.
+/**
+ * @param {number} status
+ * @param {string | null} retryAfter
+ * @param {'list' | 'task'} about
+ * @returns {AsanaProblem}
+ */
 function asanaProblem(status, retryAfter, about) {
   const again = 'Nothing to do: the next sync tries again.';
   if (status === 401) {
@@ -56,12 +95,19 @@ function asanaProblem(status, retryAfter, about) {
   return { reason: 'unreachable', message: `Asana answered with an error (HTTP ${status}).`, hint: 'The next sync tries again. If it keeps happening, press Connect under Asana in the Planner settings.' };
 }
 
+/**
+ * @param {string} token
+ * @param {string} path
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<{ data?: unknown, next_page?: { offset?: string | null } | null }>}
+ */
 async function asanaGet(token, path, deps) {
   const res = await requestUrlOf(deps)({
     url: `${ASANA_API}${path}`, method: 'GET', throw: false,
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
-  if (res.status >= 200 && res.status < 300) return res.json || {};
+  if (res.status >= 200 && res.status < 300) return /** @type {{ data?: unknown } | null} */ (res.json) || {};
+  /** @type {AsanaError} */
   const e = new Error(`Asana HTTP ${res.status}`);
   e.status = res.status;
   e.problem = asanaProblem(res.status, asanaHeader(res, 'retry-after'), 'list');
@@ -69,12 +115,22 @@ async function asanaGet(token, path, deps) {
 }
 
 // Who the token is, and the workspaces it is in.
+/**
+ * @param {string} token
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<AsanaUser>}
+ */
 async function asanaMe(token, deps) {
+  /** @type {{ data?: AsanaUser }} */
   const body = await asanaGet(token, '/users/me?opt_fields=name,email,workspaces.name', deps);
   return (body && body.data) || {};
 }
 
 // The workspaces of a /users/me answer, as { gid, name }. Pure.
+/**
+ * @param {AsanaUser | null | undefined} me
+ * @returns {AsanaWorkspace[]}
+ */
 function asanaWorkspacesOf(me) {
   const list = me && Array.isArray(me.workspaces) ? me.workspaces : [];
   return list.filter((w) => w && w.gid != null && w.gid !== '').map((w) => ({ gid: String(w.gid), name: String(w.name || '') }));
@@ -82,6 +138,10 @@ function asanaWorkspacesOf(me) {
 
 // The workspace the tasks come from: the chosen one while the account still
 // has it, else the only one there is, else none (the member chooses). Pure.
+/**
+ * @param {PlannerSettings | null | undefined} settings
+ * @param {AsanaWorkspace[] | null | undefined} workspaces
+ */
 function asanaChooseWorkspace(settings, workspaces) {
   const list = Array.isArray(workspaces) ? workspaces : [];
   const want = trimmed(settings && settings.asanaWorkspaceGid);
@@ -93,11 +153,19 @@ function asanaChooseWorkspace(settings, workspaces) {
 // The question one fetch asked: the workspace and the account. Switching
 // either makes tasks leave the list without anything having been completed;
 // reconcile reads this to tell the two apart (scopeAgrees).
+/**
+ * @param {string | null | undefined} workspaceGid
+ * @param {string | null | undefined} meGid
+ */
 function asanaScopeKey(workspaceGid, meGid) {
   return `ws=${workspaceGid == null ? '' : String(workspaceGid)}|me=${meGid == null ? '' : String(meGid)}`;
 }
 
 // One page of the open tasks assigned to me. Pure.
+/**
+ * @param {string} workspaceGid
+ * @param {string | null} offset
+ */
 function asanaTaskQuery(workspaceGid, offset) {
   const qs = new URLSearchParams({
     assignee: 'me',
@@ -112,6 +180,10 @@ function asanaTaskQuery(workspaceGid, offset) {
 
 // An Asana task as a planner item. Asana has no priority: the default (5,
 // none). The section it sits in is its status at the source. Pure.
+/**
+ * @param {AsanaTask} t
+ * @returns {SourceItem}
+ */
 function asanaItemOf(t) {
   const gid = String(t.gid);
   let due = t.due_on ? String(t.due_on).slice(0, 10) : null;
@@ -143,6 +215,10 @@ function asanaItemOf(t) {
   };
 }
 
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function asanaFetchOpen(settings, deps) {
   const token = trimmed(settings.asanaToken);
   if (!token) return degraded('asana', 'no-token', 'Asana is not connected (no token).');
@@ -153,10 +229,14 @@ async function asanaFetchOpen(settings, deps) {
       return degraded('asana', 'misconfigured', 'Asana: no workspace chosen yet.',
         'Open the Planner settings, go to Asana and choose the workspace whose tasks you want here.');
     }
+    /** @type {SourceItem[]} */
     const items = [];
+    /** @type {string[]} */
     const openOutside = [];
+    /** @type {string | null} */
     let offset = null;
     for (let page = 0; page < ASANA_MAX_PAGES; page++) {
+      /** @type {{ data?: Array<AsanaTask | null>, next_page?: { offset?: string | null } | null }} */
       const body = await asanaGet(token, `/tasks?${asanaTaskQuery(ws.gid, offset)}`, deps);
       for (const t of (body && body.data) || []) {
         if (!t || t.gid == null || t.completed === true) continue;
@@ -177,13 +257,19 @@ async function asanaFetchOpen(settings, deps) {
     out.openOutside = openOutside;
     return out;
   } catch (e) {
-    if (e && e.problem) return degraded('asana', e.problem.reason, e.problem.message, e.problem.hint);
+    const err = /** @type {AsanaError | null | undefined} */ (e);
+    if (err && err.problem) return degraded('asana', err.problem.reason, err.problem.message, err.problem.hint);
     return degraded('asana', 'unreachable', 'Asana is unreachable.', 'Check the internet connection. The next sync tries again.');
   }
 }
 
 // The settings tab's Connect: who the token is and which workspaces it has,
 // or why not, in plain words. Never throws.
+/**
+ * @param {string} token
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<ConnectAnswer>}
+ */
 async function asanaConnect(token, deps) {
   const t = trimmed(token);
   if (!t) return { ok: false, message: 'Paste your Asana token first.', hint: '' };
@@ -196,13 +282,15 @@ async function asanaConnect(token, deps) {
     }
     return { ok: true, gid: me.gid == null ? '' : String(me.gid), name, workspaces };
   } catch (e) {
-    if (e && e.status === 401) return { ok: false, message: 'Asana did not accept this token.', hint: 'Copy the whole token again, or make a new one in Asana, paste it here and press Connect.' };
-    if (e && e.problem) return { ok: false, message: e.problem.message, hint: e.problem.hint };
+    const err = /** @type {AsanaError | null | undefined} */ (e);
+    if (err && err.status === 401) return { ok: false, message: 'Asana did not accept this token.', hint: 'Copy the whole token again, or make a new one in Asana, paste it here and press Connect.' };
+    if (err && err.problem) return { ok: false, message: err.problem.message, hint: err.problem.hint };
     return { ok: false, message: 'Could not reach Asana.', hint: 'Check the internet connection and press Connect again.' };
   }
 }
 
 // The Connect line in the settings: "Connected as Alex Rivera · Acme". Pure.
+/** @param {PlannerSettings} settings */
 function asanaStatusText(settings) {
   const s = settings || {};
   const account = trimmed(s.asanaAccount);
@@ -223,6 +311,10 @@ const TODOIST_TOKEN_URL = 'https://app.todoist.com/app/settings/integrations/dev
 const CLICKUP_TOKEN_URL = 'https://app.clickup.com/settings/apps';
 
 // What a failed answer means, for a Connect. `name` is the app. Pure.
+/**
+ * @param {string} name
+ * @param {number} status
+ */
 function connectProblem(name, status) {
   if (status === 401 || status === 403) {
     return { ok: false, reason: 'token', message: `${name} did not accept this token.`, hint: `Copy the whole token again, or make a new one in ${name}, and paste it here.` };
@@ -231,18 +323,26 @@ function connectProblem(name, status) {
   if (status >= 500) return { ok: false, reason: 'busy', message: `${name} is having trouble right now.`, hint: 'Try again in a few minutes.' };
   return { ok: false, reason: 'busy', message: `${name} answered with an error.`, hint: 'Try again. If it keeps happening, make a new token.' };
 }
+/** @param {string} name */
 const connectOffline = (name) => ({ ok: false, reason: 'offline', message: `Could not reach ${name}.`, hint: 'Check the internet connection and try again.' });
 
 // Todoist: who the token is (GET /api/v1/user), else, where that endpoint is
 // not there, whether the token reads the projects at all.
+/**
+ * @param {string} token
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<ConnectAnswer>}
+ */
 async function todoistConnect(token, deps) {
   const t = trimmed(token);
   if (!t) return { ok: false, reason: 'token', message: 'Paste your Todoist token first.', hint: '' };
   const rq = requestUrlOf(deps);
+  /** @param {string} path */
   const get = (path) => rq({ url: `https://api.todoist.com/api/v1${path}`, method: 'GET', throw: false, headers: { Authorization: `Bearer ${t}` } });
   try {
     const res = await get('/user');
     if (res.status >= 200 && res.status < 300) {
+      /** @type {{ id?: string | number, full_name?: string, email?: string }} */
       const u = res.json || {};
       // 1.10.0: the id says which tasks are yours (taskOwnership).
       return { ok: true, name: trimmed(u.full_name) || trimmed(u.email) || 'your Todoist account', id: u.id != null ? String(u.id) : '' };
@@ -259,18 +359,27 @@ async function todoistConnect(token, deps) {
 // ClickUp: who the token is (GET /api/v2/user), and the workspaces it sees
 // (GET /api/v2/team), for the Workspace choice. The token goes as it is,
 // without "Bearer".
+/**
+ * @param {string} token
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<ConnectAnswer>}
+ */
 async function clickupConnect(token, deps) {
   const t = trimmed(token);
   if (!t) return { ok: false, reason: 'token', message: 'Paste your ClickUp token first.', hint: '' };
   const rq = requestUrlOf(deps);
+  /** @param {string} path */
   const get = (path) => rq({ url: `https://api.clickup.com/api/v2${path}`, method: 'GET', throw: false, headers: { Authorization: t } });
   try {
+    /** @type {HttpResponse & { json: { user?: { username?: string, email?: string } } | null }} */
     const res = await get('/user');
     if (res.status < 200 || res.status >= 300) return connectProblem('ClickUp', res.status);
     const u = (res.json && res.json.user) || {};
     const name = trimmed(u.username) || trimmed(u.email) || 'your ClickUp account';
+    /** @type {Array<{ id: string, name: string }>} */
     let workspaces = [];
     try {
+      /** @type {HttpResponse & { json: { teams?: Array<{ id?: string | number | null, name?: string } | null> } | null }} */
       const teams = await get('/team');
       if (teams.status >= 200 && teams.status < 300) {
         workspaces = ((teams.json && teams.json.teams) || [])
@@ -285,6 +394,10 @@ async function clickupConnect(token, deps) {
 }
 
 // "just now", "4 min ago", "18:15": when something last happened. Pure.
+/**
+ * @param {string | null | undefined} iso
+ * @param {number | null} [now]
+ */
 function agoText(iso, now) {
   const t = Date.parse(iso || '');
   if (!Number.isFinite(t)) return '';
@@ -298,6 +411,10 @@ function agoText(iso, now) {
 // saved and what the last sync said. `token` and `account` as saved, `sync`
 // the last syncStatus of the source, `extra` what is still missing ("choose
 // a workspace"). Pure; the tab draws it, the tests read it.
+/**
+ * @param {{ token?: string, account?: string, sync?: SyncStatus | null, extra?: string, now?: number | null }} o
+ * @returns {{ state: 'off' | 'error' | 'partial' | 'on', status: string, fix?: 'token' | 'retry' }}
+ */
 function serviceView(o) {
   const x = o || {};
   if (!trimmed(x.token)) return { state: 'off', status: 'Not connected' };
@@ -311,6 +428,12 @@ function serviceView(o) {
   return { state: 'on', status: when ? `${who} · synced ${when}` : who };
 }
 
+/**
+ * @param {string} token
+ * @param {string} id
+ * @param {Record<string, unknown>} data
+ * @param {SourceDeps} [deps]
+ */
 async function asanaWrite(token, id, data, deps) {
   const res = await requestUrlOf(deps)({
     url: `${ASANA_API}/tasks/${encodeURIComponent(id)}`,
@@ -321,18 +444,32 @@ async function asanaWrite(token, id, data, deps) {
   if (res.status === 404) throw goneError('Asana');
   if (res.status < 200 || res.status >= 300) {
     const p = asanaProblem(res.status, asanaHeader(res, 'retry-after'), 'task');
+    /** @type {AsanaError} */
     const e = new Error(p.message.replace(/\.$/, ''));
     e.status = res.status;
     throw e;
   }
 }
 
+/**
+ * @param {string} token
+ * @param {string} id
+ * @param {boolean} closed
+ * @param {SourceDeps} [deps]
+ */
 async function asanaSetClosed(token, id, closed, deps) {
   await asanaWrite(token, id, { completed: !!closed }, deps);
 }
 
 // The three fields Asana takes: name, notes, due_on. No priority there.
+/**
+ * @param {string} token
+ * @param {string} id
+ * @param {FieldPushes} pushes
+ * @param {SourceDeps} [deps]
+ */
 async function asanaPushFields(token, id, pushes, deps) {
+  /** @type {Record<string, unknown>} */
   const data = {};
   if ('title' in pushes) {
     const name = pushableTitle(pushes.title);
@@ -347,8 +484,14 @@ async function asanaPushFields(token, id, pushes, deps) {
 // completion path. Still open = 'open': it left the list (assigned to
 // someone else, or in another workspace), it was not finished, and the note
 // is left as it is, the way ClickUp's is. null = could not tell.
+/**
+ * @param {string} token
+ * @param {string} id
+ * @param {SourceDeps} [deps]
+ */
 async function asanaProbeGone(token, id, deps) {
   try {
+    /** @type {HttpResponse & { json: { data?: { completed?: boolean } | null } | null }} */
     const res = await requestUrlOf(deps)({
       url: `${ASANA_API}/tasks/${encodeURIComponent(id)}?opt_fields=completed,assignee`,
       method: 'GET', throw: false,

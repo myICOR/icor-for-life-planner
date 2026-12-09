@@ -8,6 +8,84 @@ import { icsUnescape } from '../util/text.js';
 import { degraded, okResult } from './results.js';
 import { outlookSignedIn } from './outlook.js';
 
+/* ---- the calendar's shapes (2.0.4: JSDoc types, which the typed lint reads) ---- */
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('../util/timezones.js').TzContext} TzContext
+ * @typedef {import('../util/timezones.js').VTimezone} VTimezone
+ */
+/**
+ * @typedef {object} IcsDate A DTSTART or DTEND (or a Graph start or end), read.
+ * @property {boolean} allDay
+ * @property {string | null} day the day of an all-day date, YYYY-MM-DD
+ * @property {Date | null} instant the moment (an all-day date: its local midnight); null only in a cached def
+ *   whose instant did not survive
+ * @property {string | null} [tzUnresolved] the TZID as written when no zone could be resolved for it
+ */
+/**
+ * @typedef {object} CalendarDef One event as a feed states it (a VEVENT, or one Graph calendarView row), before it
+ *   is expanded into the days of a week. The cache note stores these.
+ * @property {string} uid
+ * @property {string} title
+ * @property {string} description
+ * @property {string | null} location
+ * @property {string | null} url
+ * @property {string | null} [conferenceUrl] a meeting link the source stated as such
+ * @property {IcsDate} start
+ * @property {IcsDate | null} end
+ * @property {Record<string, string> | null} rrule the RRULE's parts by name (FREQ, INTERVAL, BYDAY, ...)
+ * @property {Set<string>} exdates the days left out of the series
+ * @property {string | null} recurrenceDay the day of the occurrence an override (RECURRENCE-ID) replaces
+ * @property {string | null} tzUnresolved
+ * @property {boolean} [expanded] one row of a series the server already unrolled (Graph)
+ * @property {string | null} [feedId] the feed it came from
+ * @property {string | null} [feedName]
+ * @property {number} [feedColor] the feed's lens, 1..4
+ */
+/**
+ * @typedef {object} CalendarEvent One event on one day of a week, as the board, the agenda and the cache note show it.
+ * @property {'event'} kind
+ * @property {'calendar'} source
+ * @property {string} uid
+ * @property {string} title
+ * @property {string} description
+ * @property {string | null} start ISO instant; null for an all-day card
+ * @property {string | null} end
+ * @property {boolean} allDay
+ * @property {string} day
+ * @property {'am' | 'pm' | null} half
+ * @property {string | null} location
+ * @property {string | null} url
+ * @property {string | null} conferenceUrl
+ * @property {boolean} continues a later day of an event that started earlier
+ * @property {string} masterUid
+ * @property {boolean} recurring
+ * @property {string} occStartUtc the original occurrence start, compact (the Google Calendar deep link)
+ * @property {string | null} tzUnresolved
+ * @property {string | null} feedId
+ * @property {string | null} feedName
+ * @property {number | null} feedColor
+ */
+/** @typedef {import('../core/structure.js').CalendarFeed} CalendarFeed One calendar in the settings, sanitised (normalizeCalendarFeed). */
+/**
+ * @typedef {object} CalendarFeedStatus One feed's line after a sync (the settings row reads it).
+ * @property {boolean} ok
+ * @property {string | null} reason
+ * @property {string | null} message
+ * @property {string | null} warning
+ * @property {number} count
+ * @property {string} at
+ */
+/** @typedef {{ name: string, params: Record<string, string>, value: string }} IcsProp One content line of a VEVENT. */
+/** @typedef {import('./results.js').ConnectorResult<CalendarDef>} CalendarResult */
+/**
+ * @typedef {object} CalendarSettings What the feed readers need of the settings: the feeds, and the single iCal
+ *   address of releases before 0.8.0.
+ * @property {CalendarFeed[]} [calendars]
+ * @property {string} [icsUrl]
+ */
+
 /* ========================================================================== *
  * Connector: Google Calendar via secret ICS URL (read-only, no OAuth).
  * Minimal RFC 5545 parser + best-effort RRULE expansion for the visible week:
@@ -20,15 +98,25 @@ import { outlookSignedIn } from './outlook.js';
 // The parse context: VTIMEZONE blocks collected from the feed (keyed by their
 // TZID, raw and normalized) and the calendar-level default zone from
 // X-WR-TIMEZONE, itself resolved through the same chain as every TZID.
+/**
+ * @param {string | null | undefined} text
+ * @returns {CalendarDef[]}
+ */
 function parseIcs(text) {
   // Unfold: CRLF (or LF) followed by space/tab continues the line.
   const unfolded = String(text || '').replace(/\r?\n[ \t]/g, '');
   const lines = unfolded.split(/\r?\n/);
+  /** @type {Array<{ props: IcsProp[] }>} */
   const events = [];
+  /** @type {{ vtimezones: Record<string, VTimezone>, defaultTz: string | null }} */
   const ctx = { vtimezones: {}, defaultTz: null };
+  /** @type {{ props: IcsProp[] } | null} */
   let cur = null;       // the open VEVENT
+  /** @type {{ tzid: string | null, standardOffset: number | null, daylightOffset: number | null } | null} */
   let vtz = null;       // the open VTIMEZONE
+  /** @type {string | null} */
   let vtzPart = null;   // 'STANDARD' | 'DAYLIGHT' while inside one
+  /** @type {string | null} */
   let wrTimezone = null;
   for (const line of lines) {
     if (line === 'BEGIN:VEVENT') { cur = { props: [] }; continue; }
@@ -49,6 +137,7 @@ function parseIcs(text) {
     const left = line.slice(0, idx);
     const value = line.slice(idx + 1);
     const [name, ...paramParts] = left.split(';');
+    /** @type {Record<string, string>} */
     const params = {};
     for (const p of paramParts) {
       const eq = p.indexOf('=');
@@ -72,12 +161,18 @@ function parseIcs(text) {
     cur.props.push({ name: upper, params, value });
   }
   if (wrTimezone) ctx.defaultTz = resolveTzid(wrTimezone, ctx).tz || null;
-  return events.map((ev) => icsEventDef(ev, ctx)).filter(Boolean);
+  return /** @type {CalendarDef[]} */ (events.map((ev) => icsEventDef(ev, ctx)).filter(Boolean));
 }
 
 // DTSTART value + params -> { instant: Date|null, day: 'YYYY-MM-DD'|null,
 // allDay, tzUnresolved: the TZID as written when no zone could be resolved
 // for it (the instant is then the wall clock in the machine's zone) }.
+/**
+ * @param {string} value
+ * @param {Record<string, string>} params
+ * @param {TzContext | null} ctx
+ * @returns {IcsDate | null}
+ */
 function icsParseDate(value, params, ctx) {
   const isDate = (params.VALUE === 'DATE') || /^\d{8}$/.test(value);
   if (isDate) {
@@ -90,6 +185,7 @@ function icsParseDate(value, params, ctx) {
   if (z === 'Z') {
     return { allDay: false, day: null, instant: new Date(Date.UTC(+y, +mo - 1, +d, +hh, +mm, +ss)), tzUnresolved: null };
   }
+  /** @type {TzContext} */
   const c = ctx || {};
   const tzid = params.TZID != null && String(params.TZID).trim() !== '' ? String(params.TZID) : null;
   // A missing TZID on a timed value is a floating time; the calendar's own
@@ -116,7 +212,13 @@ function icsParseDate(value, params, ctx) {
   };
 }
 
+/**
+ * @param {{ props: IcsProp[] }} ev
+ * @param {TzContext} ctx
+ * @returns {CalendarDef | null}
+ */
 function icsEventDef(ev, ctx) {
+  /** @param {string} n */
   const prop = (n) => ev.props.find((p) => p.name === n) || null;
   const dtstart = prop('DTSTART');
   if (!dtstart) return null;
@@ -131,6 +233,7 @@ function icsEventDef(ev, ctx) {
       return eq === -1 ? [kv, ''] : [kv.slice(0, eq).toUpperCase(), kv.slice(eq + 1)];
     })
   ) : null;
+  /** @type {Set<string>} */
   const exdates = new Set();
   for (const p of ev.props.filter((x) => x.name === 'EXDATE')) {
     for (const v of p.value.split(',')) {
@@ -156,15 +259,23 @@ function icsEventDef(ev, ctx) {
   };
 }
 
+/** @param {string} s */
 function hashStr(s) {
   let h = 0;
   for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
   return h;
 }
 
+/** @type {Record<string, number>} */
 const ICS_BYDAY = { MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6 };
 
 // Expand one event def into occurrence start Dates within [winStart, winEnd).
+/**
+ * @param {CalendarDef} def
+ * @param {Date} winStart
+ * @param {Date} winEnd
+ * @returns {Date[]}
+ */
 function expandOccurrences(def, winStart, winEnd) {
   const startInstant = def.start.instant;
   // An expanded def (one calendarView row) is one occurrence by definition:
@@ -176,13 +287,16 @@ function expandOccurrences(def, winStart, winEnd) {
   const freq = def.rrule.FREQ;
   const interval = Math.max(1, Number(def.rrule.INTERVAL || 1));
   const count = def.rrule.COUNT ? Number(def.rrule.COUNT) : null;
+  /** @type {Date | null} */
   let until = null;
   if (def.rrule.UNTIL) {
     const u = icsParseDate(def.rrule.UNTIL, {}, null); // UNTIL is UTC or date-only by spec
     until = u ? (u.allDay ? new Date(u.instant.getTime() + 86400000) : u.instant) : null;
   }
+  /** @type {Date[]} */
   const out = [];
   let produced = 0;
+  /** @param {Date} d */
   const push = (d) => {
     if (until && d > until) return false;
     produced += 1;
@@ -221,7 +335,7 @@ function expandOccurrences(def, winStart, winEnd) {
     // optional ordinal: 3SU is the third Sunday, -1FR the last Friday, SU
     // every Sunday. Without BYDAY the start's day-of-month repeats.
     const bydays = def.rrule.BYDAY
-      ? def.rrule.BYDAY.split(',').map((x) => /^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/.exec(x.trim())).filter(Boolean)
+      ? /** @type {RegExpExecArray[]} */ (def.rrule.BYDAY.split(',').map((x) => /^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/.exec(x.trim())).filter(Boolean))
       : null;
     const dom = startInstant.getDate();
     for (let i = 0; i < 240; i++) {
@@ -230,8 +344,10 @@ function expandOccurrences(def, winStart, winEnd) {
         d.setDate(1);
         d.setMonth(d.getMonth() + i * interval);
         const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+        /** @type {Set<number>} */
         const days = new Set();
         for (const [, n, wd] of bydays) {
+          /** @type {number[]} */
           const all = [];
           for (let day = 1; day <= last; day++) {
             if (new Date(d.getFullYear(), d.getMonth(), day).getDay() === (ICS_BYDAY[wd] + 1) % 7) all.push(day);
@@ -269,11 +385,20 @@ function expandOccurrences(def, winStart, winEnd) {
 }
 
 // Expand parsed defs to per-day event cards for one week.
+/**
+ * @param {CalendarDef[]} defs
+ * @param {string} weekStart the week's Monday, YYYY-MM-DD
+ * @param {number} splitHour
+ * @returns {CalendarEvent[]}
+ */
 function icsEventsForWeek(defs, weekStart, splitHour) {
   const winStart = (() => { const [y, m, d] = weekStart.split('-').map(Number); return new Date(y, m - 1, d); })();
   const winEnd = new Date(winStart.getTime() + 7 * 86400000);
+  /** @type {CalendarEvent[]} */
   const out = [];
+  /** @type {Map<string, CalendarDef>} */
   const overrides = new Map(); // uid::day -> def (RECURRENCE-ID edits)
+  /** @type {Map<string, CalendarDef[]>} */
   const overridesByUid = new Map(); // uid -> [def], for edits moved across the week's edge
   for (const def of defs) {
     if (!def.recurrenceDay) continue;
@@ -386,6 +511,7 @@ const CALENDAR_SWATCHES = 4;
 const CALENDAR_SWATCH_NAMES = ['Indigo', 'Sage', 'Plum', 'Ink'];
 
 // A swatch index is 1..4, whatever data.json says; anything else is lens 1.
+/** @param {unknown} n */
 function clampSwatch(n) {
   const i = Math.round(Number(n));
   return Number.isFinite(i) && i >= 1 && i <= CALENDAR_SWATCHES ? i : 1;
@@ -393,6 +519,7 @@ function clampSwatch(n) {
 
 // The lens a new feed takes: the least-used one, lowest index on a tie, so
 // two feeds never share a lens until all four are spoken for.
+/** @param {ReadonlyArray<{ color?: unknown } | null | undefined> | null | undefined} feeds */
 function leastUsedSwatch(feeds) {
   const used = new Array(CALENDAR_SWATCHES + 1).fill(0);
   for (const f of feeds || []) used[clampSwatch(f && f.color)] += 1;
@@ -402,8 +529,10 @@ function leastUsedSwatch(feeds) {
 }
 
 // An id no existing feed carries.
+/** @param {ReadonlyArray<{ id?: unknown } | null | undefined> | null | undefined} existing */
 function newCalendarId(existing) {
   const taken = new Set((existing || []).map((f) => f && f.id));
+  /** @type {string} */
   let id;
   do {
     id = `cal-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36).padStart(2, '0')}`;
@@ -412,6 +541,7 @@ function newCalendarId(existing) {
 }
 
 // A name for a migrated feed, read off the shape of its URL.
+/** @param {string | null | undefined} url */
 function calendarNameForUrl(url) {
   const u = String(url || '').trim();
   if (/^(https|webcal):\/\/calendar\.google\.com\//i.test(u)) return 'Google Calendar';
@@ -422,8 +552,13 @@ function calendarNameForUrl(url) {
 }
 
 // One feed, sanitised: every field present and typed, whatever data.json said.
+/**
+ * @param {unknown} raw
+ * @param {number} [index]
+ * @returns {CalendarFeed}
+ */
 function normalizeCalendarFeed(raw, index) {
-  const f = raw && typeof raw === 'object' ? raw : {};
+  const f = /** @type {Partial<Record<keyof CalendarFeed, unknown>>} */ (raw && typeof raw === 'object' ? raw : {});
   const i = Number(index) || 0;
   return {
     id: typeof f.id === 'string' && f.id.trim() ? f.id.trim() : `cal-${i + 1}`,
@@ -439,32 +574,46 @@ function normalizeCalendarFeed(raw, index) {
 // array (a data.json from before 0.8.0, or a bare object in a test) are read
 // through the same migration the plugin applies on load, so every caller
 // sees one shape and the old icsUrl still counts as a configured calendar.
+/**
+ * @param {CalendarSettings | null | undefined} settings
+ * @returns {CalendarFeed[]}
+ */
 function calendarFeeds(settings) {
+  /** @type {CalendarSettings} */
   const s = settings || {};
+  /** @type {unknown[]} */
   const list = Array.isArray(s.calendars) ? s.calendars : migrateCalendarSettings(s).calendars;
   return list.map(normalizeCalendarFeed);
 }
 // The connector that owns a feed of this kind; an unknown kind is read as an
 // iCal feed, the shape every entry had before there was a second kind.
+/** @param {string} kind */
 function calendarFeedConnector(kind) {
   return CALENDAR_SOURCES.map((id) => CONNECTORS[id]).find((c) => c.feedKind === kind) || CONNECTORS.calendar;
 }
 // Can this feed be fetched at all: an address for an iCal feed, a sign-in
 // for the Graph one. The connector answers, so every reader agrees.
+/**
+ * @param {CalendarFeed | null | undefined} feed
+ * @param {PlannerSettings | null | undefined} [settings]
+ */
 function calendarFeedReady(feed, settings) {
   return !!(feed && calendarFeedConnector(feed.kind).ready(feed, settings || {}));
 }
+/** @param {PlannerSettings} settings */
 function enabledCalendarFeeds(settings) {
   return calendarFeeds(settings).filter((f) => f.enabled && calendarFeedReady(f, settings));
 }
 // The iCal calendar counts as configured when at least one of its feeds is
 // on AND has an address. Mirrors the guard in calendarFetchAll, field for
 // field.
+/** @param {PlannerSettings} settings */
 function calendarFeedConfigured(settings) { return enabledCalendarFeeds(settings).some((f) => f.kind === 'ics'); }
 
 // The Outlook calendar entry, added once on sign-in (removable; a later
 // sign-in adds it again). Takes the least-used lens like a pasted feed.
 const GRAPH_FEED_ID = 'outlook-graph';
+/** @param {CalendarSettings} settings */
 function ensureGraphCalendarFeed(settings) {
   const s = settings || {};
   if (!Array.isArray(s.calendars)) s.calendars = calendarFeeds(s);
@@ -477,9 +626,14 @@ function ensureGraphCalendarFeed(settings) {
 // the SAME object when `calendars` already exists (nothing to do, nothing
 // touched), otherwise a copy carrying the new array. icsUrl stays in place
 // for one release and is read nowhere else.
+/**
+ * @template {CalendarSettings} S
+ * @param {S} settings
+ * @returns {S & { calendars: CalendarFeed[] }}
+ */
 function migrateCalendarSettings(settings) {
   const s = settings || {};
-  if (Array.isArray(s.calendars)) return s;
+  if (Array.isArray(s.calendars)) return /** @type {S & { calendars: CalendarFeed[] }} */ (s);
   const url = trimmed(s.icsUrl);
   const calendars = url
     ? [{ id: 'cal-1', name: calendarNameForUrl(url), url, color: 1, enabled: true, kind: 'ics' }]
@@ -490,6 +644,10 @@ function migrateCalendarSettings(settings) {
 // The feed an expanded event came from, from the CURRENT settings (the
 // event carries the id only; name and URL are looked up, never copied into
 // the event, so the URL never rides an event object).
+/**
+ * @param {PlannerSettings} settings
+ * @param {{ feedId?: string | null } | null | undefined} ev
+ */
 function calendarFeedFor(settings, ev) {
   const id = ev && ev.feedId;
   return id ? calendarFeeds(settings).find((f) => f.id === id) || null : null;
@@ -497,6 +655,12 @@ function calendarFeedFor(settings, ev) {
 
 // Stamp the feed's identity on every def a fetch returned. Id, name and
 // colour only: the URL stops here.
+/**
+ * @template {CalendarDef} D
+ * @param {D[]} defs
+ * @param {{ id: string | null, name: string | null, color?: unknown }} feed
+ * @returns {D[]}
+ */
 function tagCalendarDefs(defs, feed) {
   for (const d of defs || []) {
     d.feedId = feed.id;
@@ -508,6 +672,10 @@ function tagCalendarDefs(defs, feed) {
 
 // Fetch ONE feed. Same body every release had for the single URL: webcal
 // rewritten, https enforced, the ICS parsed; the defs come back tagged.
+/**
+ * @param {CalendarFeed} feed
+ * @returns {Promise<CalendarResult>}
+ */
 async function calendarFetchFeed(feed) {
   let raw = feedUrl(feed);
   if (!raw) return degraded('calendar', 'no-token', 'Calendar is not connected (no iCal URL).');
@@ -533,13 +701,19 @@ async function calendarFetchFeed(feed) {
 // feed's failure never touches another's result: allSettled, and a fetch
 // that throws anyway becomes a degraded result for that feed alone.
 // Returns { feeds, results } with results keyed by feed id in feed order.
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function calendarFetchAll(settings, deps) {
+  /** @type {Array<{ feed: CalendarFeed, connector: import('./registry.js').Connector }>} */
   const jobs = [];
   for (const id of CALENDAR_SOURCES) {
     const c = CONNECTORS[id];
     for (const feed of c.feeds(settings)) if (feed.enabled && c.ready(feed, settings)) jobs.push({ feed, connector: c });
   }
   const settled = await Promise.allSettled(jobs.map(({ feed, connector }) => connector.fetchFeed(feed, settings, deps)));
+  /** @type {Record<string, CalendarResult>} */
   const results = {};
   jobs.forEach(({ feed }, i) => {
     const r = settled[i];
@@ -553,8 +727,11 @@ async function calendarFetchAll(settings, deps) {
 // The same event in two feeds (an Outlook calendar subscribed in Google, a
 // shared family calendar) shows once: keyed on uid plus the recurrence day,
 // the first feed in settings order wins. Returns the kept defs and a count.
+/** @param {ReadonlyArray<CalendarDef | null | undefined> | null | undefined} defs */
 function dedupeCalendarDefs(defs) {
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {CalendarDef[]} */
   const out = [];
   let duplicates = 0;
   for (const d of defs || []) {
@@ -569,7 +746,12 @@ function dedupeCalendarDefs(defs) {
 
 // The board's def list from the per-feed map: the feeds in the given order
 // (settings order), flattened, deduplicated.
+/**
+ * @param {Record<string, CalendarDef[]> | null | undefined} byFeed
+ * @param {string[]} [feedIds]
+ */
 function calendarDefsFromByFeed(byFeed, feedIds) {
+  /** @type {CalendarDef[]} */
   const all = [];
   for (const id of feedIds || Object.keys(byFeed || {})) if (byFeed && byFeed[id]) all.push(...byFeed[id]);
   return dedupeCalendarDefs(all);
@@ -579,10 +761,17 @@ function calendarDefsFromByFeed(byFeed, feedIds) {
 // healthy feed replaces its own entry; a failed feed keeps its previous one
 // (never prune on a blip); a feed absent from the results (disabled or
 // removed since) drops out. Results are keyed by feed id in feed order.
+/**
+ * @param {Record<string, CalendarDef[]> | null | undefined} prevByFeed
+ * @param {Record<string, CalendarResult>} results
+ */
 function mergeCalendarFeeds(prevByFeed, results) {
   const ids = Object.keys(results || {});
+  /** @type {Record<string, CalendarDef[]>} */
   const byFeed = {};
+  /** @type {string[]} */
   const failed = [];
+  /** @type {string[]} */
   const live = [];
   for (const id of ids) {
     const r = results[id];
@@ -598,10 +787,18 @@ function mergeCalendarFeeds(prevByFeed, results) {
 // plus the per-feed rows the settings tab shows. A single failing feed is a
 // WARNING on an ok result (the others are live), named by the feed; every
 // feed failing is a failure carrying the first feed's reason.
+/**
+ * @param {CalendarFeed[]} feeds
+ * @param {Record<string, CalendarResult>} results
+ * @param {ReturnType<typeof mergeCalendarFeeds>} merged
+ * @param {Date} [now]
+ */
 function calendarAggregateStatus(feeds, results, merged, now) {
   const at = (now || new Date()).toISOString();
+  /** @type {Record<string, CalendarFeedStatus>} */
   const perFeed = {};
-  const nameOf = (id) => ((feeds || []).find((f) => f.id === id) || {}).name || id;
+  /** @param {string} id */
+  const nameOf = (id) => (/** @type {Partial<CalendarFeed>} */ ((feeds || []).find((f) => f.id === id) || {})).name || id;
   for (const f of feeds || []) {
     const r = results && results[f.id];
     const kept = merged && merged.byFeed && merged.byFeed[f.id];
@@ -617,7 +814,7 @@ function calendarAggregateStatus(feeds, results, merged, now) {
   }
   const failedLines = (merged.failed || []).map((id) => `${nameOf(id)}: ${perFeed[id].message || 'failed.'}`);
   if (!merged.live || !merged.live.length) {
-    const first = results[merged.failed[0]] || {};
+    const first = /** @type {Partial<CalendarResult>} */ (results[merged.failed[0]] || {});
     return { ok: false, reason: first.reason || 'unreachable', message: failedLines.join(' '), warning: null, perFeed };
   }
   const warnings = failedLines.slice();
@@ -635,6 +832,12 @@ function calendarAggregateStatus(feeds, results, merged, now) {
 // `vault` is optional: the settings tab passes it so a feed whose address
 // lives in the store still reads as connected.
 // `settings` (optional, resolved) is what the Graph feed's readiness reads.
+/**
+ * @param {CalendarFeed | null | undefined} feed
+ * @param {CalendarFeedStatus | null | undefined} st
+ * @param {import('../core/secrets.js').SecretVault | null} [vault]
+ * @param {PlannerSettings} [settings]
+ */
 function calendarFeedStatusText(feed, st, vault, settings) {
   if (feed && feed.kind === 'graph') {
     if (!outlookSignedIn(settings || {})) return 'Sign in to your Microsoft account under Outlook to connect this calendar.';
@@ -651,13 +854,19 @@ function calendarFeedStatusText(feed, st, vault, settings) {
 // The calendar's ConnectorResult for the sync loop: every feed fetched,
 // merged over the previous per-feed defs, one status. Items are the merged,
 // deduplicated defs; byFeed and perFeed ride along for the plugin state.
+/**
+ * @param {PlannerSettings} settings
+ * @param {Record<string, CalendarDef[]> | null} [prevByFeed]
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<CalendarResult>}
+ */
 async function calendarFetchDefs(settings, prevByFeed, deps) {
   const { feeds, results } = await calendarFetchAll(settings, deps);
   const merged = mergeCalendarFeeds(prevByFeed || {}, results);
   const status = calendarAggregateStatus(feeds, results, merged);
   const out = status.ok
     ? okResult('calendar', merged.defs, status.warning)
-    : Object.assign(degraded('calendar', status.reason, status.message), { items: merged.defs });
+    : /** @type {CalendarResult} */ (Object.assign(degraded('calendar', status.reason, status.message), { items: merged.defs }));
   out.perFeed = status.perFeed;
   out.byFeed = merged.byFeed;
   out.feeds = feeds;

@@ -6,10 +6,47 @@ import { degraded, okResult, truncatedWarning } from './results.js';
 import { requestUrlOf, goneError } from './outlook.js';
 import { clickupOwnershipOf, appProjectUrl } from '../projects/weekly-goals.js';
 
+/**
+ * @typedef {import('../core/structure.js').PlannerSettings} PlannerSettings
+ * @typedef {import('./results.js').SourceDeps} SourceDeps
+ * @typedef {import('./results.js').SourceItem} SourceItem
+ */
+/**
+ * @typedef {object} ClickUpTask One task of GET /team/{id}/task, the fields the Planner reads.
+ * @property {string} id
+ * @property {string} [name]
+ * @property {string} [text_content]
+ * @property {string} [description]
+ * @property {string | number | null} [due_date] milliseconds since the epoch, as a string
+ * @property {{ id?: string | number } | null} [priority]
+ * @property {string} [url]
+ * @property {Array<{ name?: string }>} [tags]
+ * @property {{ status?: string, type?: string }} [status]
+ * @property {{ id?: string, name?: string }} [list]
+ * @property {string | null} [parent]
+ * @property {string} [team_id]
+ * @property {Array<{ id?: number | string, username?: string, email?: string }>} [assignees]
+ * @property {{ id?: number | string } | null} [creator]
+ */
+/**
+ * @typedef {object} ClickUpReply What the ClickUp GETs here answer: the user, the teams, or a page of tasks.
+ * @property {{ id?: number | string, username?: string, email?: string }} [user]
+ * @property {Array<{ id: string | number, name?: string }>} [teams]
+ * @property {ClickUpTask[]} [tasks]
+ * @property {boolean} [last_page]
+ */
+/** @typedef {Error & { auth?: boolean }} ClickUpAuthError */
+
 /* ========================================================================== *
  * Connector: ClickUp (API v2, RAW token in Authorization - no Bearer prefix)
  * ========================================================================== */
 
+/**
+ * @param {string} token
+ * @param {string} path
+ * @param {SourceDeps} [deps]
+ * @returns {Promise<ClickUpReply>}
+ */
 async function clickupApi(token, path, deps) {
   const res = await requestUrlOf(deps)({
     url: `https://api.clickup.com/api/v2${path}`,
@@ -17,15 +54,21 @@ async function clickupApi(token, path, deps) {
     headers: { Authorization: token },
   });
   if (res.status === 401 || res.status === 403) {
+    /** @type {ClickUpAuthError} */
     const err = new Error('auth'); err.auth = true; throw err;
   }
   if (res.status === 404) throw goneError('ClickUp');
   if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-  return res.json || {};
+  return /** @type {ClickUpReply | null} */ (res.json) || {};
 }
 
 // The task query, one place: the open set assigned to me, ordered by due,
 // paged; subtasks only when the setting asks (ClickUp omits them otherwise).
+/**
+ * @param {PlannerSettings | null | undefined} settings
+ * @param {string | number} myId
+ * @param {number} page
+ */
 function clickupQuery(settings, myId, page) {
   const qs = new URLSearchParams({
     include_closed: 'false',
@@ -44,6 +87,10 @@ function clickupQuery(settings, myId, page) {
 // workspace, and the ones whose `creator.id` is you are kept.
 //   https://developer.clickup.com/reference/getfilteredteamtasks
 const CLICKUP_CREATOR_PAGES_MAX = 3;
+/**
+ * @param {PlannerSettings | null | undefined} settings
+ * @param {number} page
+ */
 function clickupCreatorQuery(settings, page) {
   return new URLSearchParams({
     include_closed: 'false',
@@ -55,6 +102,10 @@ function clickupCreatorQuery(settings, page) {
 }
 
 // A ClickUp task as a planner item. Pure.
+/**
+ * @param {ClickUpTask} t
+ * @returns {SourceItem}
+ */
 function clickupItemOf(t) {
   const dueMs = t.due_date ? Number(t.due_date) : null;
   return {
@@ -84,6 +135,7 @@ function clickupItemOf(t) {
 }
 
 // Who a delegated ClickUp task waits for: the first assignee's name. Pure.
+/** @param {ClickUpTask | null | undefined} t */
 function clickupWaitingFor(t) {
   const a = (t && Array.isArray(t.assignees) ? t.assignees : [])[0];
   return (a && (trimmed(a.username) || trimmed(a.email))) || 'someone else';
@@ -95,6 +147,10 @@ function clickupWaitingFor(t) {
 // to. It rides back on the result and is stored beside each item's shadow, so
 // a later sync asking a narrower question can tell "this task is finished"
 // from "this task is no longer being asked about".
+/**
+ * @param {PlannerSettings} settings
+ * @param {string | number | null | undefined} myId
+ */
 function clickupScopeKey(settings, myId) {
   const s = settings || {};
   const sub = s.clickupIncludeSubtasks === true ? '1' : '0';
@@ -102,6 +158,10 @@ function clickupScopeKey(settings, myId) {
   return `sub=${sub}|team=${team}|me=${myId == null ? '' : String(myId)}`;
 }
 
+/**
+ * @param {PlannerSettings} settings
+ * @param {SourceDeps} [deps]
+ */
 async function clickupFetchOpen(settings, deps) {
   const token = (settings.clickupToken || '').trim();
   if (!token) return degraded('clickup', 'no-token', 'ClickUp is not connected (no token).');
@@ -112,6 +172,7 @@ async function clickupFetchOpen(settings, deps) {
     if (!myId) return degraded('clickup', 'misconfigured', 'ClickUp: could not derive the user from the token.');
 
     // Which workspaces - configured id first, else every team on the token.
+    /** @type {string[]} */
     let teamIds = [];
     const configured = (settings.clickupTeamId || '').trim();
     if (configured) {
@@ -122,9 +183,13 @@ async function clickupFetchOpen(settings, deps) {
     }
     if (!teamIds.length) return degraded('clickup', 'misconfigured', 'ClickUp: no workspace visible to this token.');
 
+    /** @type {SourceItem[]} */
     const items = [];
+    /** @type {SourceItem[]} */
     const creatorItems = [];
+    /** @type {string[]} */
     const openOutside = [];
+    /** @type {Set<string>} */
     const seen = new Set();
     const includeDelegated = !!settings.includeDelegated;
     let truncated = false;
@@ -149,6 +214,7 @@ async function clickupFetchOpen(settings, deps) {
       // 1.10.0: the tasks you created, newest first, a window of pages.
       let creatorWalked = false;
       for (let page = 0; page < CLICKUP_CREATOR_PAGES_MAX; page++) {
+        /** @type {ClickUpReply | null} */
         let data = null;
         try { data = await clickupApi(token, `/team/${encodeURIComponent(teamId)}/task?${clickupCreatorQuery(settings, page)}`, deps); }
         catch (e) { if (e && e.auth) throw e; break; }
