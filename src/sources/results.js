@@ -170,6 +170,71 @@ function truncatedWarning(read) {
 /** @type {TwoWayField[]} */
 const TWO_WAY_FIELDS = ['title', 'due', 'priority', 'description'];
 
+/* 2.0.8 (Tom, 11 Dec 2026: Todoist gets just the name): a task's description
+ * as a source app shows it. An object made in the description is a link in
+ * the vault (`Order roof felt ![[Order roof felt]]`, `Call [[Priya Raman]]`);
+ * Todoist, ClickUp and Asana get its name only (`Order roof felt`, `Call
+ * Priya Raman`) and no block ids (`^mgneu9`). Markdown links [text](url) stay:
+ * the apps read them. Pure. */
+/** @param {string} target @param {string | undefined} shown */
+function linkName(target, shown) {
+  if (shown && shown.trim()) return shown.trim();
+  const [path = '', ...part] = String(target).split(/[#^]/);
+  const name = path.trim().slice(path.trim().lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  // a link inside the same note ([[#Prices]]): its heading's words
+  return name || part.join(' ').trim();
+}
+/** @param {string} line */
+function plainLine(line) {
+  // block ids first: at a line's end, or a line of its own
+  line = line.replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/, '');
+  if (/^[ \t]*\^[A-Za-z0-9-]+[ \t]*$/.test(line)) return '';
+  // a line that became an object: its words, then the object's embed; the
+  // words already say it, so the embed goes when its name is those words
+  const titled = /^(.*\S)[ \t]+!\[\[([^\]|]+)(?:\|([^\]]*))?\]\][ \t]*$/.exec(line);
+  if (titled) {
+    const name = linkName(titled[2], titled[3]);
+    const words = titled[1];
+    if (words.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?/, '').trim().toLowerCase() === name.toLowerCase()) line = words;
+  }
+  // links become names, never inside a code span (`[[x]]` stays as written)
+  return line.split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/!?\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (/** @type {string} */ _m, /** @type {string} */ t, /** @type {string | undefined} */ a) => linkName(t, a)))).join('');
+}
+/** @param {string | null | undefined} text @returns {string | null | undefined} */
+function plainDescription(text) {
+  if (text == null || text === '') return text;
+  // trimmed at its end, as the sync reads a source's description
+  return String(text).split('\n').map(plainLine).join('\n').replace(/\s+$/, '');
+}
+/* The description back from the source, with the vault's links kept: a line
+ * the source left as it was (its plain words match a line of the vault's
+ * description) is the vault's own line again, links and block id included; a
+ * line edited at the source comes in as the source wrote it. Pure. */
+/** @param {string | null | undefined} fromSource @param {string | null | undefined} local */
+function relinkDescription(fromSource, local) {
+  if (fromSource == null || fromSource === '' || local == null || local === '') return fromSource;
+  /** @type {Map<string, string[]>} */
+  const byPlain = new Map();
+  for (const ln of String(local).split('\n')) {
+    const k = plainLine(ln).replace(/\s+$/, '');
+    if (!byPlain.has(k)) byPlain.set(k, []);
+    /** @type {string[]} */ (byPlain.get(k)).push(ln);
+  }
+  return String(fromSource).split('\n').map((ln) => {
+    // a space an app adds at a line's end changes nothing
+    const own = byPlain.get(ln.replace(/\s+$/, ''));
+    return own && own.length ? /** @type {string} */ (own.shift()) : ln;
+  }).join('\n');
+}
+/** The value a source app is sent and compared with: the plain description.
+ * @param {string} field @param {unknown} value */
+function forSource(field, value) {
+  if (field !== 'description') return value;
+  const plain = plainDescription(/** @type {string | null | undefined} */ (value));
+  // nothing left (only same-note links or block ids): no description, as an empty one reads
+  return plain === '' ? null : plain;
+}
+
 // A title is the one shared field a source cannot be handed empty: a blank
 // `title:` in a note is a hand-edit accident, and pushing it would wipe the
 // task's name at the source. An empty local title keeps the source's.
@@ -204,25 +269,34 @@ function threeWayMerge(sourceVals, localVals, shadow, pushEnabled, fields) {
   const kept = {};
   for (const f of TWO_WAY_FIELDS) {
     const src = sourceVals[f] == null || sourceVals[f] === '' ? (f === 'priority' ? 5 : null) : sourceVals[f];
-    const loc = localVals[f] == null || localVals[f] === '' ? (f === 'priority' ? 5 : null) : localVals[f];
-    if (!shared.includes(f)) { finals[f] = loc; nextShadow[f] = loc; continue; }
+    // 2.0.8: the vault's own value (a description with its links), and that
+    // value as the source sees it (forSource): compared and pushed plain
+    const own = localVals[f] == null || localVals[f] === '' ? (f === 'priority' ? 5 : null) : localVals[f];
+    const loc = forSource(f, own);
+    if (!shared.includes(f)) { finals[f] = own; nextShadow[f] = own; continue; }
     // No baseline for this field: either no shadow at all, or a shadow
     // written before the field joined the shared set (every install carries
     // one of those for `title` after 0.15.0). Without a baseline there is no
     // way to tell a local edit from a value that was always there, so the
     // source seeds it. Getting this wrong would push every task's title back
     // to its source on the first sync after the upgrade.
-    if (!shadow || !(f in shadow)) { finals[f] = src; nextShadow[f] = src; continue; }
+    if (!shadow || !(f in shadow)) {
+      // 2.0.8: a description the source holds as the vault's words without
+      // their links keeps its links
+      finals[f] = f === 'description' ? relinkDescription(/** @type {string | null} */ (src), /** @type {string | null} */ (own)) : src; nextShadow[f] = src; continue;
+    }
     const base = shadow[f] == null || shadow[f] === '' ? (f === 'priority' ? 5 : null) : shadow[f];
     const srcChanged = src !== base;
     const locChanged = loc !== base;
     if (locChanged && !srcChanged && pushEnabled) {
-      pushes[f] = loc; finals[f] = loc; nextShadow[f] = loc;
+      pushes[f] = loc; finals[f] = own; nextShadow[f] = loc;
     } else if (srcChanged) {
-      finals[f] = src; nextShadow[f] = src;      // source wins (incl. conflicts)
-      if (f === 'description' && locChanged && loc && loc !== src) kept[f] = loc;
+      // source wins (incl. conflicts); 2.0.8: lines it left as they were keep the vault's links
+      finals[f] = f === 'description' ? relinkDescription(/** @type {string | null} */ (src), /** @type {string | null} */ (own)) : src;
+      nextShadow[f] = src;
+      if (f === 'description' && locChanged && loc && loc !== src) kept[f] = own;
     } else {
-      finals[f] = loc; nextShadow[f] = base;      // unchanged, or local kept unpushed
+      finals[f] = own; nextShadow[f] = base;      // unchanged, or local kept unpushed
     }
   }
   return { pushes, finals, nextShadow, kept };
@@ -263,5 +337,5 @@ function keptNoteText(fromBasename, keptAtIso, words) {
 }
 
 export {
-  degraded, okResult, truncatedWarning, TWO_WAY_FIELDS, pushableTitle, threeWayMerge, keptNoteName, keptNoteText,
+  degraded, okResult, truncatedWarning, TWO_WAY_FIELDS, pushableTitle, threeWayMerge, plainDescription, relinkDescription, forSource, keptNoteName, keptNoteText,
 };

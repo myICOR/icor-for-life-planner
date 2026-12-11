@@ -81,7 +81,7 @@ import {
   fmtDayLabel, fmtOpenItems, fmtLeft, clampPriorityRank,
 } from './util/text.js';
 import {
-  degraded, okResult, truncatedWarning, TWO_WAY_FIELDS, pushableTitle, threeWayMerge, keptNoteName, keptNoteText,
+  degraded, okResult, truncatedWarning, TWO_WAY_FIELDS, pushableTitle, threeWayMerge, keptNoteName, keptNoteText, plainDescription, relinkDescription, forSource,
 } from './sources/results.js';
 import {
   todoistPriorityRank, todoistFetchOpen, TODOIST_COLLABORATOR_PROJECTS_MAX, todoistMine,
@@ -340,7 +340,7 @@ module.exports = IcorPlannerPlugin;
   zonedToUtc, tzOffsetMinutes, hmToMin, lunchBandHeight,
   WINDOWS_TZ_TO_IANA, normalizeTzid, isIanaZone, resolveTzid, tzidUtcPrefixOffset,
   icsUtcOffsetToMinutes, ianaForOffsets, calendarTzWarning, degraded, okResult, truncatedWarning,
-  threeWayMerge, todoistApiPriority, TWO_WAY_FIELDS, pushableTitle, keptNoteName, keptNoteText,
+  threeWayMerge, todoistApiPriority, TWO_WAY_FIELDS, pushableTitle, keptNoteName, keptNoteText, plainDescription, relinkDescription, forSource,
   goneError, isGoneError, goneProbeBatch, absenceVerdict, canProbeGone, goneNotice, doneSweepBatch,
   GONE_PROBE_MAX_PER_SYNC, todoistProbeGone, clickupProbeGone,
   // Asana (1.7.0)
