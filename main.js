@@ -11571,7 +11571,11 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
 }
 function pageProp(side, key, label, icon3, text, opts) {
   const o = opts || {};
-  const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}` });
+  const list2 = (
+    /** @type {HTMLElement | null} */
+    side.querySelector(":scope > .iplan-task-props") || side.createDiv({ cls: "iplan-task-props", attr: { role: "list" } })
+  );
+  const row = list2.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}`, attr: { role: "listitem" } });
   row.createDiv({ cls: "iplan-task-prop-label", text: label });
   const value = o.onClick ? row.createEl("button", { cls: "iplan-task-prop-value", attr: { type: "button", "aria-label": `${label}: ${text}. ${o.actionWord || "Change"}` } }) : row.createDiv({ cls: "iplan-task-prop-value" });
   if (o.empty) value.addClass("is-empty");
@@ -22426,8 +22430,9 @@ var TaskDetail = class {
       return;
     }
     const side = body.createDiv({ cls: "iplan-task-side" });
+    const props = side.createDiv({ cls: "iplan-task-props", attr: { role: "list" } });
     for (const r of taskDetailRows(item, plugin.settings, today, typeof plugin.alignmentOfItem === "function" ? plugin.alignmentOfItem(item) : null)) {
-      const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${r.key}` });
+      const row = props.createDiv({ cls: `iplan-task-prop iplan-task-prop-${r.key}`, attr: { role: "listitem" } });
       row.createDiv({ cls: "iplan-task-prop-label", text: r.label });
       const value = r.action ? row.createEl("button", { cls: "iplan-task-prop-value", attr: { type: "button", "aria-label": `${r.label}: ${r.text}. Change` } }) : row.createDiv({ cls: "iplan-task-prop-value" });
       if (r.empty) value.addClass("is-empty");

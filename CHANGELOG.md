@@ -2,6 +2,10 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.7] - 2026-12-11
+
+- **Room in the task page's properties**: 8 px between each label and its value, and the properties are one list (screen readers announce it as one).
+
 ## [2.0.6] - 2026-12-11
 
 - **Objects in the task description**: with ICOR Objects 2.4.1 or later, a line of a task's description becomes an object with `#` or "Make this an object…", and the new object links the task. Block ids (`^mgneu9`) no longer show in the description, except on the line you are on. Without ICOR Objects the description is Obsidian's editor, as before.

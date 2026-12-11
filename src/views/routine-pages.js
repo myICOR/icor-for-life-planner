@@ -338,7 +338,9 @@ function renderPageFrame(host, plugin, path, ctx, crumbIcon, crumbText, page) {
 /** @param {HTMLElement} side @param {string} key @param {string} label @param {string} icon @param {string} text @param {PagePropOpts} [opts] */
 function pageProp(side, key, label, icon, text, opts) {
   const o = opts || {};
-  const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}` });
+  // 2.0.7: the rows are one list, as on the task page
+  const list = /** @type {HTMLElement | null} */ (side.querySelector(':scope > .iplan-task-props')) || side.createDiv({ cls: 'iplan-task-props', attr: { role: 'list' } });
+  const row = list.createDiv({ cls: `iplan-task-prop iplan-task-prop-${key}`, attr: { role: 'listitem' } });
   row.createDiv({ cls: 'iplan-task-prop-label', text: label });
   const value = o.onClick
     ? row.createEl('button', { cls: 'iplan-task-prop-value', attr: { type: 'button', 'aria-label': `${label}: ${text}. ${o.actionWord || 'Change'}` } })
