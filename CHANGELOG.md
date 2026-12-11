@@ -2,6 +2,11 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.8] - 2026-12-11
+
+- **Todoist, ClickUp and Asana get just the name.** An object made in a synced task's description (`Order roof felt ![[Order roof felt]]`, `Call [[Priya Raman]]`) reaches the app as its name (`Order roof felt`, `Call Priya Raman`), without link syntax or block ids (`^mgneu9`). The vault keeps the links.
+- **A round trip keeps the links.** When the app sends the description back, every line it left as it was is the vault's own line again, links included; a line edited in the app comes in as written there. A description sent with link syntax before 2.0.8 is sent once more, as names.
+
 ## [2.0.7] - 2026-12-11
 
 - **Room in the task page's properties**: 8 px between each label and its value, and the properties are one list (screen readers announce it as one).

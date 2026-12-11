@@ -27,7 +27,7 @@ import {
   titleFromBasename, safeBasename, manualTaskBasename, taskAliasesWithout, taskNamedByTitle, taskNamePlan,
   fmtDayLabelShown, clampPriorityRank,
 } from './util/text.js';
-import { threeWayMerge, keptNoteName, keptNoteText } from './sources/results.js';
+import { threeWayMerge, keptNoteName, keptNoteText, forSource } from './sources/results.js';
 import {
   OUTLOOK_REDIRECT_URI, OUTLOOK_PROTOCOL_ACTION, GRAPH_BASE, isGoneError, pkcePair, randomState, outlookTenant,
   outlookScopeString, authorizeUrl, parseAuthCallback, tokenExchange, deviceCodeStart, deviceCodePoll,
@@ -2209,7 +2209,8 @@ class IcorPlannerPlugin extends Plugin {
         // cannot be read as a local edit. The next sync seeds it.
         if (!(f in sh)) continue;
         const base = sh[f] == null || sh[f] === '' ? (f === 'priority' ? 5 : null) : sh[f];
-        const loc = localVals[f] == null || localVals[f] === '' ? (f === 'priority' ? 5 : null) : localVals[f];
+        // 2.0.8: compared and sent as the source sees it (a description plain: names, no link syntax)
+        const loc = forSource(f, localVals[f] == null || localVals[f] === '' ? (f === 'priority' ? 5 : null) : localVals[f]);
         if (loc !== base) pushes[f] = loc;
       }
       if (Object.keys(pushes).length) {

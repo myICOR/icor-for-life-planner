@@ -8050,6 +8050,51 @@ function truncatedWarning(read) {
   return `sync incomplete, stopped after ${n} item${n === 1 ? "" : "s"} with more still open, so nothing was marked done.`;
 }
 var TWO_WAY_FIELDS = ["title", "due", "priority", "description"];
+function linkName(target, shown3) {
+  if (shown3 && shown3.trim()) return shown3.trim();
+  const [path = "", ...part] = String(target).split(/[#^]/);
+  const name = path.trim().slice(path.trim().lastIndexOf("/") + 1).replace(/\.md$/i, "");
+  return name || part.join(" ").trim();
+}
+function plainLine(line) {
+  line = line.replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/, "");
+  if (/^[ \t]*\^[A-Za-z0-9-]+[ \t]*$/.test(line)) return "";
+  const titled = /^(.*\S)[ \t]+!\[\[([^\]|]+)(?:\|([^\]]*))?\]\][ \t]*$/.exec(line);
+  if (titled) {
+    const name = linkName(titled[2], titled[3]);
+    const words = titled[1];
+    if (words.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?/, "").trim().toLowerCase() === name.toLowerCase()) line = words;
+  }
+  return line.split(/(`[^`]*`)/).map((part, i) => i % 2 ? part : part.replace(/!?\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_m, t, a) => linkName(t, a))).join("");
+}
+function plainDescription(text) {
+  if (text == null || text === "") return text;
+  return String(text).split("\n").map(plainLine).join("\n").replace(/\s+$/, "");
+}
+function relinkDescription(fromSource, local) {
+  if (fromSource == null || fromSource === "" || local == null || local === "") return fromSource;
+  const byPlain = /* @__PURE__ */ new Map();
+  for (const ln of String(local).split("\n")) {
+    const k = plainLine(ln).replace(/\s+$/, "");
+    if (!byPlain.has(k)) byPlain.set(k, []);
+    byPlain.get(k).push(ln);
+  }
+  return String(fromSource).split("\n").map((ln) => {
+    const own = byPlain.get(ln.replace(/\s+$/, ""));
+    return own && own.length ? (
+      /** @type {string} */
+      own.shift()
+    ) : ln;
+  }).join("\n");
+}
+function forSource(field, value) {
+  if (field !== "description") return value;
+  const plain = plainDescription(
+    /** @type {string | null | undefined} */
+    value
+  );
+  return plain === "" ? null : plain;
+}
 function pushableTitle(value) {
   const t = trimmed(value);
   return t ? t : null;
@@ -8062,14 +8107,20 @@ function threeWayMerge(sourceVals, localVals, shadow, pushEnabled, fields) {
   const kept = {};
   for (const f of TWO_WAY_FIELDS) {
     const src = sourceVals[f] == null || sourceVals[f] === "" ? f === "priority" ? 5 : null : sourceVals[f];
-    const loc = localVals[f] == null || localVals[f] === "" ? f === "priority" ? 5 : null : localVals[f];
+    const own = localVals[f] == null || localVals[f] === "" ? f === "priority" ? 5 : null : localVals[f];
+    const loc = forSource(f, own);
     if (!shared.includes(f)) {
-      finals[f] = loc;
-      nextShadow[f] = loc;
+      finals[f] = own;
+      nextShadow[f] = own;
       continue;
     }
     if (!shadow || !(f in shadow)) {
-      finals[f] = src;
+      finals[f] = f === "description" ? relinkDescription(
+        /** @type {string | null} */
+        src,
+        /** @type {string | null} */
+        own
+      ) : src;
       nextShadow[f] = src;
       continue;
     }
@@ -8078,14 +8129,19 @@ function threeWayMerge(sourceVals, localVals, shadow, pushEnabled, fields) {
     const locChanged = loc !== base;
     if (locChanged && !srcChanged && pushEnabled) {
       pushes[f] = loc;
-      finals[f] = loc;
+      finals[f] = own;
       nextShadow[f] = loc;
     } else if (srcChanged) {
-      finals[f] = src;
+      finals[f] = f === "description" ? relinkDescription(
+        /** @type {string | null} */
+        src,
+        /** @type {string | null} */
+        own
+      ) : src;
       nextShadow[f] = src;
-      if (f === "description" && locChanged && loc && loc !== src) kept[f] = loc;
+      if (f === "description" && locChanged && loc && loc !== src) kept[f] = own;
     } else {
-      finals[f] = loc;
+      finals[f] = own;
       nextShadow[f] = base;
     }
   }
@@ -30911,7 +30967,7 @@ ${st.hint}` : ""}`, 12e3);
       for (const f of sharedFieldsOf(item.source)) {
         if (!(f in sh)) continue;
         const base = sh[f] == null || sh[f] === "" ? f === "priority" ? 5 : null : sh[f];
-        const loc = localVals[f] == null || localVals[f] === "" ? f === "priority" ? 5 : null : localVals[f];
+        const loc = forSource(f, localVals[f] == null || localVals[f] === "" ? f === "priority" ? 5 : null : localVals[f]);
         if (loc !== base) pushes[f] = loc;
       }
       if (Object.keys(pushes).length) {
@@ -33450,6 +33506,9 @@ module.exports.__test = {
   pushableTitle,
   keptNoteName,
   keptNoteText,
+  plainDescription,
+  relinkDescription,
+  forSource,
   goneError,
   isGoneError,
   goneProbeBatch,
