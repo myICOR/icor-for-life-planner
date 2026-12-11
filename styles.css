@@ -2931,7 +2931,8 @@ body.iplan-dragging .iplan-lane-add { visibility: hidden; }
   font-size: var(--ik-t-meta, 12px);
   font-weight: 500;
   color: var(--iplan-dim);
-  margin: 0 0 var(--size-4-1, 4px) 0;
+  /* 2.0.7: room between a label and its value (INKLINERL rule 14) */
+  margin: 0 0 var(--size-4-2, 8px) 0;
 }
 .iplan-task-root .iplan-task-prop-value {
   appearance: none; flex: 0 1 auto; text-rendering: inherit; margin: 0; border: 0; background: none; box-shadow: none; font: inherit; letter-spacing: inherit; word-spacing: inherit; text-align: inherit; text-transform: inherit; text-shadow: inherit; white-space: inherit; height: auto; justify-content: normal; cursor: inherit;

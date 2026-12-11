@@ -368,8 +368,10 @@ class TaskDetail {
       return;
     }
     const side = body.createDiv({ cls: 'iplan-task-side' });
+    // 2.0.7: the properties are one list (rows of one list touch, a hairline between them), for screen readers too
+    const props = side.createDiv({ cls: 'iplan-task-props', attr: { role: 'list' } });
     for (const r of taskDetailRows(item, plugin.settings, today, typeof plugin.alignmentOfItem === 'function' ? plugin.alignmentOfItem(item) : null)) {
-      const row = side.createDiv({ cls: `iplan-task-prop iplan-task-prop-${r.key}` });
+      const row = props.createDiv({ cls: `iplan-task-prop iplan-task-prop-${r.key}`, attr: { role: 'listitem' } });
       row.createDiv({ cls: 'iplan-task-prop-label', text: r.label });
       const value = r.action
         ? row.createEl('button', { cls: 'iplan-task-prop-value', attr: { type: 'button', 'aria-label': `${r.label}: ${r.text}. Change` } })
