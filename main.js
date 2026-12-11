@@ -25468,6 +25468,23 @@ function searchTaskMatches(items, query, opts, fuzzy, linkedOf) {
   out.sort((a, b) => b.score - a.score || String(a.item.title).localeCompare(String(b.item.title)));
   return out.slice(0, limit);
 }
+var OBJECTS_PLUGIN_ID = "icor-for-life-objects";
+var OBJECTS_KIT_VERSION = [2, 4, 1].join(".");
+function objectsEditorKit(app) {
+  try {
+    const plugins = (
+      /** @type {{ plugins?: { plugins?: Record<string, { api?: { version?: string, editorExtensions?: (o: { kind: string }) => unknown } } | undefined> } } | null | undefined} */
+      app
+    );
+    const api = plugins && plugins.plugins && plugins.plugins.plugins ? (plugins.plugins.plugins[OBJECTS_PLUGIN_ID] || {}).api : null;
+    if (!api || typeof api.editorExtensions !== "function" || !versionAtLeast(api.version, OBJECTS_KIT_VERSION)) return [];
+    const ext = api.editorExtensions({ kind: "description" });
+    return Array.isArray(ext) ? ext : [];
+  } catch (e) {
+    void e;
+    return [];
+  }
+}
 var bodyEditorClass;
 function resolveBodyEditorClass(app) {
   if (bodyEditorClass !== void 0) return bodyEditorClass;
@@ -25489,6 +25506,13 @@ function resolveBodyEditorClass(app) {
     probe.unload();
     if (typeof Base !== "function") return null;
     bodyEditorClass = class extends Base {
+      // 2.0.6: ICOR Objects' editor kit on top of Obsidian's own extensions
+      /** @returns {unknown[]} */
+      buildLocalExtensions() {
+        const own = typeof super.buildLocalExtensions === "function" ? super.buildLocalExtensions() : [];
+        const list2 = Array.isArray(own) ? own : [own];
+        return [...list2, ...objectsEditorKit(app)];
+      }
       /** @param {unknown} update @param {boolean} changed */
       onUpdate(update, changed) {
         super.onUpdate(update, changed);
@@ -25537,7 +25561,10 @@ function mountBodyEditor(app, host, component, text, opts) {
       if (o.onBlur) o.onBlur(value());
     });
     cm.contentDOM.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !document.querySelector(".suggestion-container")) {
+      const inBox = !!(e.target && /** @type {HTMLElement} */
+      e.target.closest && /** @type {HTMLElement} */
+      e.target.closest(".iio-portal"));
+      if (e.key === "Escape" && !inBox && !cm.contentDOM.ownerDocument.querySelector(".suggestion-container")) {
         e.preventDefault();
         e.stopPropagation();
         cm.contentDOM.blur();
@@ -33822,6 +33849,7 @@ module.exports.__test = {
   sourceProjectChoicesOf,
   mountBodyEditor,
   resolveBodyEditorClass,
+  objectsEditorKit,
   PlannerProjectsView,
   ProjectQuickAddModal,
   ProjectSuggestModal,

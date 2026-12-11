@@ -227,7 +227,7 @@ import {
   weeklyGoalCountText, weeklyGoalOverText, weeklyGoalRoomFor, legacyWeekOf, taskOwnership, todoistOwnershipOf,
   clickupOwnershipOf, asanaOwnershipOf, appProjectUrl, appProjectsOf, appProjectsAfter, appProjectsList,
   projectFromAppText, projectAddChoices, fuzzyRanges, markedParts, appProjectsOffered, appProjectSubText,
-  searchTaskMatches, resolveBodyEditorClass, mountBodyEditor,
+  searchTaskMatches, resolveBodyEditorClass, mountBodyEditor, objectsEditorKit,
 } from './projects/weekly-goals.js';
 import {
   PROJECT_GROUPS_FOLDED, PROJECT_STATUS_GLYPH, OPERATIONS_PATH, projectWorkState, pvDayText, projectTaskDayText,
@@ -422,7 +422,7 @@ module.exports = IcorPlannerPlugin;
   linkRefOf, projectFromNote, goalFromNote, projectInFilter, projectListModel, projectListOrder, projectTaskIndex,
   projectTaskBucket, taskWhenDay, projectTaskGroups, projectTaskMeta, projectTaskSpec,
   normalizeProjectSources, withProjectSource, withoutProjectSource, projectSourceTarget, projectSourcesFor, projectSourceLabel,
-  sourceProjectsSeenAfter, todoistFetchProjects, sourceProjectChoicesOf, mountBodyEditor, resolveBodyEditorClass,
+  sourceProjectsSeenAfter, todoistFetchProjects, sourceProjectChoicesOf, mountBodyEditor, resolveBodyEditorClass, objectsEditorKit,
   PlannerProjectsView, ProjectQuickAddModal, ProjectSuggestModal, SourceProjectSuggestModal,
   PROJECT_STATUS_LABELS, projectStatusLabel, projectFiltersOf, projectsWhereText,
   apiTaskOf, projectStatusWanted, apiProjectOf, inDraftProject, apiEventsOf,

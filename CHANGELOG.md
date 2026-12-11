@@ -2,6 +2,11 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.6] - 2026-12-11
+
+- **Objects in the task description**: with ICOR Objects 2.4.1 or later, a line of a task's description becomes an object with `#` or "Make this an object…", and the new object links the task. Block ids (`^mgneu9`) no longer show in the description, except on the line you are on. Without ICOR Objects the description is Obsidian's editor, as before.
+- Escape in the description leaves an open list (Objects' type menu, a suggestion) to close first, also in a pop-out window.
+
 ## [2.0.5] - 2026-12-09
 
 - **A habit shows its rhythm in the link picker**: "Every day", "Mon · Thu", "Monthly, on the 1st" under its name, where the line was empty.

@@ -8,7 +8,7 @@ import { ISO_DAY_RE, basenameOf } from '../model/habits.js';
 import { isoWeekOf } from '../model/weeks.js';
 import { PROJECT_TYPE, PROJECT_SOURCE_KINDS, PROJECT_SOURCE_WORD, normalizeProjectSources } from './projects.js';
 import { CAL_RANGES } from '../calendar/calendar-lens.js';
-import { isWeekendDay } from '../interface/parts.js';
+import { isWeekendDay, versionAtLeast } from '../interface/parts.js';
 
 /* ---- the shapes (2.0.4: JSDoc types, which the typed lint reads) ---- */
 /** @typedef {import('../model/items.js').PlannerItem} PlannerItem */
@@ -74,6 +74,7 @@ import { isWeekendDay } from '../interface/parts.js';
  *   editor: { cm?: import('@codemirror/view').EditorView, getValue: () => string },
  *   set: (text: string, clear: boolean) => void,
  *   onUpdate: (update: unknown, changed: boolean) => void,
+ *   buildLocalExtensions?: () => unknown,
  *   iplanOnChange?: () => void,
  * }} EmbeddedEditor Obsidian's markdown editor of an embedded note (internal: not in obsidian.d.ts).
  */
@@ -605,6 +606,32 @@ function searchTaskMatches(items, query, opts, fuzzy, linkedOf) {
  * page keeps its plain field: nothing breaks, it is only less.
  * ------------------------------------------------------------------------- */
 
+// 2.0.6 (Tom, 11 Dec 2026: "I cannot create objects inside Task descriptions"):
+// ICOR Objects' editor kit. The description is Obsidian's own editor, so it
+// already has what Objects registers (@ to link or create, # and "Make this an
+// object…", typed links, hover cards) once Objects 2.4.1 lets a task's note
+// in; the kit adds what a description field needs on top: quiet block ids.
+// Asked by plugin id and api.version; without Objects (or an older one) the
+// editor stays Obsidian's, exactly as before.
+const OBJECTS_PLUGIN_ID = 'icor-for-life-objects';
+const OBJECTS_KIT_VERSION = [2, 4, 1].join('.'); // a quoted version literal is kept out of the source
+/**
+ * @param {AppWithEmbeds | null | undefined} app
+ * @returns {unknown[]} CodeMirror extensions, or none
+ */
+function objectsEditorKit(app) {
+  try {
+    const plugins = /** @type {{ plugins?: { plugins?: Record<string, { api?: { version?: string, editorExtensions?: (o: { kind: string }) => unknown } } | undefined> } } | null | undefined} */ (app);
+    const api = plugins && plugins.plugins && plugins.plugins.plugins ? (plugins.plugins.plugins[OBJECTS_PLUGIN_ID] || {}).api : null;
+    if (!api || typeof api.editorExtensions !== 'function' || !versionAtLeast(api.version, OBJECTS_KIT_VERSION)) return [];
+    const ext = api.editorExtensions({ kind: 'description' });
+    return Array.isArray(ext) ? ext : [];
+  } catch (e) {
+    void e; // an Objects that answers otherwise: the editor without its kit
+    return [];
+  }
+}
+
 /** @type {EmbeddedEditorClass | null | undefined} */
 let bodyEditorClass;   // undefined: not looked for yet; null: not available
 /** @param {AppWithEmbeds | null | undefined} app @returns {EmbeddedEditorClass | null} */
@@ -622,6 +649,15 @@ function resolveBodyEditorClass(app) {
     probe.unload();
     if (typeof Base !== 'function') return null;
     bodyEditorClass = class extends Base {
+      // 2.0.6: ICOR Objects' editor kit on top of Obsidian's own extensions
+      /** @returns {unknown[]} */
+      buildLocalExtensions() {
+        /** @type {unknown} */
+        const own = typeof super.buildLocalExtensions === 'function' ? super.buildLocalExtensions() : [];
+        /** @type {unknown[]} */
+        const list = Array.isArray(own) ? own : [own];
+        return [...list, ...objectsEditorKit(app)];
+      }
       /** @param {unknown} update @param {boolean} changed */
       onUpdate(update, changed) {
         super.onUpdate(update, changed);
@@ -676,8 +712,11 @@ function mountBodyEditor(app, host, component, text, opts) {
     cm.contentDOM.addEventListener('blur', () => { if (o.onBlur) o.onBlur(value()); });
     cm.contentDOM.addEventListener('keydown', (e) => {
       // Escape leaves the editor (a second Escape closes what holds it),
-      // unless a suggestion list is open: that Escape is the list's.
-      if (e.key === 'Escape' && !document.querySelector('.suggestion-container')) {
+      // unless a suggestion list is open: that Escape is the list's. 2.0.6:
+      // an Escape in an object open inside the description (ICOR Objects'
+      // box, its own editor) is that box's: it goes back to the description.
+      const inBox = !!(e.target && /** @type {HTMLElement} */ (e.target).closest && /** @type {HTMLElement} */ (e.target).closest('.iio-portal'));
+      if (e.key === 'Escape' && !inBox && !cm.contentDOM.ownerDocument.querySelector('.suggestion-container')) {
         e.preventDefault();
         e.stopPropagation();
         cm.contentDOM.blur();
@@ -702,5 +741,5 @@ export {
   weeklyGoalCountText, weeklyGoalOverText, weeklyGoalRoomFor, legacyWeekOf, taskOwnership, todoistOwnershipOf,
   clickupOwnershipOf, asanaOwnershipOf, appProjectUrl, appProjectsOf, appProjectsAfter, appProjectsList,
   projectFromAppText, projectAddChoices, fuzzyRanges, markedParts, appProjectNameOf, appProjectsOffered,
-  appProjectSubText, searchTaskMatches, resolveBodyEditorClass, mountBodyEditor,
+  appProjectSubText, searchTaskMatches, resolveBodyEditorClass, mountBodyEditor, objectsEditorKit,
 };
