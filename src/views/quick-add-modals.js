@@ -292,16 +292,22 @@ class QuickAddModal extends Modal {
     const today = todayStr();
     const plan = this.plan(text);
     if (!plan.title) return;
-    const path = await this.plugin.addManualItem(plan.title, {
-      day: plan.day, half: plan.day ? plan.half : null,
-      priority: plan.priority == null ? undefined : plan.priority,
-      due: plan.due || undefined, duration: plan.duration || undefined,
-      kind: plan.kind, linkedNote: plan.link ? plan.link.path : undefined, weeklyGoal: plan.weeklyGoal === true,
-    });
-    if (!path) return;
-    this.closePicker(false);
-    this.close();
-    new Notice(addedNoticeText(plan, today));
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      const path = await this.plugin.addManualItem(plan.title, {
+        day: plan.day, half: plan.day ? plan.half : null,
+        priority: plan.priority == null ? undefined : plan.priority,
+        due: plan.due || undefined, duration: plan.duration || undefined,
+        kind: plan.kind, linkedNote: plan.link ? plan.link.path : undefined, weeklyGoal: plan.weeklyGoal === true,
+      });
+      if (!path) return;
+      this.closePicker(false);
+      this.close();
+      new Notice(addedNoticeText(plan, today));
+    } catch {
+      new Notice('Could not confirm the save. Check Planner before retrying.');
+    } finally { this.saving = false; }
   }
   onClose() { this.closePicker(false); this.contentEl.empty(); }
 }

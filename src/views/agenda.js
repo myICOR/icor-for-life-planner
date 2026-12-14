@@ -350,7 +350,7 @@ class PlannerTrayView extends ItemView {
 
     const body = root.createDiv({ cls: 'icor-agenda__body', attr: { role: 'tabpanel', id: `${uid}-panel`, 'aria-labelledby': `${uid}-tab-${this.activeTab === 'habits' ? 'today' : this.activeTab}` } });
     const tree = body.createDiv({ cls: 'icor-agenda__tree', attr: { role: 'tree', 'aria-label': AGENDA_SEGMENT_LABELS[this.activeTab] } });
-    if (this.activeTab === 'today') this.renderToday(tree);
+    if (this.activeTab === 'today') this.renderToday(tree, items);
     else if (this.activeTab === 'goals') this.renderGoals(tree, items);
     else if (this.activeTab === 'habits') this.renderHabitsPage(tree);
     else this.renderSync(tree, items, today);
@@ -377,11 +377,13 @@ class PlannerTrayView extends ItemView {
 
   // Today: the daily side's Agenda, drawn here (decision 7), then Due and the
   // Left over line while no Planner board shows them beside (decision 8).
-  /** @param {HTMLElement} tree */
-  renderToday(tree) {
+  /** @param {HTMLElement} tree @param {ReadonlyArray<PlannerItem>} items */
+  renderToday(tree, items = []) {
     const inFront = this.plugin.plannerInFront();
     this._ctxFlag = inFront;
     this.plugin.drawAgendaToday(tree, { leftoverLine: agendaLeftoverLineShown(inFront), due: agendaDueInToday(inFront) });
+    const count = items.filter((it) => it.source === MANUAL_SOURCE && !it.plannedDay && !isDone(it)).length;
+    if (count) clickRow(IcorKit.kitRow, tree, { id: 'my-unscheduled', title: `${count} unplanned · My tasks`, kind: 'more', glyph: { icon: 'inbox' }, onOpen: () => this.setTab('sync'), hints: '↵:show My tasks' });
   }
 
   // Habits, from the status line's "Habits 1 of 2": its own page with the way back.
@@ -538,6 +540,7 @@ class PlannerTrayView extends ItemView {
       body.createDiv({ cls: 'iplan-tray-note', text: 'Habits are off in settings.' });
       return;
     }
+    body.createDiv({ cls: 'iplan-tray-note', text: 'Choose Weekly to select several days. Select each day you want. A weekly count without fixed days has no automatic target.' });
     // Planner habit notes from before 0.21.0: one line, one action.
     if (legacy.length) {
       const note = body.createDiv({ cls: 'iplan-tray-note is-unconfigured iplan-habits-move' });

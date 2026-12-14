@@ -2,6 +2,10 @@
 
 All notable changes to ICOR Planner. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-14
+
+- Open unplanned work from Agenda and read long task titles across lines. The Highlight preserves the time of day and manual order. See overloaded days and how weekly habits are selected.
+
 ## [2.0.8] - 2026-12-11
 
 - **Todoist, ClickUp and Asana get just the name.** An object made in a synced task's description (`Order roof felt ![[Order roof felt]]`, `Call [[Priya Raman]]`) reaches the app as its name (`Order roof felt`, `Call Priya Raman`), without link syntax or block ids (`^mgneu9`). The vault keeps the links.

@@ -251,6 +251,8 @@ function apiWeeklyGoalOf(item, linkedPath, aligned) {
     title: item.title,
     done: isDone(item),
     plannedDay: item.plannedDay || null,
+    plannedHalf: item.plannedHalf || null,
+    plannedOrder: item.plannedOrder ?? null,
     linkedNote: linkedPath || item.linkedNoteTarget || null,
     aligned: !!aligned,
   };

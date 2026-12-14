@@ -169,7 +169,7 @@ class SecretVault {
     const t = this.target();
     if (!t) return false;
     const v = trimmed(value);
-    if (!v) return this.delete(key);
+    if (!v && this.immediate) return this.delete(key);
     if (this.immediate) return this.set(key, v);
     try { return (await t.setSecret(key, v)) === true; } catch { return false; }
   }

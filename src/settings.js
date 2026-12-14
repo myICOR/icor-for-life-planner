@@ -7,7 +7,7 @@ import {
 import { DEFAULT_ENV_FILE_PATH } from './constants.js';
 import { trimmed, sourceConfigured } from './sources/registry.js';
 import {
-  feedUrl, setFeedUrl, forgetFeedSecret, readSecret, writeSecret, normalizeSecretsBackend, secretsBackendLabel,
+  feedUrl, setFeedUrl, forgetFeedSecret, readSecret, fieldSecretKey, normalizeSecretsBackend, secretsBackendLabel,
   normalizeEnvFilePath, secretPresence, secretSlots,
 } from './core/secrets.js';
 import { DEFAULT_SETTINGS } from './core/structure.js';
@@ -237,17 +237,18 @@ class IcorPlannerSettingTab extends PluginSettingTab {
     return b;
   }
 
-  // A secret written through the layer, then saved. In env-file mode the
-  // save moves the key into the file; when that write failed the key stayed
-  // in data.json, and the member is told once per failure.
+  // Never stage a new credential in settings while a backend write is pending.
   /** @param {SecretField} field @param {string} value */
   async saveSecret(field, value) {
-    writeSecret(this.plugin.settings, this.plugin.secrets, field, value);
+    const { secrets, settings } = this.plugin;
+    if (!(await secrets.put(fieldSecretKey(field), value))) {
+      new Notice('Planner could not update the selected key store. Check Keys under Advanced and try again.', 8000);
+      return false;
+    }
+    settings[field] = '';
+    if (value) settings.secretsInStore = true;
     await this.plugin.saveSettings();
-    const err = this.plugin.secrets.mode === 'env-file' ? this.plugin.envStore.error : '';
-    if (err && err !== this._envWriteWarned) new Notice('Planner: the env file could not be written; the key stays in data.json until it can. See Keys under Advanced in the Planner settings.', 8000);
-    /** @type {string} the env file's error last told, so it is told once */
-    this._envWriteWarned = err;
+    return true;
   }
 
   // Obsidian before 1.13: the page alone.
@@ -545,7 +546,10 @@ class IcorPlannerSettingTab extends PluginSettingTab {
         else block.setState({ state: 'error', status: said, action: r.reason === 'token' ? replace : { label: 'Try again', run: () => run() } });
         return;
       }
-      if (fresh) await this.saveSecret(c.field, value);
+      if (fresh && !await this.saveSecret(c.field, value)) {
+        block.setState({ state: 'off', status: 'Key not saved. Check the key store and retry.' });
+        return;
+      }
       plugin.settings[c.account] = r.name;
       if (c.connected) await c.connected(r);
       await plugin.saveSettings();
@@ -563,7 +567,7 @@ class IcorPlannerSettingTab extends PluginSettingTab {
       service: c.service, name: c.name, logo: c.logo, state: v.state, status: v.status, action: actionFor(v),
       token: { label: c.label, placeholder: c.placeholder, steps: c.steps, connect: (t) => run(t) },
       foot: { disconnect: { ask: `Disconnect ${c.name}? Tasks already here stay.`, run: async () => {
-        await this.saveSecret(c.field, '');
+        if (!await this.saveSecret(c.field, '')) return;
         plugin.settings[c.account] = '';
         await plugin.saveSettings();
         this.redraw();
@@ -665,7 +669,7 @@ class IcorPlannerSettingTab extends PluginSettingTab {
       foot: { disconnect: { ask: 'Disconnect your email? Tasks already here stay.', run: async () => {
         s.imapUser = '';
         this._emailProbe = null;
-        await this.saveSecret('imapPassword', '');
+        if (!await this.saveSecret('imapPassword', '')) return;
         this.redraw();
       } } },
     });

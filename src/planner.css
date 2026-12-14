@@ -2903,7 +2903,7 @@ button:is(.iplan-check, .iplan-week-check) > svg.ik-status { color: inherit; }
 .iplan-week-group .iplan-group-icon.is-gold { color: var(--iplan-hl-ring); }
 .iplan-week-group .iplan-group-note { display: inline-flex; align-items: center; gap: 5px; margin-left: var(--size-2-3, 6px); font-size: var(--ik-t-meta, 12px); font-weight: 400; color: var(--iplan-faint); white-space: nowrap; }
 .iplan-week-group .iplan-group-note-icon .svg-icon { width: 13px; height: 13px; }
-.iplan-week-group .iplan-group-add { margin-left: auto; width: 26px; height: 26px; color: var(--iplan-faint); opacity: 0; transition: opacity var(--iplan-quick); }
+.iplan-week-group .iplan-group-add { margin-left: auto; width: 26px; height: 26px; color: var(--iplan-faint); opacity: 1; transition: opacity var(--iplan-quick); }
 .iplan-week-group:hover .iplan-group-add, .iplan-week-group .iplan-group-add:focus-visible { opacity: 1; }
 @media (any-pointer: coarse) { .iplan-week-group .iplan-group-add { opacity: 1; } }
 .iplan-week-root .iplan-week-list { display: flex; flex-direction: column; gap: 0; }
@@ -3153,7 +3153,7 @@ body.is-mobile .iplan-today-row { min-height: var(--ik-touch, 44px); }
 .iplan-tray-root .iplan-card.is-highlight { box-shadow: inset 0 0 0 1.5px var(--iplan-hl-ring); }
 .iplan-tray-root .iplan-card .iplan-check { margin-top: 0; }
 .iplan-tray-root .iplan-card-body { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
-.iplan-tray-root .iplan-card button.iplan-card-title { display: block; flex: 1 1 8em; width: auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ik-t-ui, 13.5px); font-weight: 400; line-height: 20px; -webkit-line-clamp: unset; }
+.iplan-tray-root .iplan-card button.iplan-card-title { display: -webkit-box; flex: 1 1 8em; width: auto; min-width: 0; padding: 0; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font-size: var(--ik-t-ui, 13.5px); font-weight: 400; line-height: 20px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .iplan-tray-root .iplan-card-meta { flex: 0 1 auto; max-width: 50%; margin: 0; gap: var(--size-4-2, 8px); }
 .iplan-tray-root .iplan-card-meta > .iplan-card-project { max-width: 140px; }
 .iplan-tray-root .iplan-card-meta > .iplan-card-project .iplan-card-project-icon { display: none; }
@@ -3213,6 +3213,19 @@ body.is-mobile .iplan-tray-root .iplan-card { min-height: var(--ik-touch, 44px);
 .icor-agenda__bar { flex: none; display: flex; align-items: center; gap: var(--size-4-2, 8px); height: 40px; padding: 0 var(--size-4-2, 8px) 0 var(--size-4-3, 12px); }
 .icor-agenda__segs { display: flex; align-items: center; gap: var(--size-2-1, 2px); flex: 1; min-width: 0; overflow: hidden; }
 /* 1.20.0 (ICOR-70): the segments are the kit's one segmented control (.ik-seg--sm --fill); long names end in an ellipsis */
+@media (pointer: fine) {
+  body:not(.is-mobile) .icor-agenda__segs > .ik-seg.ik-seg.ik-seg--sm { --ik-seg-h: 30px; }
+}
+/* Keep the active tab concentric with its track and share space by label width. */
+.icor-agenda__segs > .ik-seg.ik-seg.ik-seg--sm {
+  --ik-seg-pad: 3px;
+  border-radius: var(--ik-r-btn, 10px);
+}
+.icor-agenda__segs > .ik-seg.ik-seg.ik-seg--sm > button.icor-agenda__seg {
+  border-radius: calc(var(--ik-r-btn, 10px) - var(--ik-seg-pad));
+  flex: 1 1 auto;
+  padding-inline: var(--size-2-3, 6px);
+}
 .icor-agenda__segs > .ik-seg > .icor-agenda__seg .ik-seg__label { overflow: hidden; text-overflow: ellipsis; }
 .icor-agenda .icor-agenda__open { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--ik-text-3, var(--text-faint)); }
 .icor-agenda .icor-agenda__open svg { width: 14px; height: 14px; }
