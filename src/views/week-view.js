@@ -2,11 +2,12 @@
 import { ItemView, setIcon } from '../obsidian.js';
 import { WEEK_VIEW_TYPE } from '../constants.js';
 import { todayStr, addDays } from '../util/dates.js';
-import { highlightEditable } from '../model/quick-add.js';
+import { plannerItems } from '../model/vault-index.js';
+import { dayCapacityHoursOf, highlightEditable } from '../model/quick-add.js';
 import { WEEK_ISO_RE, isoWeekOf, isoWeekDays } from '../model/weeks.js';
 import { markInkPlugin, taskStatusOf, markCheckState, statusGlyphEl } from './cards.js';
 import { highlightGoalOn, weeklyGoalOverText, legacyWeekOf } from '../projects/weekly-goals.js';
-import { WEEKDAY_SHORT, dayIndexOf, weekRangeText } from '../interface/parts.js';
+import { dayLoadModel, WEEKDAY_SHORT, dayIndexOf, weekRangeText } from '../interface/parts.js';
 import { VIEW_HELP, HighlightPickerModal } from '../interface/draw.js';
 
 /** @typedef {import('../model/weeks.js').WeekModel} WeekModel */
@@ -129,6 +130,15 @@ class PlannerWeekView extends ItemView {
     nav.createSpan({ cls: 'iplan-week-label', text: this.week });
     head.createDiv({ cls: 'iplan-week-status ik-meta', text: weekListStatusText(monday ? weekRangeText(monday) : this.week, goals, hlDays) });
 
+    const items = plannerItems(this.plugin);
+    const capacity = dayCapacityHoursOf(this.plugin.settings);
+    const full = days.map((day) => ({ day, load: dayLoadModel(items, day, capacity) })).filter(({ load }) => load.over);
+    if (full.length) {
+      const row = head.createDiv({ cls: 'iplan-week-status ik-meta' });
+      row.createSpan({ text: 'Over capacity · ' + full.map(({ day, load }) => weekRowDayText(day) + ' ' + load.overText).join(' · ') });
+      const adjust = row.createEl('button', { cls: 'ik-btn ik-btn--sm', text: 'Adjust on board' });
+      adjust.addEventListener('click', () => { void this.plugin.openBoardOn('week', monday || today); });
+    }
     const list = el.createDiv({ cls: 'iplan-week-groups' });
     this.renderPriorities(list, goals, today);
     this.renderHighlights(list, days, today, goals, hlDays);
@@ -227,6 +237,7 @@ class PlannerWeekView extends ItemView {
   renderHighlights(el, days, today, goals, hlDays) {
     const body = this.groupHead(el, 'highlights', { name: 'Daily Highlights', icon: 'star', iconCls: 'is-gold', count: `${hlDays} of ${days.length}` });
     if (!body) return;
+    body.createDiv({ cls: 'ik-meta', text: 'Plan a Weekly Goal on a day to make it your Highlight. If two share a day, the first on the board wins. Drag to reorder them.' });
     /** @type {Map<string | null, ReturnType<typeof legacyWeekOf>['highlights'][number]>} */
     const rows = new Map();
     for (const h of legacyWeekOf(this.model).highlights) rows.set(h.date, h);
@@ -235,7 +246,6 @@ class PlannerWeekView extends ItemView {
       if (day === today) line.addClass('is-today');
       if (day === addDays(today, 1)) line.addClass('is-tomorrow');
       line.createSpan({ cls: 'iplan-week-day', text: weekRowDayText(day) });
-      // The API's Weekly Goals carry no half or order: highlightGoalOn reads them as unset.
       const goal = /** @type {WeekGoal | null} */ (highlightGoalOn(goals, day));
       const old = rows.get(day);
       if (goal) {
@@ -247,11 +257,12 @@ class PlannerWeekView extends ItemView {
       } else if (old && old.text) {
         line.createSpan({ cls: 'iplan-week-row-label is-legacy ik-meta', text: old.text, attr: { title: 'Written in the week note before Weekly Goals' } });
       } else {
-        line.createSpan({ cls: 'iplan-week-row-label is-empty', text: 'No Weekly Goal on this day' });
+        line.createSpan({ cls: 'iplan-week-row-label is-empty', text: 'No goal' });
       }
       if (!goal && highlightEditable(day, today)) {
         const b = line.createEl('button', { cls: 'iplan-action is-quiet ik-btn ik-btn--sm', attr: { type: 'button' } });
         setIcon(b.createSpan({ cls: 'iplan-action-icon', attr: { 'aria-hidden': 'true' } }), 'star');
+        b.setAttribute('aria-label', 'Set Highlight for ' + weekRowDayText(day));
         b.createSpan({ text: 'Set Highlight' });
         b.addEventListener('click', () => this.plugin.promptHighlight(day));
       }
