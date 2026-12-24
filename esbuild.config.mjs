@@ -29,6 +29,9 @@ export const options = {
   format: 'cjs',
   platform: 'browser',
   target: 'es2022',
+  // import() of a host module becomes require(): in the Obsidian renderer a native import() goes to Chromium's module
+  // loader, which cannot resolve a Node built-in (import('tls') failed, and starred email never synced on desktop).
+  supported: { 'dynamic-import': false },
   charset: 'utf8',
   treeShaking: false,
   minify: false,

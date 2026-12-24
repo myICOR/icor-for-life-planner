@@ -26662,8 +26662,8 @@ function imapStarttlsError(statusLine) {
 }
 function imapNodeModules(opts, deps) {
   if (!import_obsidian.Platform.isDesktop) return Promise.reject(new Error("tls unavailable"));
-  const tls = deps && deps.tls ? deps.tls : import("tls");
-  const net = opts.security !== "starttls" ? null : deps && deps.net ? deps.net : import("net");
+  const tls = deps && deps.tls ? deps.tls : Promise.resolve().then(() => __toESM(require("tls")));
+  const net = opts.security !== "starttls" ? null : deps && deps.net ? deps.net : Promise.resolve().then(() => __toESM(require("net")));
   return Promise.all([tls, net]).catch(() => {
     throw new Error("tls unavailable");
   });
